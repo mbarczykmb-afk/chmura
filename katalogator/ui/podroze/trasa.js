@@ -7,6 +7,7 @@
   const PROG_LUKI_KM = 1.5, PROG_LOTU_KM = 150, MAKS_DROG = 60;
   const ZGODA = 'podroze_drogi_zgoda', PAMIEC = 'podroze_drogi:';
   let warstwy = [], kontrolka = null, luki = [], droga = [], licznikRysunku = 0, jestSlad = false;
+  let aktywnosciMapy = [], wyborKontrolki = null, wybrana = -1;   // ślady Strava / Intervals na mapie i wybór jednego z nich
   const slady = new Map();   // id wyprawy → obietnica z śladami Strava / Intervals.icu (slady.py)
   const nazwaPliku = (id) => String(id).replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 100);
   const KOLORY = { rower: '#facc15', narty: '#e0f2fe', plyw: '#38bdf8', inne: '#fb923c' };
@@ -58,6 +59,55 @@
     warstwy = []; luki = []; droga = []; jestSlad = false;
     if (kontrolka && mapa) { mapa.removeControl(kontrolka); }
     kontrolka = null;
+    if (wyborKontrolki && mapa) { mapa.removeControl(wyborKontrolki); }
+    wyborKontrolki = null; aktywnosciMapy = []; wybrana = -1;
+  }
+
+  // Zaznacza jeden ślad z dnia: pozostałe przygasają, mapa dopasowuje się do wybranego.
+  function wybierz(mapa, i) {
+    const it = aktywnosciMapy[i];
+    if (!it) return;
+    wybrana = i;
+    aktywnosciMapy.forEach((x, j) => {
+      const aktywny = j === i;
+      x.linia.setStyle({ opacity: aktywny ? 1 : 0.25, weight: aktywny ? 5 : 3.5 });
+      x.obrys.setStyle({ opacity: aktywny ? 0.6 : 0.15 });
+    });
+    it.linia.bringToFront();
+    mapa.fitBounds(L.latLngBounds(it.pts), { padding: [50, 50], maxZoom: 15, animate: true });
+    if (wyborKontrolki) {
+      const el = wyborKontrolki.getContainer();
+      el.querySelectorAll('button[data-i]').forEach(b => b.classList.toggle('np-wybrana', +b.dataset.i === i));
+    }
+  }
+
+  // Lista śladów dnia pod legendą: kliknięcie wybiera konkretny ślad (działa także, gdy linie na mapie się nakładają).
+  function listaSladow(mapa) {
+    if (aktywnosciMapy.length < 2) return;
+    if (wyborKontrolki) mapa.removeControl(wyborKontrolki);
+    const kon = L.control({ position: 'topright' });
+    kon.onAdd = () => {
+      const d = L.DomUtil.create('div', 'np-trasa-leg np-trasa-wybor'); L.DomEvent.disableClickPropagation(d);
+      const tytul = L.DomUtil.create('div', '', d); tytul.innerHTML = '<b>Ślady tego dnia</b>';
+      aktywnosciMapy.forEach((x, i) => {
+        const b = L.DomUtil.create('button', '', d);
+        b.type = 'button'; b.dataset.i = String(i);
+        b.textContent = `${x.nazwa} · ${x.km} km`;
+        b.title = 'Pokaż ten ślad';
+        b.addEventListener('click', () => wybierz(mapa, i));
+      });
+      const reset = L.DomUtil.create('button', '', d);
+      reset.type = 'button'; reset.textContent = 'Pokaż wszystkie';
+      reset.addEventListener('click', () => {
+        wybrana = -1;
+        aktywnosciMapy.forEach(x => { x.linia.setStyle({ opacity: 0.95, weight: 3.5 }); x.obrys.setStyle({ opacity: 0.5 }); });
+        d.querySelectorAll('button[data-i]').forEach(b => b.classList.remove('np-wybrana'));
+        const gr = L.latLngBounds(aktywnosciMapy.flatMap(x => x.pts));
+        mapa.fitBounds(gr, { padding: [50, 50], maxZoom: 15, animate: true });
+      });
+      return d;
+    };
+    kon.addTo(mapa); wyborKontrolki = kon;
   }
 
   function rysujPrzerwy(mapa) {
@@ -160,7 +210,11 @@
         const nazwa = String(a.nazwa || 'Aktywność').replace(/</g, '&lt;');
         linia.bindTooltip(`${nazwa} · ${a.typ || ''} · ${a.km || 0} km<br><small>${a.zrodlo === 'strava' ? 'Strava' : 'Intervals.icu'}</small>`, { sticky: true });
         obrys._np = linia._np = 'aktywnosc'; warstwy.push(obrys, linia);
+        const idx = aktywnosciMapy.length;
+        aktywnosciMapy.push({ pts, linia, obrys, nazwa: String(a.nazwa || 'Aktywność'), km: a.km || 0 });
+        linia.on('click', (e) => { L.DomEvent.stopPropagation(e); wybierz(mapa, idx); });
       }
+      listaSladow(mapa);
       jestSlad = true;
       const przed = luki.length;
       luki = luki.filter(l => l.lot || !(odlegloscDoSladu(l.a, wybrane) < 0.3 && odlegloscDoSladu(l.b, wybrane) < 0.3));

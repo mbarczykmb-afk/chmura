@@ -76,3 +76,6 @@
 .np-kraje-lista .np-nazwa{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .np-kraje-lista .np-n{flex:none;font-weight:800;color:var(--neon-c)}
 @media (max-width:820px){.np-kraje-uklad{grid-template-columns:1fr}.np-kraje-lista{height:auto;max-height:180px}}
+.np-trasa-wybor{max-width:230px}
+.np-trasa-wybor button{display:block;height:auto;padding:3px 6px;text-align:left;white-space:normal;margin-top:4px}
+.np-trasa-wybor button.np-wybrana{background:var(--neon-c);color:var(--kat-panel)}
