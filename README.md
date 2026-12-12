@@ -174,6 +174,8 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.64.6:** Podróże: miniatury zdjęć wyprawy znów się ładują. Każda miniatura otwierała bazę z przygotowaniem tabel, więc przy trwającym skanie dawała „database is locked” i pusty obrazek; teraz miniatura czyta tylko odczyt, a błąd bazy oznacza brak miniatury zamiast błędu serwera.
+
 **1.64.5:** Podróże: w dniu z kilkoma śladami Strava / Intervals na mapie pojawia się lista „Ślady tego dnia” — kliknięcie wybranego śladu (także linii na mapie) pokazuje właśnie jego trasę, a pozostałe przygasają. Naprawia to sytuację, w której kliknięcie drugiego śladu wciąż pokazywało pierwszą trasę.
 
 **1.64.4:** Aktualizacja z poziomu programu kończy proces Katalogatora twardo po 10 s, jeśli łagodne zamknięcie nie wystarczyło (program bez okna zostaje przy życiu, gdy działa udostępnianie na telefon lub most, a wtedy instalator nie może podmienić Katalogator.exe — „DeleteFile; kod 5, odmowa dostępu”).

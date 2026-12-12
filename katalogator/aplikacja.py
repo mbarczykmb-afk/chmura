@@ -1197,12 +1197,17 @@ class Stan:
         return Path(self.katalog) / "miniatury" / k[:2] / f"{k}.jpg"
 
     def _wiersz_zdjecia(self, id_: int):
-        db = self.db()
+        # Tylko odczyt: miniatura idzie równolegle przy każdym zdjęciu, więc nie uruchamiamy tu przygotowania
+        # tabel (zapis pod blokadą skanu dawał „database is locked” i puste miniatury w Podróżach).
+        db = skaner.otworz_baze(self.baza)
         try:
             r = db.execute("SELECT sciezka, rozmiar, mtime FROM pliki WHERE rowid=? AND rodzaj='zdjecie'", (id_,)).fetchone()
             if not r:  # plik z planu, którego nie ma już w skanie (np. w miejscu docelowym)
-                r = db.execute("SELECT sciezka, rozmiar, NULL mtime FROM plan WHERE plik_id=? AND rodzaj='zdjecie'",
-                               (id_,)).fetchone()
+                try:
+                    r = db.execute("SELECT sciezka, rozmiar, NULL mtime FROM plan WHERE plik_id=? AND rodzaj='zdjecie'",
+                                   (id_,)).fetchone()
+                except sqlite3.OperationalError:   # tabeli planu jeszcze nie ma
+                    r = None
         finally:
             db.close()
         return r

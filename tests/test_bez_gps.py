@@ -220,3 +220,22 @@ def test_podroze_zdjecia_z_biblioteki(biblioteka):
     assert aplikacja.Stan.podroze_zdjecia(ja, "2025-08-02", "2025-08-01") == []          # odwrócony zakres
     assert aplikacja.Stan.podroze_zdjecia(ja, "2020-01-01", "2025-08-01") == []          # zbyt długi zakres
     assert aplikacja.Stan.podroze_zdjecia(ja, "zle", "2025-08-01") == []
+
+
+def test_podroze_miniatura_bez_zapisu_do_bazy(biblioteka, tmp_path):
+    """Regresja: miniatury zdjęć wyprawy nie otwierają bazy z przygotowaniem tabel (zapis pod blokadą skanu
+    dawał „database is locked” → puste miniatury w Podróżach). Baza zajęta lub bez tabeli planu nie psuje odczytu."""
+    import sqlite3
+    from types import SimpleNamespace
+    from katalogator import aplikacja
+    ja = SimpleNamespace(przegladarka=SimpleNamespace(galeria=biblioteka), katalog=str(tmp_path / "kat"),
+                         baza=str(tmp_path / "k.db"), miniatury={})
+    ja.db = lambda: (_ for _ in ()).throw(sqlite3.OperationalError("database is locked"))
+    ja._wiersz_zdjecia = lambda i: aplikacja.Stan._wiersz_zdjecia(ja, i)
+    ja._plik_miniatury = lambda *a: aplikacja.Stan._plik_miniatury(ja, *a)
+    lista = aplikacja.Stan.podroze_zdjecia(ja, "2025-08-01", "2025-08-02")
+    assert lista
+    for p in lista:
+        rid = int(p["url"].split("=")[1])
+        dane = aplikacja.Stan.miniatura(ja, rid)
+        assert dane and dane[:2] == b"\xff\xd8"

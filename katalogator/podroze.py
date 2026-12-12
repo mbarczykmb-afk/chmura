@@ -272,7 +272,7 @@ def odpowiedz_get(katalog, rel: str, q: dict, korzenie: list[str], szukaj=None, 
     if rel == "api/library-mini" and biblioteka:
         try:
             dane = biblioteka.miniatura(int((q.get("id") or ["0"])[0]))
-        except (ValueError, OSError):
+        except Exception:  # noqa: BLE001 — baza zajęta / plik niedostępny: zwykły brak miniatury, nie błąd serwera
             dane = None
         return ("bajty", dane, "image/jpeg") if dane else ("brak",)
     if rel == "api/photo":
