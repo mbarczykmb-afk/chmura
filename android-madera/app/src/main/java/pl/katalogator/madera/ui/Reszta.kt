@@ -1,0 +1,279 @@
+package pl.katalogator.madera.ui
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import pl.katalogator.madera.*
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun belka() = TopAppBarDefaults.topAppBarColors(containerColor = Zielen, titleContentColor = Color.White, navigationIconContentColor = Color.White, actionIconContentColor = Color.White)
+
+// ---------------------------------------------------------------- przebyte
+@Composable
+fun EkranPrzebyte(st: Stan, klient: Klient, otworz: (String) -> Unit, ustawienia: () -> Unit) {
+    var mapa by rememberSaveable { mutableStateOf(false) }
+    val przebyte = remember(st) { (st.pr + st.inne).mapNotNull { s -> st.przejscia[s.id]?.takeIf { it.dowod != Dowod.BRAK }?.let { s to it } } }
+    if (przebyte.isEmpty() && st.wyprawy.aktywnosci.isEmpty()) {
+        Pusto(Icons.AutoMirrored.Filled.DirectionsWalk, "Tu pojawią się Twoje szlaki", if (st.polaczony) "Katalogator nie ma śladów GPS z Madery. W zakładce Podróże na komputerze pobierz ślady ze Stravy lub Intervals.icu. Szlaki możesz też oznaczać sam."
+            else "Połącz aplikację z Katalogatorem. Weźmie z zakładki Podróże Twoje ślady i zaznaczy przebyte szlaki.", if (st.polaczony) null else "Połącz z Katalogatorem", ustawienia)
+        return
+    }
+    val pewne = przebyte.filter { it.second.zaliczony }; val prOtw = st.pr.filter { !it.portoSanto }
+    Column(Modifier.fillMaxSize()) {
+        Surface(color = MaterialTheme.colorScheme.primaryContainer) {
+            Row(Modifier.fillMaxWidth().padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("${pewne.count { it.first.pr && !it.first.portoSanto }} z ${prOtw.size} szlaków PR na Maderze", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text("${liczba(st.wyprawy.wyprawy.size, "wyjazd", "wyjazdy", "wyjazdów")} · ${km(Math.round(st.wyprawy.aktywnosci.sumOf { it.km } * 10) / 10.0)} ze śladem GPS", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
+                IconButton({ mapa = !mapa }) { Icon(if (mapa) Icons.AutoMirrored.Filled.List else Icons.Default.Map, if (mapa) "Lista" else "Mapa", tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+            }
+        }
+        if (mapa) {
+            val linie = remember(st) {
+                przebyte.map { (s, p) -> Linia(s.id, s.punkty, (if (p.zaliczony) Blekit else Color(0xFF8BA3B5)).toArgb(), 6f, !p.zaliczony) } +
+                    st.wyprawy.aktywnosci.map { Linia("", listOf(it.punkty), Bursztyn.toArgb(), 2.5f) }
+            }
+            Mapa(Modifier.fillMaxSize(), linie, naLinie = { if (it.isNotEmpty()) otworz(it) })
+            return
+        }
+        LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            fun sekcja(t: String, l: List<Pair<Szlak, Przejscie>>) {
+                if (l.isEmpty()) return
+                item(key = t) { Naglowek("$t (${l.size})") }
+                items(l, key = { it.first.id }) { (s, p) ->
+                    val o = st.okladki[s.id]
+                    Column { KartaSzlaku(s, p, o, o?.let { klient.miniatura(it.id) }) { otworz(s.id) }
+                        if (p.daty.isNotEmpty()) Text(p.daty.take(4).joinToString(" · ") { data(it) }, Modifier.padding(start = 4.dp, top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+            }
+            val wg = compareByDescending<Pair<Szlak, Przejscie>> { it.second.daty.firstOrNull() ?: "" }
+            sekcja("Przebyte szlaki PR", pewne.filter { it.first.pr }.sortedWith(wg))
+            sekcja("Przebyte lewady i ścieżki bez numeru", pewne.filter { !it.first.pr }.sortedWith(wg))
+            sekcja("Prawdopodobnie przebyte", przebyte.filter { it.second.prawdopodobny }.sortedWith(wg))
+            sekcja("Przebyte częściowo", przebyte.filter { it.second.dowod == Dowod.CZESCIOWO }.sortedByDescending { it.second.pokrycie })
+            for (w in st.wyprawy.wyprawy) {
+                val a = st.wyprawy.aktywnosci.filter { it.data in w.od..w.`do` }
+                if (a.isEmpty()) continue
+                item(key = "w" + w.id) { Naglowek(w.tytul.ifEmpty { "Wyjazd" }) ; Text("${data(w.od)} – ${data(w.`do`)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                items(a) { x -> ListItem({ Text(x.nazwa) }, supportingContent = { Text(data(x.data)) }, trailingContent = { Text(km(x.km), fontWeight = FontWeight.SemiBold) },
+                    leadingContent = { Icon(Icons.Default.Route, null, tint = Bursztyn) }, colors = ListItemDefaults.colors(Color.Transparent)) }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- zdjęcia
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EkranZdjecia(st: Stan, klient: Klient, zdjecie: (List<Zdjecie>, Int) -> Unit, ustawienia: () -> Unit) {
+    var okres by rememberSaveable { mutableStateOf("") }
+    var grupa by remember { mutableStateOf<List<Zdjecie>?>(null) }
+    if (st.zdjecia.isEmpty()) {
+        Pusto(Icons.Default.PhotoLibrary, "Mapa Twoich zdjęć", if (st.polaczony) "Katalogator nie znalazł zdjęć z GPS na Maderze." else "Połącz aplikację z Katalogatorem, a zobaczysz tu wszystkie zdjęcia i filmy z Madery.", if (st.polaczony) null else "Połącz z Katalogatorem", ustawienia)
+        return
+    }
+    val okresy = remember(st) { st.wyprawy.wyprawy.map { Triple(it.id, MIES[it.od.substring(5, 7).toInt() - 1] + " " + it.od.take(4), it.od..it.`do` + "~") }.ifEmpty { st.zdjecia.map { it.data.take(4) }.distinct().map { Triple(it, it, it..it + "~") } } }
+    val lista = remember(st.zdjecia, okres) { okresy.find { it.first == okres }?.let { o -> st.zdjecia.filter { it.data in o.third } } ?: st.zdjecia }
+    Column(Modifier.fillMaxSize()) {
+        LazyRow(contentPadding = PaddingValues(16.dp, 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { FilterChip(okres.isEmpty(), { okres = "" }, { Text("Wszystkie (${st.zdjecia.size})") }) }
+            items(okresy) { o -> FilterChip(okres == o.first, { okres = o.first }, { Text(o.second) }) }
+        }
+        Mapa(Modifier.fillMaxSize(), zdjecia = lista, miniatura = { klient.miniatura(it.id, it.film) }, naZdjecia = { if (it.size == 1) zdjecie(it, 0) else grupa = it },
+            obszar = remember(lista) { lista.map { Punkt(it.lat, it.lon) }.ifEmpty { MADERA } }, kluczObszaru = okres)
+    }
+    grupa?.let { g ->
+        ModalBottomSheet({ grupa = null }) {
+            Text(liczba(g.size, "zdjęcie", "zdjęcia", "zdjęć"), Modifier.padding(16.dp, 0.dp, 16.dp, 8.dp), style = MaterialTheme.typography.titleMedium)
+            LazyVerticalGrid(GridCells.Adaptive(104.dp), contentPadding = PaddingValues(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                itemsIndexed(g) { i, z ->
+                    Box(Modifier.aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceVariant).clickable { zdjecie(g, i) }) {
+                        AsyncImage(klient.miniatura(z.id, z.film), data(z.data), Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        if (z.film) Icon(Icons.Default.PlayCircle, "Film", Modifier.align(Alignment.Center), Color.White)
+                    }
+                }
+            }
+        }
+    }
+}
+private val MIES = listOf("Styczeń", "Luty", "Marzec", "Kwiecień", "Maj", "Czerwiec", "Lipiec", "Sierpień", "Wrzesień", "Październik", "Listopad", "Grudzień")
+
+@Composable
+fun Podglad(zdj: List<Zdjecie>, od: Int, klient: Klient, zamknij: () -> Unit) {
+    androidx.activity.compose.BackHandler(onBack = zamknij)
+    val p = rememberPagerState(od.coerceIn(0, zdj.lastIndex)) { zdj.size }; val ctx = LocalContext.current
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        HorizontalPager(p, Modifier.fillMaxSize()) { i ->
+            var sk by remember { mutableFloatStateOf(1f) }; var dx by remember { mutableFloatStateOf(0f) }; var dy by remember { mutableFloatStateOf(0f) }
+            val t = rememberTransformableState { z, prz, _ -> sk = (sk * z).coerceIn(1f, 6f); if (sk > 1f) { dx += prz.x; dy += prz.y } else { dx = 0f; dy = 0f } }
+            Box(Modifier.fillMaxSize().transformable(t, canPan = { sk > 1f }), Alignment.Center) {
+                AsyncImage(klient.miniatura(zdj[i].id, zdj[i].film), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                if (!zdj[i].film) AsyncImage(klient.podglad(zdj[i].id), data(zdj[i].data), Modifier.fillMaxSize().graphicsLayer(sk, sk, translationX = dx, translationY = dy), contentScale = ContentScale.Fit)
+                else Icon(Icons.Default.PlayCircle, "Film – odtwórz w Katalogatorze", Modifier.size(64.dp), Color.White)
+            }
+        }
+        IconButton(zamknij, Modifier.statusBarsPadding().padding(8.dp)) { Icon(Icons.Default.Close, "Zamknij", tint = Color.White) }
+        val z = zdj[p.currentPage]
+        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x99000000)).navigationBarsPadding().padding(16.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${data(z.data)}  ${z.data.drop(11)}   ·   ${p.currentPage + 1} / ${zdj.size}", Modifier.weight(1f), color = Color.White)
+            TextButton({ nawiguj(ctx, Punkt(z.lat, z.lon)) }) { Text("Jedź tam", color = Color.White) }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Couple Away
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EkranPrzewodnik(st: Stan, otworz: (Int) -> Unit, ustawienia: () -> Unit) {
+    var kat by rememberSaveable { mutableStateOf<String?>(null) }
+    var region by rememberSaveable { mutableStateOf<String?>(null) }
+    var q by rememberSaveable { mutableStateOf("") }
+    var mapa by rememberSaveable { mutableStateOf(false) }
+    val m = st.przewodnik.miejsca
+    if (m.isEmpty()) {
+        Pusto(Icons.AutoMirrored.Filled.MenuBook, "Twój przewodnik Couple Away", if (st.polaczony) "Na komputerze otwórz Katalogator → Podróże → Dane i zdjęcia → Aplikacja Madera, wczytaj plik PDF przewodnika i zsynchronizuj aplikację."
+            else "Połącz aplikację z Katalogatorem. Miejsca, opisy i strony weźmie z Twojego pliku PDF.", if (st.polaczony) "Synchronizuj" else "Połącz z Katalogatorem", ustawienia)
+        return
+    }
+    val ile = remember(m) { m.groupingBy { Kategoria.z(it.kategoria) }.eachCount() }
+    val regiony = remember(m) { m.map { it.region }.filter { it.isNotEmpty() }.distinct().sorted() }
+    val lista = remember(m, kat, region, q) { m.filter { (kat == null || Kategoria.z(it.kategoria).klucz == kat) && (region == null || it.region == region) && (q.isBlank() || pasuje(q, it.nazwa, it.region, it.opis)) }.sortedWith(compareBy({ !it.glowne }, { it.nazwa })) }
+    Column(Modifier.fillMaxSize()) {
+        OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(16.dp, 8.dp), placeholder = { Text("Szukaj w przewodniku") }, singleLine = true, leadingIcon = { Icon(Icons.Default.Search, null) },
+            trailingIcon = { if (q.isNotEmpty()) IconButton({ q = "" }) { Icon(Icons.Default.Close, "Wyczyść") } }, shape = RoundedCornerShape(28.dp))
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { FilterChip(kat == null, { kat = null }, { Text("Wszystko") }) }
+            items(Kategoria.entries.filter { it in ile }) { k -> FilterChip(kat == k.klucz, { kat = if (kat == k.klucz) null else k.klucz }, { Text("${k.nazwa} (${ile[k]})") }, leadingIcon = { Icon(ikona(k), null, Modifier.size(18.dp), kolor(k)) }) }
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(liczba(lista.size, "miejsce", "miejsca", "miejsc"), style = MaterialTheme.typography.titleSmall); Spacer(Modifier.weight(1f))
+            var menu by remember { mutableStateOf(false) }
+            if (regiony.isNotEmpty()) Box {
+                TextButton({ menu = true }) { Text(region ?: "Cała wyspa"); Icon(Icons.Default.ArrowDropDown, null) }
+                DropdownMenu(menu, { menu = false }) { DropdownMenuItem({ Text("Cała wyspa") }, { region = null; menu = false }); regiony.forEach { r -> DropdownMenuItem({ Text(r) }, { region = r; menu = false }) } }
+            }
+            IconButton({ mapa = !mapa }) { Icon(if (mapa) Icons.AutoMirrored.Filled.List else Icons.Default.Map, if (mapa) "Lista" else "Mapa") }
+        }
+        if (mapa) {
+            val pin = remember(lista) { lista.mapNotNull { x -> x.punkt?.let { Pinezka("${x.id}", it, kolor(Kategoria.z(x.kategoria)).toArgb(), Kategoria.z(x.kategoria).nazwa.take(1)) } } }
+            Mapa(Modifier.fillMaxSize(), pinezki = pin, naPinezke = { otworz(it.toInt()) })
+        } else LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+            items(lista, key = { it.id }) { x ->
+                val k = Kategoria.z(x.kategoria)
+                ListItem({ Text(x.nazwa, fontWeight = if (x.glowne) FontWeight.SemiBold else FontWeight.Normal, maxLines = 2, overflow = TextOverflow.Ellipsis) }, Modifier.clickable { otworz(x.id) },
+                    supportingContent = { Text(listOfNotNull(x.region.ifEmpty { null }, x.km.takeIf { it > 0 }?.let { km(it) }, x.czas.ifEmpty { null }).joinToString(" · ").ifEmpty { x.opis.take(80) }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingContent = { Box(Modifier.size(42.dp).clip(CircleShape).background(kolor(k)), Alignment.Center) { Icon(ikona(k), k.nazwa, tint = Color.White) } }, colors = ListItemDefaults.colors(Color.Transparent))
+                HorizontalDivider(Modifier.padding(start = 72.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EkranMiejsca(st: Stan, id: Int, strona: (Int) -> Any?, wroc: () -> Unit) {
+    val m = st.przewodnik.miejsca.find { it.id == id } ?: return; val ctx = LocalContext.current; val k = Kategoria.z(m.kategoria)
+    var pelna by remember { mutableStateOf<Int?>(null) }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        TopAppBar({ Text(k.nazwa) }, navigationIcon = { IconButton(wroc) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Wróć") } }, colors = belka())
+        LazyColumn(contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
+                Text(m.nazwa, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(listOfNotNull(m.region.ifEmpty { null }, m.km.takeIf { it > 0 }?.let { km(it) }, m.czas.ifEmpty { null }, m.podejscie.takeIf { it > 0 }?.let { "podejście $it m" }).joinToString("  ·  "), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            item { Button({ m.punkt?.let { nawiguj(ctx, it) } ?: otworz(ctx, m.url) }) { Icon(Icons.Default.Directions, null); Spacer(Modifier.width(6.dp)); Text(if (m.punkt != null) "Nawiguj" else "Otwórz w Google Maps") } }
+            m.punkt?.let { p -> item { Mapa(Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(14.dp)), pinezki = listOf(Pinezka("m", p, kolor(k).toArgb())), obszar = listOf(p), kluczObszaru = id) } }
+            if (m.opis.isNotEmpty()) item { SelectionContainer { Text(m.opis, style = MaterialTheme.typography.bodyLarge, lineHeight = 25.sp) } }
+            if (m.strony.isNotEmpty()) item { Naglowek("Strony przewodnika") }
+            items(m.strony) { s -> AsyncImage(strona(s), "Strona $s przewodnika", Modifier.fillMaxWidth().heightIn(min = 200.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant).clickable { pelna = s }, contentScale = ContentScale.FillWidth) }
+        }
+    }
+    pelna?.let { s ->
+        androidx.compose.ui.window.Dialog({ pelna = null }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            var sk by remember { mutableFloatStateOf(1f) }; var dx by remember { mutableFloatStateOf(0f) }; var dy by remember { mutableFloatStateOf(0f) }
+            Box(Modifier.fillMaxSize().background(Color.Black).transformable(rememberTransformableState { z, p, _ -> sk = (sk * z).coerceIn(1f, 5f); if (sk > 1f) { dx += p.x; dy += p.y } else { dx = 0f; dy = 0f } })) {
+                AsyncImage(strona(s), null, Modifier.fillMaxSize().graphicsLayer(sk, sk, translationX = dx, translationY = dy), contentScale = ContentScale.Fit)
+                IconButton({ pelna = null }, Modifier.padding(8.dp)) { Icon(Icons.Default.Close, "Zamknij", tint = Color.White) }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- połączenie
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EkranPolaczenia(st: Stan, polacz: (String, String) -> Unit, synchronizuj: () -> Unit, strony: () -> Unit, wersja: () -> Unit, wroc: () -> Unit) {
+    var adres by rememberSaveable { mutableStateOf(st.adres.removePrefix("http://").trimEnd('/')) }
+    var pin by rememberSaveable { mutableStateOf(st.pin) }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        TopAppBar({ Text("Katalogator") }, navigationIcon = { IconButton(wroc) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Wróć") } }, colors = belka())
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Katalogator na komputerze jest źródłem Twoich tras, zdjęć i przewodnika. Lista szlaków PR działa także bez niego.")
+            OutlinedTextField(adres, { adres = it }, Modifier.fillMaxWidth(), label = { Text("Adres komputera") }, placeholder = { Text("100.64.0.1") }, singleLine = true,
+                supportingText = { Text("W domu: adres 192.168… Poza domem: adres Tailscale 100.… Port 8765 dopisze się sam.") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
+            OutlinedTextField(pin, { pin = it }, Modifier.fillMaxWidth(), label = { Text("PIN z Katalogatora") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
+            Button({ polacz(adres, pin) }, Modifier.fillMaxWidth(), enabled = adres.isNotBlank() && pin.isNotBlank() && st.trwa == null) { Text("Połącz i pobierz dane") }
+            if (st.polaczony) {
+                OutlinedButton(synchronizuj, Modifier.fillMaxWidth(), enabled = st.trwa == null) { Icon(Icons.Default.Sync, null); Spacer(Modifier.width(6.dp)); Text("Synchronizuj teraz") }
+                if (st.przewodnik.miejsca.isNotEmpty()) OutlinedButton(strony, Modifier.fillMaxWidth(), enabled = st.trwa == null) { Icon(Icons.Default.Download, null); Spacer(Modifier.width(6.dp)); Text("Zapisz strony przewodnika w telefonie") }
+            }
+            if (st.synchronizacja.isNotEmpty()) Text("Ostatnia synchronizacja: ${st.synchronizacja}\nWyjazdy: ${st.wyprawy.wyprawy.size} · ślady: ${st.wyprawy.aktywnosci.size} · zdjęcia: ${st.zdjecia.size} · miejsca z przewodnika: ${st.przewodnik.miejsca.size}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            HorizontalDivider()
+            Text("Pierwsze połączenie", style = MaterialTheme.typography.titleMedium)
+            Text("1. Na komputerze: ⚙ Ustawienia → Telefon → Włącz i ustaw swój PIN.\n2. ✈ Podróże → Dane i zdjęcia → Aplikacja Madera → zaznacz „Udostępnij dane Madery”.\n3. Tam też wczytaj plik PDF przewodnika.\n4. Wpisz tu adres i PIN.")
+            Text("Mapa: © autorzy OpenStreetMap, OpenTopoMap (CC-BY-SA). Status szlaków: IFCN. Obejrzane fragmenty mapy zostają w telefonie, więc przed wyjściem w góry przybliż trasę, mając zasięg.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Wersja ${BuildConfig.VERSION_NAME}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(wersja) { Text("Sprawdź aktualizacje") }
+            }
+            Spacer(Modifier.navigationBarsPadding())
+        }
+    }
+}
+
+// ---------------------------------------------------------------- nowa wersja
+@Composable
+fun OknoNowejWersji(st: Stan, aktualizuj: () -> Unit, pozniej: () -> Unit, zamknij: () -> Unit) {
+    @Composable fun Lista(z: List<String>) = z.forEach { Row(Modifier.padding(vertical = 3.dp)) { Text("•  "); Text(it) } }
+    val n = st.nowaWersja
+    if (st.coNowego.isNotEmpty()) AlertDialog(zamknij, { TextButton(zamknij) { Text("OK") } }, icon = { Icon(Icons.Default.AutoAwesome, null) }, title = { Text("Co nowego") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) { st.coNowego.forEach { w -> Text("Wersja ${w.wersja}", Modifier.padding(top = 8.dp), fontWeight = FontWeight.Bold); Lista(w.zmiany) } } })
+    else if (n != null) AlertDialog(pozniej, { Button(aktualizuj) { Text("Zaktualizuj") } }, dismissButton = { TextButton(pozniej) { Text("Później") } }, icon = { Icon(Icons.Default.SystemUpdate, null) },
+        title = { Text("Jest nowa wersja ${n.wersja}") }, text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+            Text("Masz wersję ${BuildConfig.VERSION_NAME}. Co się zmieniło:"); Spacer(Modifier.height(6.dp)); if (n.zmiany.isEmpty()) Text("Brak opisu zmian.") else Lista(n.zmiany) } })
+}

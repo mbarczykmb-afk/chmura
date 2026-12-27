@@ -1,0 +1,219 @@
+package pl.katalogator.madera
+
+import android.app.Application
+import android.content.Context
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.disk.DiskCache
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import okhttp3.Request
+import org.osmdroid.config.Configuration
+import java.io.File
+import java.io.IOException
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+
+val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true }
+
+class Aplikacja : Application(), ImageLoaderFactory {
+    private val ust by lazy { getSharedPreferences("ust", Context.MODE_PRIVATE) }
+    val klient by lazy {
+        Klient(ust.getString("adres", "")!!, ust.getString("token", "")!!, ust.getString("pin", "")!!) { ust.edit().putString("token", it).apply() }
+            .also { it.zakres = ust.getString("zakres", "przegladarka")!! }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        Configuration.getInstance().apply {
+            userAgentValue = "MojaMadera/${BuildConfig.VERSION_NAME}"
+            osmdroidBasePath = File(filesDir, "mapy"); osmdroidTileCache = File(filesDir, "mapy/kafelki")
+            tileFileSystemCacheMaxBytes = 400L shl 20; tileFileSystemCacheTrimBytes = 350L shl 20
+            expirationExtendedDuration = 90L * 24 * 3600 * 1000     // obejrzana mapa działa w górach bez zasięgu
+        }
+    }
+
+    override fun newImageLoader() = ImageLoader.Builder(this).okHttpClient { klient.http }
+        .diskCache { DiskCache.Builder().directory(File(filesDir, "obrazy")).maxSizeBytes(600L shl 20).build() }
+        .respectCacheHeaders(false).crossfade(true).build()
+}
+
+data class Stan(
+    val pr: List<Szlak> = emptyList(),
+    val inne: List<Szlak> = emptyList(),
+    val statusZ: String = "",
+    val wyprawy: Wyprawy = Wyprawy(),
+    val zdjecia: List<Zdjecie> = emptyList(),
+    val przewodnik: Przewodnik = Przewodnik(),
+    val przejscia: Map<String, Przejscie> = emptyMap(),
+    val okladki: Map<String, Zdjecie> = emptyMap(),
+    val adres: String = "",
+    val pin: String = "",
+    val polaczony: Boolean = false,
+    val synchronizacja: String = "",
+    val trwa: String? = null,
+    val komunikat: String? = null,
+    val gotowe: Boolean = false,
+    val nowaWersja: NowaWersja? = null,
+    val coNowego: List<Zmiany> = emptyList(),
+) {
+    fun szlak(id: String) = pr.find { it.id == id } ?: inne.find { it.id == id }
+}
+
+class AppVM(app: Application) : AndroidViewModel(app) {
+    private val ust = app.getSharedPreferences("ust", Context.MODE_PRIVATE)
+    private val dane = File(app.filesDir, "dane").apply { mkdirs() }
+    val klient = (app as? Aplikacja)?.klient ?: Klient()
+    private val _stan = MutableStateFlow(Stan(adres = klient.adres, pin = klient.pin, synchronizacja = ust.getString("sync", "")!!, polaczony = klient.token.isNotEmpty()))
+    val stan = _stan.asStateFlow()
+    private var liczenie: Job? = null
+
+    init {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { wczytaj() }
+            przelicz(); odswiezStatus(cicho = true); poAktualizacji(); sprawdzWersje(cicho = true)
+        }
+    }
+
+    private inline fun <reified T> plik(n: String): T? = runCatching { JSON.decodeFromString<T>(File(dane, n).readText()) }.getOrNull()
+    private fun zapisz(n: String, t: String) { val tmp = File(dane, "$n.tmp"); tmp.writeText(t); tmp.renameTo(File(dane, n)) }
+
+    private fun wczytaj() {
+        val s = JSON.decodeFromString<Szlaki>(getApplication<Application>().assets.open("szlaki.json").bufferedReader().readText())
+        val st = plik<Statusy>("statusy.json")?.takeIf { it.pobrano.take(10) >= s.stan }
+        _stan.update {
+            it.copy(pr = zeStatusem(s.pr, st), inne = s.inne, statusZ = st?.pobrano ?: s.stan, wyprawy = plik("wyprawy.json") ?: Wyprawy(),
+                przewodnik = plik("przewodnik.json") ?: Przewodnik(),
+                zdjecia = runCatching { Klient.zdjecia(File(dane, "zdjecia.json").readText()) }.getOrDefault(emptyList()), gotowe = true)
+        }
+    }
+
+    private fun zeStatusem(l: List<Szlak>, s: Statusy?) = if (s == null) l else l.map { t -> s.szlaki[t.ref]?.let { t.copy(otwarty = it.otwarty, uwaga = it.uwaga) } ?: t }
+
+    private fun reczne(): Map<String, Boolean> = ust.all.filterKeys { it.startsWith("r:") }.mapNotNull { (k, v) -> (v as? Boolean)?.let { k.drop(2) to it } }.toMap()
+
+    private fun przelicz() {
+        liczenie?.cancel()
+        liczenie = viewModelScope.launch(Dispatchers.Default) {
+            val s = _stan.value
+            val p = Dopasowanie.wszystkie(s.pr + s.inne, s.wyprawy, s.zdjecia, reczne())
+            val o = HashMap<String, Zdjecie>()
+            val zdj = s.zdjecia.filter { !it.film }
+            for (t in s.pr + s.inne) Dopasowanie.przySzlaku(t, zdj).let { l -> if (l.isNotEmpty()) o[t.id] = l[l.size / 2] }
+            _stan.update { it.copy(przejscia = p, okladki = o) }
+        }
+    }
+
+    /** null = wróć do automatycznego rozpoznania */
+    fun oznacz(id: String, przebyty: Boolean?) {
+        ust.edit().apply { if (przebyty == null) remove("r:$id") else putBoolean("r:$id", przebyty) }.apply(); przelicz()
+    }
+
+    fun odswiezStatus(cicho: Boolean = false) = viewModelScope.launch(Dispatchers.IO) {
+        if (!cicho) _stan.update { it.copy(trwa = "Sprawdzam status szlaków…") }
+        val blad = runCatching {
+            klient.http.newCall(Request.Builder().url(StatusIfcn.ADRES).header("User-Agent", "Mozilla/5.0 (Android)").build()).execute().use { r ->
+                val m = StatusIfcn.odczytaj(r.body?.string().orEmpty())
+                if (m.size < 20) throw IOException("strona IFCN ma inny układ niż zwykle")
+                val s = Statusy(teraz(), m); zapisz("statusy.json", JSON.encodeToString(s))
+                _stan.update { it.copy(pr = zeStatusem(it.pr, s), statusZ = s.pobrano) }
+            }
+        }.exceptionOrNull()
+        _stan.update { it.copy(trwa = if (cicho) it.trwa else null, komunikat = if (cicho) it.komunikat else if (blad == null) "Status szlaków jest aktualny." else "Nie udało się pobrać statusu: ${opis(blad)}") }
+    }
+
+    fun polacz(adres: String, pin: String) {
+        klient.adres = Klient.normalizuj(adres); klient.pin = pin.trim(); klient.token = ""
+        ust.edit().putString("adres", klient.adres).putString("pin", klient.pin).putString("token", "").apply()
+        _stan.update { it.copy(adres = klient.adres, pin = klient.pin, polaczony = false) }
+        synchronizuj()
+    }
+
+    fun synchronizuj() = viewModelScope.launch(Dispatchers.IO) {
+        if (!klient.skonfigurowany || _stan.value.trwa != null) return@launch
+        fun etap(t: String) = _stan.update { it.copy(trwa = t, komunikat = null) }
+        val blad = runCatching {
+            etap("Pobieram przebyte trasy…")
+            val w = klient.pobierz("api/g/madera/wyprawy"); val wyp = JSON.decodeFromString<Wyprawy>(w); zapisz("wyprawy.json", w)
+            _stan.update { it.copy(wyprawy = wyp, polaczony = true) }
+            etap("Pobieram położenie zdjęć…")
+            var zdj = emptyList<Zdjecie>(); var tekst = ""
+            for (z in listOf("przegladarka", "biblioteka", "wszystko")) {      // pierwszy zbiór, w którym są zdjęcia z Madery
+                tekst = klient.pobierz("api/g/madera/zdjecia", "z" to z); zdj = Klient.zdjecia(tekst)
+                if (zdj.isNotEmpty()) { klient.zakres = z; ust.edit().putString("zakres", z).apply(); break }
+            }
+            zapisz("zdjecia.json", tekst); _stan.update { it.copy(zdjecia = zdj) }
+            etap("Pobieram przewodnik…")
+            val p = klient.pobierz("api/g/madera/przewodnik"); val prz = JSON.decodeFromString<Przewodnik>(p); zapisz("przewodnik.json", p)
+            val t = teraz(); ust.edit().putString("sync", t).apply()
+            _stan.update { it.copy(przewodnik = prz, synchronizacja = t, komunikat = "Pobrano: ${wyp.wyprawy.size} wyjazdów, ${zdj.size} zdjęć, ${prz.miejsca.size} miejsc z przewodnika.") }
+        }.exceptionOrNull()
+        _stan.update { it.copy(trwa = null, komunikat = if (blad == null) it.komunikat else opis(blad)) }
+        przelicz()
+    }
+
+    /** Strony przewodnika do pamięci telefonu — do czytania w górach bez zasięgu. */
+    fun pobierzStrony() = viewModelScope.launch(Dispatchers.IO) {
+        val nr = _stan.value.przewodnik.miejsca.flatMap { it.strony }.distinct().sorted()
+        val f = File(getApplication<Application>().filesDir, "strony").apply { mkdirs() }; var n = 0
+        val blad = runCatching {
+            for (s in nr) {
+                _stan.update { it.copy(trwa = "Strony przewodnika: ${++n} z ${nr.size}") }
+                val cel = File(f, "$s.jpg"); if (cel.exists()) continue
+                klient.http.newCall(Request.Builder().url(klient.strona(s) ?: break).build()).execute().use { r ->
+                    if (r.isSuccessful) { val tmp = File(f, "$s.tmp"); tmp.writeBytes(r.body!!.bytes()); tmp.renameTo(cel) } else if (r.code != 404) throw BladKatalogatora(r.code, "Błąd ${r.code}")
+                }
+            }
+        }.exceptionOrNull()
+        _stan.update { it.copy(trwa = null, komunikat = if (blad == null) "Przewodnik jest zapisany w telefonie." else opis(blad)) }
+    }
+
+    fun strona(nr: Int): Any? = File(getApplication<Application>().filesDir, "strony/$nr.jpg").takeIf { it.exists() } ?: klient.strona(nr)
+
+    /** Pierwsze uruchomienie nowej wersji: raz pokazujemy, co się zmieniło (nie przy pierwszej instalacji). */
+    private fun poAktualizacji() {
+        val byla = ust.getString("wersja", null)
+        if (byla != null && Aktualizacje.porownaj(BuildConfig.VERSION_NAME, byla) > 0) _stan.update { it.copy(coNowego = Aktualizacje.coNowego(getApplication(), byla)) }
+        ust.edit().putString("wersja", BuildConfig.VERSION_NAME).apply()
+    }
+    fun zamknijCoNowego() = _stan.update { it.copy(coNowego = emptyList()) }
+
+    fun sprawdzWersje(cicho: Boolean = false) = viewModelScope.launch(Dispatchers.IO) {
+        val w = runCatching { Aktualizacje.sprawdz(klient.http, BuildConfig.VERSION_NAME) }
+        _stan.update { s -> when {
+            w.isFailure -> if (cicho) s else s.copy(komunikat = "Nie udało się sprawdzić wersji: ${opis(w.exceptionOrNull()!!)}")
+            w.getOrNull() == null -> if (cicho) s else s.copy(komunikat = "Masz najnowszą wersję (${BuildConfig.VERSION_NAME}).")
+            cicho && ust.getString("pominieta", "") == w.getOrNull()!!.wersja -> s
+            else -> s.copy(nowaWersja = w.getOrNull())
+        } }
+    }
+    fun pozniej() { _stan.value.nowaWersja?.let { ust.edit().putString("pominieta", it.wersja).apply() }; _stan.update { it.copy(nowaWersja = null) } }
+    fun aktualizuj() = viewModelScope.launch(Dispatchers.IO) {
+        val w = _stan.value.nowaWersja ?: return@launch
+        _stan.update { it.copy(nowaWersja = null, trwa = "Pobieram wersję ${w.wersja}…") }
+        val blad = runCatching { Aktualizacje.pobierzIZainstaluj(getApplication(), klient.http, w) { p -> _stan.update { it.copy(trwa = "Pobieram wersję ${w.wersja}: $p%") } } }.exceptionOrNull()
+        _stan.update { it.copy(trwa = null, komunikat = blad?.let(::opis)) }
+    }
+
+    fun przeczytano() = _stan.update { it.copy(komunikat = null) }
+
+    fun podstaw(s: Stan) { _stan.value = s }      // podgląd ekranów w testach
+
+    private fun teraz() = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+    private fun opis(e: Throwable) = when (e) {
+        is BladKatalogatora -> e.message!!
+        is java.net.ConnectException, is java.net.SocketTimeoutException, is java.net.NoRouteToHostException ->
+            "Brak połączenia z komputerem. Sprawdź, czy Tailscale jest włączony, a Katalogator działa."
+        is java.net.UnknownHostException -> "Brak internetu albo zły adres."
+        else -> e.message ?: e.javaClass.simpleName
+    }
+}
