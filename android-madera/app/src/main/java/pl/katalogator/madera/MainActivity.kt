@@ -62,7 +62,7 @@ fun Glowny(vm: AppVM) {
                 NavHost(nav, Zakladka.SZLAKI.trasa, Modifier.weight(1f)) {
                     composable("szlaki") { EkranSzlaki(st, vm.klient, otworz) { vm.odswiezStatus() } }
                     composable("przebyte") { EkranPrzebyte(st, vm.klient, otworz, ustawienia) }
-                    composable("zdjecia") { EkranZdjecia(st, vm.klient, { l, i -> podglad = l to i }, ustawienia) }
+                    composable("zdjecia") { EkranZdjecia(st, vm.klient, { l, i -> podglad = l to i }, vm::pokazFilmy, vm::wybierzOkres, ustawienia) }
                     composable("przewodnik") { EkranPrzewodnik(st, { nav.navigate("miejsce/$it") }, { if (st.polaczony) vm.synchronizuj() else ustawienia() }) }
                     composable("szlak/{id}") { EkranSzlaku(st, it.arguments?.getString("id").orEmpty(), vm.klient, { nav.popBackStack() }, vm::oznacz) { l, i -> podglad = l to i } }
                     composable("miejsce/{id}") { EkranMiejsca(st, it.arguments?.getString("id")?.toIntOrNull() ?: 0, vm::strona) { nav.popBackStack() } }

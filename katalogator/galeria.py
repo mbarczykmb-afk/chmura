@@ -2253,6 +2253,8 @@ class SerwerGalerii:
                     return self._wyslij({"blad": str(e)}, kod=HTTPStatus.INTERNAL_SERVER_ERROR)
                 if w is None:
                     return self._wyslij(None)
+                if u.path.endswith("/wyprawy"):   # aplikacja sama przełącza się między adresem domowym a Tailscale
+                    w = ({**w[0], "adresy": s.adresy()}, None)
                 return self._wyslij(w[0], w[1]) if w[1] else self._wyslij(w[0])
 
             def do_GET(self):

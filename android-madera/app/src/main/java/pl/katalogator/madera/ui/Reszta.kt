@@ -100,21 +100,23 @@ fun EkranPrzebyte(st: Stan, klient: Klient, otworz: (String) -> Unit, ustawienia
 // ---------------------------------------------------------------- zdjęcia
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EkranZdjecia(st: Stan, klient: Klient, zdjecie: (List<Zdjecie>, Int) -> Unit, ustawienia: () -> Unit) {
-    var okres by rememberSaveable { mutableStateOf("") }
+fun EkranZdjecia(st: Stan, klient: Klient, zdjecie: (List<Zdjecie>, Int) -> Unit, filmy: (Boolean) -> Unit, wybierz: (String) -> Unit, ustawienia: () -> Unit) {
     var grupa by remember { mutableStateOf<List<Zdjecie>?>(null) }
     if (st.zdjecia.isEmpty()) {
         Pusto(Icons.Default.PhotoLibrary, "Mapa Twoich zdjęć", if (st.polaczony) "Katalogator nie znalazł zdjęć z GPS na Maderze." else "Połącz aplikację z Katalogatorem, a zobaczysz tu wszystkie zdjęcia i filmy z Madery.", if (st.polaczony) null else "Połącz z Katalogatorem", ustawienia)
         return
     }
     val okresy = remember(st) { st.wyprawy.wyprawy.map { Triple(it.id, MIES[it.od.substring(5, 7).toInt() - 1] + " " + it.od.take(4), it.od..it.`do` + "~") }.ifEmpty { st.zdjecia.map { it.data.take(4) }.distinct().map { Triple(it, it, it..it + "~") } } }
-    val lista = remember(st.zdjecia, okres) { okresy.find { it.first == okres }?.let { o -> st.zdjecia.filter { it.data in o.third } } ?: st.zdjecia }
+    val okres = st.okres.takeIf { o -> okresy.any { it.first == o } }.orEmpty()
+    val ileFilmow = remember(st.zdjecia) { st.zdjecia.count { it.film } }
+    val lista = remember(st.zdjecia, st.filmy, okres) { okresy.find { it.first == okres }?.let { o -> st.widoczne.filter { it.data in o.third } } ?: st.widoczne }
     Column(Modifier.fillMaxSize()) {
         LazyRow(contentPadding = PaddingValues(16.dp, 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { FilterChip(okres.isEmpty(), { okres = "" }, { Text("Wszystkie (${st.zdjecia.size})") }) }
-            items(okresy) { o -> FilterChip(okres == o.first, { okres = o.first }, { Text(o.second) }) }
+            item { FilterChip(okres.isEmpty(), { wybierz("") }, { Text("Wszystkie (${st.widoczne.size})") }) }
+            if (ileFilmow > 0) item { FilterChip(st.filmy, { filmy(!st.filmy) }, { Text("Filmy ($ileFilmow)") }, leadingIcon = { Icon(if (st.filmy) Icons.Default.Videocam else Icons.Default.VideocamOff, null, Modifier.size(18.dp)) }) }
+            items(okresy) { o -> FilterChip(okres == o.first, { wybierz(o.first) }, { Text(o.second) }) }
         }
-        Mapa(Modifier.fillMaxSize(), zdjecia = lista, miniatura = { klient.miniatura(it.id, it.film) }, naZdjecia = { if (it.size == 1) zdjecie(it, 0) else grupa = it },
+        Mapa(Modifier.fillMaxSize(), zdjecia = lista, miniatura = { klient.miniatura(it.id) }, naZdjecia = { if (it.size == 1) zdjecie(it, 0) else grupa = it },
             obszar = remember(lista) { lista.map { Punkt(it.lat, it.lon) }.ifEmpty { MADERA } }, kluczObszaru = okres)
     }
     grupa?.let { g ->
@@ -123,8 +125,8 @@ fun EkranZdjecia(st: Stan, klient: Klient, zdjecie: (List<Zdjecie>, Int) -> Unit
             LazyVerticalGrid(GridCells.Adaptive(104.dp), contentPadding = PaddingValues(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 itemsIndexed(g) { i, z ->
                     Box(Modifier.aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceVariant).clickable { zdjecie(g, i) }) {
-                        AsyncImage(klient.miniatura(z.id, z.film), data(z.data), Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                        if (z.film) Icon(Icons.Default.PlayCircle, "Film", Modifier.align(Alignment.Center), Color.White)
+                        AsyncImage(klient.miniatura(z.id), data(z.data), if (z.film) Modifier.align(Alignment.Center).fillMaxSize(.6f) else Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        if (z.film) Icon(Icons.Default.PlayCircle, "Film", Modifier.align(Alignment.Center), MaterialTheme.colorScheme.primary)
                     }
                 }
             }
@@ -142,9 +144,10 @@ fun Podglad(zdj: List<Zdjecie>, od: Int, klient: Klient, zamknij: () -> Unit) {
             var sk by remember { mutableFloatStateOf(1f) }; var dx by remember { mutableFloatStateOf(0f) }; var dy by remember { mutableFloatStateOf(0f) }
             val t = rememberTransformableState { z, prz, _ -> sk = (sk * z).coerceIn(1f, 6f); if (sk > 1f) { dx += prz.x; dy += prz.y } else { dx = 0f; dy = 0f } }
             Box(Modifier.fillMaxSize().transformable(t, canPan = { sk > 1f }), Alignment.Center) {
-                AsyncImage(klient.miniatura(zdj[i].id, zdj[i].film), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                AsyncImage(klient.miniatura(zdj[i].id), null, if (zdj[i].film) Modifier.size(220.dp) else Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                 if (!zdj[i].film) AsyncImage(klient.podglad(zdj[i].id), data(zdj[i].data), Modifier.fillMaxSize().graphicsLayer(sk, sk, translationX = dx, translationY = dy), contentScale = ContentScale.Fit)
-                else Icon(Icons.Default.PlayCircle, "Film – odtwórz w Katalogatorze", Modifier.size(64.dp), Color.White)
+                else Column(Modifier.align(Alignment.Center).offset(y = 150.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.PlayCircle, null, Modifier.size(32.dp), Color.White); Text("Film – odtwórz go w Katalogatorze", color = Color.White, style = MaterialTheme.typography.bodySmall) }
             }
         }
         IconButton(zamknij, Modifier.statusBarsPadding().padding(8.dp)) { Icon(Icons.Default.Close, "Zamknij", tint = Color.White) }
@@ -237,22 +240,25 @@ fun EkranMiejsca(st: Stan, id: Int, strona: (Int) -> Any?, wroc: () -> Unit) {
 // ---------------------------------------------------------------- połączenie
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EkranPolaczenia(st: Stan, polacz: (String, String) -> Unit, synchronizuj: () -> Unit, strony: () -> Unit, wersja: () -> Unit, wroc: () -> Unit) {
+fun EkranPolaczenia(st: Stan, polacz: (String, String, String) -> Unit, synchronizuj: () -> Unit, strony: () -> Unit, wersja: () -> Unit, wroc: () -> Unit) {
     var adres by rememberSaveable { mutableStateOf(st.adres.removePrefix("http://").trimEnd('/')) }
+    var adres2 by rememberSaveable(st.adres2) { mutableStateOf(st.adres2.removePrefix("http://").trimEnd('/')) }
     var pin by rememberSaveable { mutableStateOf(st.pin) }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         TopAppBar({ Text("Katalogator") }, navigationIcon = { IconButton(wroc) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Wróć") } }, colors = belka())
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Katalogator na komputerze jest źródłem Twoich tras, zdjęć i przewodnika. Lista szlaków PR działa także bez niego.")
             OutlinedTextField(adres, { adres = it }, Modifier.fillMaxWidth(), label = { Text("Adres komputera") }, placeholder = { Text("100.64.0.1") }, singleLine = true,
-                supportingText = { Text("W domu: adres 192.168… Poza domem: adres Tailscale 100.… Port 8765 dopisze się sam.") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
+                supportingText = { Text("Adres domowy 192.168… albo Tailscale 100.… Port 8765 dopisze się sam.") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
+            OutlinedTextField(adres2, { adres2 = it }, Modifier.fillMaxWidth(), label = { Text("Drugi adres (opcjonalnie)") }, placeholder = { Text("100.64.0.1") }, singleLine = true,
+                supportingText = { Text("Aplikacja sama wybierze ten, który działa: w domu albo przez Tailscale. Puste pole uzupełni się po synchronizacji.") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
             OutlinedTextField(pin, { pin = it }, Modifier.fillMaxWidth(), label = { Text("PIN z Katalogatora") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
-            Button({ polacz(adres, pin) }, Modifier.fillMaxWidth(), enabled = adres.isNotBlank() && pin.isNotBlank() && st.trwa == null) { Text("Połącz i pobierz dane") }
+            Button({ polacz(adres, adres2, pin) }, Modifier.fillMaxWidth(), enabled = adres.isNotBlank() && pin.isNotBlank() && st.trwa == null) { Text("Połącz i pobierz dane") }
             if (st.polaczony) {
                 OutlinedButton(synchronizuj, Modifier.fillMaxWidth(), enabled = st.trwa == null) { Icon(Icons.Default.Sync, null); Spacer(Modifier.width(6.dp)); Text("Synchronizuj teraz") }
                 if (st.przewodnik.miejsca.isNotEmpty()) OutlinedButton(strony, Modifier.fillMaxWidth(), enabled = st.trwa == null) { Icon(Icons.Default.Download, null); Spacer(Modifier.width(6.dp)); Text("Zapisz strony przewodnika w telefonie") }
             }
-            if (st.synchronizacja.isNotEmpty()) Text("Ostatnia synchronizacja: ${st.synchronizacja}\nWyjazdy: ${st.wyprawy.wyprawy.size} · ślady: ${st.wyprawy.aktywnosci.size} · zdjęcia: ${st.zdjecia.size} · miejsca z przewodnika: ${st.przewodnik.miejsca.size}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (st.synchronizacja.isNotEmpty()) Text("Ostatnia synchronizacja: ${st.synchronizacja}${st.droga?.let { " ($it)" }.orEmpty()}\nWyjazdy: ${st.wyprawy.wyprawy.size} · ślady: ${st.wyprawy.aktywnosci.size} · zdjęcia: ${st.zdjecia.size} · miejsca z przewodnika: ${st.przewodnik.miejsca.size}", color = MaterialTheme.colorScheme.onSurfaceVariant)
             HorizontalDivider()
             Text("Pierwsze połączenie", style = MaterialTheme.typography.titleMedium)
             Text("1. Na komputerze: ⚙ Ustawienia → Telefon → Włącz i ustaw swój PIN.\n2. ✈ Podróże → Dane i zdjęcia → Aplikacja Madera → zaznacz „Udostępnij dane Madery”.\n3. Tam też wczytaj plik PDF przewodnika.\n4. Wpisz tu adres i PIN.")

@@ -17,7 +17,7 @@ class ZKatalogatoremTest {
         val vm = AppVM(RuntimeEnvironment.getApplication())
         fun czekaj(w: () -> Boolean) { val t = System.currentTimeMillis(); while (!w()) { assertTrue("za długo: ${vm.stan.value.trwa} / ${vm.stan.value.komunikat}", System.currentTimeMillis() - t < 30_000); org.robolectric.shadows.ShadowLooper.idleMainLooper(); Thread.sleep(50) } }
         czekaj { vm.stan.value.gotowe }
-        vm.polacz(adres!!, System.getenv("KATALOGATOR_PIN")); czekaj { vm.stan.value.synchronizacja.isNotEmpty() && vm.stan.value.trwa == null }
+        vm.polacz(adres!!, "", System.getenv("KATALOGATOR_PIN")); czekaj { vm.stan.value.synchronizacja.isNotEmpty() && vm.stan.value.trwa == null }
         val s = vm.stan.value
         assertEquals(1, s.wyprawy.wyprawy.size); assertEquals(2, s.zdjecia.size); assertTrue(s.przewodnik.miejsca.size >= 11 && s.przewodnik.miejsca[0].punkt != null)
         czekaj { vm.stan.value.przejscia["pr-8"]?.dowod == Dowod.SLAD }

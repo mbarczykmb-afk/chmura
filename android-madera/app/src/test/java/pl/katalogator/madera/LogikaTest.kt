@@ -98,6 +98,19 @@ class LogikaTest {
         s.shutdown(); obcy.shutdown()
     }
 
+    @Test fun przelacza_sie_na_drugi_adres() {
+        assertTrue(Klient.tailscale("100.68.1.2")); assertFalse(Klient.tailscale("100.20.1.2")); assertFalse(Klient.tailscale("192.168.1.5"))
+        val lista = listOf("http://192.168.1.5:8765/", "http://172.20.0.1:8765/", "http://100.68.1.2:8765/")
+        assertEquals("http://100.68.1.2:8765/", Klient.drugi("192.168.1.5", lista)); assertEquals("http://192.168.1.5:8765/", Klient.drugi("100.68.1.2", lista)); assertEquals("", Klient.drugi("192.168.1.5", lista.take(2)))
+        val s = MockWebServer(); s.start(); val zamkniety = MockWebServer().apply { start() }; val zly = zamkniety.url("/").toString(); zamkniety.shutdown()
+        val k = Klient(zly, "tok", "1").apply { zapasowy = s.url("/").toString() }
+        s.enqueue(MockResponse().setBody("a")); s.enqueue(MockResponse().setBody("b"))
+        assertEquals("a", k.pobierz("api/g/madera/wyprawy")); assertEquals("tok", s.takeRequest().getHeader("X-Token")); assertEquals("sieć domowa", k.polaczenie())
+        assertEquals("b", k.pobierz("api/g/madera/wyprawy")); assertTrue(k.miniatura(1)!!.startsWith(zly))      // adres miniatury stały = pamięć obrazów działa
+        s.enqueue(MockResponse().setResponseCode(403).setBody("{\"blad\":\"nie\"}")); assertEquals("nie", assertThrows(BladKatalogatora::class.java) { k.pobierz("x") }.message)
+        s.shutdown(); assertThrows(java.io.IOException::class.java) { k.pobierz("x") }
+    }
+
     @Test fun nowa_wersja_i_zmiany() {
         fun w(t: String, opis: String, plik: String = "a.apk") = "{\"tag_name\":\"$t\",\"html_url\":\"s\",\"body\":\"$opis\",\"assets\":[{\"name\":\"$plik\",\"browser_download_url\":\"https://x/$t\"}]}"
         val j = "[${w("v1.99.0", "- Windows")},${w("madera-v0.9.0", "- dziewiąta")},${w("madera-v0.10.0", "Zmiany:\\n- dziesiąta\\n* druga")},${w("madera-v2.0.0", "- bez pliku", "x.txt")},${w("madera-v0.1.0", "- stara")}]"

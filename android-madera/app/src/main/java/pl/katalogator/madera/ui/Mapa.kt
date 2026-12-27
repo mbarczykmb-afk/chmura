@@ -140,7 +140,7 @@ private class WarstwaMadery(private val ctx: Context) : Overlay() {
     private var grupy = emptyList<Grupa>(); private var zoomGrup = -1
     private val dp = ctx.resources.displayMetrics.density
     private val obrazy = object : LinkedHashMap<Long, Bitmap>(64, .75f, true) { override fun removeEldestEntry(e: MutableMap.MutableEntry<Long, Bitmap>) = size > 150 }
-    private val wDrodze = HashSet<Long>()
+    private val wDrodze = HashSet<Long>(); private val bezObrazu = HashSet<Long>()
     private val pedzel = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val wypeln = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val tekst = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD; color = Color.WHITE }
@@ -151,7 +151,7 @@ private class WarstwaMadery(private val ctx: Context) : Overlay() {
             if (o.isEmpty()) null else LiniaG(x, o, BoundingBox.fromGeoPoints(o.flatten()))
         }
         pinezki = p.map { it to GeoPoint(it.punkt.lat, it.punkt.lon) }
-        if (z !== zdjecia) { zdjecia = z; zoomGrup = -1 }
+        if (z !== zdjecia) { zdjecia = z; zoomGrup = -1; bezObrazu.clear() }
     }
 
     private fun policzGrupy(zoom: Int) {
@@ -197,10 +197,14 @@ private class WarstwaMadery(private val ctx: Context) : Overlay() {
     }
 
     private fun rysujZdjecie(c: Canvas, x: Float, y: Float, g: Grupa) {
-        val r = 22 * dp; val z = g.zdj[g.zdj.size / 2]
+        // okładka: zdjęcie ze środka grupy; gdy nie ma miniatury, kolejne. Film tylko wtedy, gdy nie ma zdjęcia — mniejszym kółkiem
+        val sr = g.zdj.size / 2; val kand = (g.zdj.drop(sr) + g.zdj.take(sr)).sortedBy { it.film }
+        val z = kand.firstOrNull { it.id !in bezObrazu } ?: kand[0]; val pusta = z.id in bezObrazu
+        val r = (if (z.film) 15 else 22) * dp
         wypeln.shader = null; wypeln.color = Color.WHITE; c.drawCircle(x, y, r + 2.5f * dp, wypeln)
         val b = obrazy[z.id]
-        if (b == null) { wypeln.color = 0xFF9DB8A8.toInt(); c.drawCircle(x, y, r, wypeln); wczytaj(z) }
+        if (b == null) { wypeln.color = 0xFF9DB8A8.toInt(); c.drawCircle(x, y, r, wypeln)
+            if (!pusta) wczytaj(z) else if (z.film) { wypeln.color = Color.WHITE; c.drawPath(Path().apply { moveTo(x - r * .3f, y - r * .45f); lineTo(x + r * .5f, y); lineTo(x - r * .3f, y + r * .45f); close() }, wypeln) } }
         else {
             val sk = 2 * r / minOf(b.width, b.height)
             wypeln.shader = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
@@ -221,7 +225,7 @@ private class WarstwaMadery(private val ctx: Context) : Overlay() {
         val u = miniatura(z) ?: return
         if (wDrodze.size > 24 || !wDrodze.add(z.id)) return
         ctx.imageLoader.enqueue(ImageRequest.Builder(ctx).data(u).size(160).allowHardware(false)
-            .target(onSuccess = { obrazy[z.id] = it.toBitmap(); wDrodze -= z.id; ostatniaMapa?.postInvalidate() }, onError = { /* zostaje w zbiorze: bez ponawiania w kółko */ }).build())
+            .target(onSuccess = { obrazy[z.id] = it.toBitmap(); wDrodze -= z.id; ostatniaMapa?.postInvalidate() }, onError = { wDrodze -= z.id; bezObrazu += z.id; ostatniaMapa?.postInvalidate() }).build())
     }
 
     override fun draw(c: Canvas, m: MapView, cien: Boolean) { ostatniaMapa = m; if (!cien) draw(c, m.projection) }

@@ -62,7 +62,8 @@ def test_http_zgoda_pin_i_most(stan):
         kod, w = pyt("/api/g/madera/wyprawy", **t)
         assert kod == 403 and "Udostępnij" in w["blad"]                                  # bez zgody na komputerze
         assert stan.podroze_akcja({"madera_telefon": True})["madera"]["telefon"] is True
-        assert pyt("/api/g/madera/wyprawy", **t)[1]["wyprawy"][0]["tytul"] == "Madera"
+        w = pyt("/api/g/madera/wyprawy", **t)[1]
+        assert w["wyprawy"][0]["tytul"] == "Madera" and all(a.startswith("http://") for a in w["adresy"])
         z = pyt("/api/g/madera/zdjecia?z=biblioteka", **t)[1]["punkty"]
         assert len(z) == 1 and z[0][4].startswith("2024-08-08") and z[0][1:4] == [M[0], M[1], 0]
         assert pyt(f"/api/g/miniatura?z=biblioteka&id={z[0][0]}", **t)[1][:2] == b"\xff\xd8"
@@ -115,3 +116,22 @@ def test_wspolrzedne_z_linkow():
                                              ("Casa X", "RESTAURACJE", "restauracje"), ("Y", "KAWIARNIE", "kawiarnie"), ("Z", "SZLAKI", "szlaki"), ("Z", "", "inne")])
 def test_kategorie(nazwa, dzial, kat):
     assert madera.kategoria(nazwa, dzial) == kat
+
+
+def test_nazwa_miejsca_z_mapy_zamiast_zdania(tmp_path, monkeypatch):
+    assert madera.nazwa_z_adresu("https://www.google.com/maps/place/Bar+do+Jo%C3%A3o/@32.7,-17.0,17z/data=x") == "Bar do João"
+    assert madera.nazwa_z_adresu("https://maps.google.com/?q=Casa+Teste,+Rua+X+1&ftid=1") == "Casa Teste"
+    assert madera.nazwa_z_adresu("https://www.google.com/maps?q=32.75,-17.13") == "" == madera.nazwa_z_adresu("https://www.google.com/maps/place/32%C2%B045'00.0%22N+17%C2%B007'48.0%22W/@32.7,-17.1")
+    assert madera._zdanie("10 euro. W menu jest całkiem pokaźna liczba dań") and not madera._zdanie("Miradouro da Ponta do Rosto (parking)")
+    m = [{"nazwa": n, "url": u, "region": "", "dzial": "RESTAURACJE", "strony": [1], "opis": "", "glowne": False, "kategoria": "restauracje"}
+         for n, u in (("10 euro. W menu jest dużo dań", "https://goo.gl/maps/a"), ("Casa Dobra", "https://goo.gl/maps/b"))]
+    monkeypatch.setattr(madera, "odczytaj", lambda *a: [dict(x) for x in m])
+    monkeypatch.setattr(madera, "_naglowek_przekierowania", lambda u: (f"https://www.google.com/maps/place/Taberna+{u[-1].upper()}/@32.75,-17.13,17z", ""))
+    monkeypatch.setattr(madera.wspolrzedne, "__defaults__", (madera._naglowek_przekierowania, None))
+    p = tmp_path / "p.pdf"
+    p.write_bytes(b"x")
+    # położenia znane z poprzedniej wersji: nazwa i tak się uzupełni
+    madera.folder(tmp_path).mkdir(parents=True)
+    (madera.folder(tmp_path) / "wspolrzedne.json").write_text(json.dumps({x["url"]: list(M) for x in m}), encoding="utf-8")
+    madera._praca(tmp_path, p)
+    assert [x["nazwa"] for x in madera.miejsca(tmp_path)["miejsca"]] == ["Taberna A", "Casa Dobra"]

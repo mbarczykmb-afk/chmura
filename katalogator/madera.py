@@ -263,7 +263,7 @@ def odczytaj(plik, postep=None, obrazy: Path | None = None) -> list[dict]:
                     sklej = nazwa != ciag or (nazwa and slowo and (ciag.split(" ")[-1] + slowo) in calosc)
                     nazwa = ciag + ("" if sklej or not nazwa else " ") + kawalek
                 nazwa = re.sub(r"[\ufffe\u00ad\x02]", "", nazwa).strip(" .,;:()")
-                if len(nazwa) < 3 or len(nazwa) > 90 or nazwa.lower() in ("tutaj", "link", "mapa", "google maps", "klik", "kliknij"):
+                if len(nazwa) < 3 or nazwa.lower() in ("tutaj", "link", "mapa", "google maps", "klik", "kliknij"):
                     continue
                 gora, dol = rr[0][3] + 12, max(0, rr[-1][1] - 110)
                 wynik.append({"nazwa": nazwa[0].upper() + nazwa[1:], "url": u, "region": region, "dzial": dzial, "strony": [nr + 1],
@@ -303,6 +303,23 @@ def wsp_z_adresu(url: str) -> tuple[float, float] | None:
     return None
 
 
+def nazwa_z_adresu(url: str) -> str:
+    """Nazwa miejsca z pełnego adresu Google Maps: …/maps/place/<nazwa>/… albo ?q=<nazwa>, <adres>."""
+    p = urllib.parse.urlsplit(url or "")
+    m = re.search(r"/maps/place/([^/@?]+)", p.path)
+    n = urllib.parse.unquote_plus(m[1]) if m else (urllib.parse.parse_qs(p.query).get("q") or [""])[0].split(",")[0]
+    n = re.sub(r"\s+", " ", n).strip()
+    return "" if len(n) < 3 or re.match(r"(?:loc:)?[-\d.,°'\"\s+NSEW]+$", n) else n[:90]
+
+
+_W_ZDANIU = re.compile(r"\w{3,}[.!?…]\s+\S|\b(?:jest|są|się|który|która|które|gdzie|warto|można|polecamy|znajdziecie|menu|euro)\b", re.I)
+
+
+def _zdanie(nazwa: str) -> bool:
+    """Link obejmuje kawałek opisu, a nie nazwę miejsca („10 euro. W menu jest…”)."""
+    return len(nazwa) > 90 or bool(_W_ZDANIU.search(nazwa)) or len(nazwa.split()) > 9
+
+
 def _dozwolony(host: str) -> bool:
     return host in ("goo.gl", "maps.app.goo.gl") or bool(re.fullmatch(r"(?:[a-z]+\.)?google\.(?:com|pl|pt)", host))
 
@@ -322,10 +339,12 @@ def _naglowek_przekierowania(url: str) -> tuple[str, str]:
         c.close()
 
 
-def wspolrzedne(url: str, pobierz=_naglowek_przekierowania) -> tuple[float, float] | None:
-    """Krótki link Google Maps → współrzędne (z adresu, na który przekierowuje)."""
+def wspolrzedne(url: str, pobierz=_naglowek_przekierowania, nazwy: list | None = None) -> tuple[float, float] | None:
+    """Krótki link Google Maps → współrzędne (z adresu, na który przekierowuje); nazwy: tu trafia nazwa miejsca."""
     url = url.replace("http://", "https://", 1)
     for _ in range(6):
+        if nazwy is not None and (n := nazwa_z_adresu(url)):
+            nazwy[:] = [n]
         if w := wsp_z_adresu(url):
             return w
         q = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
@@ -372,23 +391,34 @@ def _praca(katalog, plik: Path) -> None:
         if not miejsca:
             raise ValueError("W tym pliku nie ma linków do Google Maps — to na pewno przewodnik?")
         pamiec = plik_json.czytaj(f / "wspolrzedne.json") or {}
+        nazwy = plik_json.czytaj(f / "nazwy.json") or {}
         for i, m in enumerate(miejsca):
             if _przerwij.is_set():
                 raise InterruptedError
             _stan.update(etap="Ustalanie położenia miejsc", zrobione=i, wszystkie=len(miejsca))
-            if m["url"] not in pamiec:
+            zla = not m["glowne"] and _zdanie(m["nazwa"])
+            if m["url"] not in pamiec or (zla and m["url"] not in nazwy):
                 try:
-                    if w := wspolrzedne(m["url"]):
+                    zn: list = []
+                    if w := wspolrzedne(m["url"], nazwy=zn):
                         pamiec[m["url"]] = list(w)
+                    nazwy[m["url"]] = zn[0] if zn else ""
                 except (OSError, http.client.HTTPException) as e:
                     LOG.info("Położenie nieustalone (%s): %s", m["nazwa"], e)
                 if i % 20 == 0:
                     plik_json.zapisz(f / "wspolrzedne.json", pamiec)
+                    plik_json.zapisz(f / "nazwy.json", nazwy)
                 time.sleep(0.15)
+            if zla and nazwy.get(m["url"]):
+                m["nazwa"] = nazwy[m["url"]]
+                m["kategoria"] = kategoria(m["nazwa"], m["dzial"])
+            elif zla:   # bez nazwy z mapy: początek zdania zamiast całego akapitu
+                m["nazwa"] = m["nazwa"][:60].rsplit(" ", 1)[0].rstrip(" ,.;:") + "…" if len(m["nazwa"]) > 60 else m["nazwa"]
             if m["url"] in pamiec:
                 m["lat"], m["lon"] = pamiec[m["url"]]
             m["id"] = i + 1
         plik_json.zapisz(f / "wspolrzedne.json", pamiec)
+        plik_json.zapisz(f / "nazwy.json", nazwy)
         plik_json.zapisz(f / "miejsca.json", {"wersja": WERSJA, "czas": time.strftime("%Y-%m-%d %H:%M:%S"), "miejsca": miejsca})
         plik_json.zapisz(f / "zrodlo.json", {"plik": str(plik), "rozmiar": plik.stat().st_size})
         z = sum("lat" in m for m in miejsca)

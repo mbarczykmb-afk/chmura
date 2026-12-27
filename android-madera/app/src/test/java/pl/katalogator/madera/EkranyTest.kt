@@ -34,7 +34,7 @@ class EkranyTest {
         fun akt(ref: String, d: String) = s.pr.first { it.ref == ref }.let { t -> Aktywnosc(d, "Wędrówka ${t.nazwa}", "Hike", t.km, slad = t.punkty.maxBy { it.size }.map { listOf(it.lat, it.lon) }) }
         val w = Wyprawy(1, listOf(Wyprawa("a", "Madera (sierpień 2024)", "2024-08-04", "2024-08-16"), Wyprawa("b", "Madera (grudzień 2025)", "2025-12-14", "2025-12-20")),
             listOf(akt("PR 8", "2024-08-08"), akt("PR 6.2", "2025-12-17"), akt("PR 13", "2025-12-15")))
-        val z = s.pr.filter { it.ref in listOf("PR 8", "PR 9", "PR 1", "PR 11") }.flatMap { t -> probkuj(t.punkty[0], 160.0).mapIndexed { i, p -> Zdjecie(t.osm * 100 + i, p.lat, p.lon, false, "2024-08-08T12:00") } }
+        val z = s.pr.filter { it.ref in listOf("PR 8", "PR 9", "PR 1", "PR 11") }.flatMap { t -> probkuj(t.punkty[0], 160.0).mapIndexed { i, p -> Zdjecie(t.osm * 100 + i, p.lat, p.lon, i % 9 == 4, "2024-08-08T12:00") } }
         val m = listOf(Miejsce(1, "Levada Przykładowa", region = "Północny zachód", kategoria = "levady", glowne = true, km = 7.0, czas = "3 godz.", podejscie = 250, lat = 32.8, lon = -17.1, strony = listOf(12), opis = "Zmyślony opis do testu układu. ".repeat(12)),
             Miejsce(2, "Kawiarnia Przykładowa", region = "Funchal", kategoria = "kawiarnie", lat = 32.65, lon = -16.91), Miejsce(3, "Miradouro Przykładowe", region = "Północny wschód", kategoria = "miradouro", lat = 32.75, lon = -16.83),
             Miejsce(4, "Restauracja Przykładowa", region = "Południowy zachód", kategoria = "restauracje", lat = 32.72, lon = -17.2))
@@ -54,11 +54,15 @@ class EkranyTest {
     }
 
     @Test fun przebyte_zdjecia_przewodnik() {
-        start(true)
+        val vm = start(true)
         r.onNodeWithText("Przebyte").performClick(); r.waitForIdle(); zrzut("5-przebyte")
         r.onNodeWithText("z 39 szlaków PR", substring = true).assertExists()
         r.onNodeWithContentDescription("Mapa").performClick(); r.waitForIdle(); zrzut("6-przebyte-mapa")
         r.onNodeWithText("Zdjęcia").performClick(); r.waitForIdle(); zrzut("7-zdjecia")
+        val v = vm.stan.value; org.junit.Assert.assertTrue(v.zdjecia.any { it.film } && v.widoczne.none { it.film })
+        r.onNodeWithText("Filmy (", substring = true).performClick(); r.waitForIdle(); org.junit.Assert.assertEquals(v.zdjecia.size, vm.stan.value.widoczne.size); zrzut("7b-filmy")
+        r.onNodeWithText("Sierpień 2024").performClick(); r.onNodeWithText("Przebyte").performClick(); r.waitForIdle(); r.onNodeWithText("Zdjęcia").performClick(); r.waitForIdle()
+        r.onNodeWithText("Sierpień 2024").assertIsSelected()
         r.onAllNodesWithText("Couple Away").onLast().performClick(); r.waitForIdle(); zrzut("8-przewodnik")
         r.onNodeWithText("Levada Przykładowa").performClick(); r.waitForIdle(); zrzut("9-miejsce")
     }

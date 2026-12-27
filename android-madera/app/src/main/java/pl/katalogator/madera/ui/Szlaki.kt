@@ -88,7 +88,7 @@ private fun Legenda(modifier: Modifier, inne: Boolean) = Surface(modifier, Round
 fun EkranSzlaku(st: Stan, id: String, klient: Klient, wroc: () -> Unit, oznacz: (String, Boolean?) -> Unit, zdjecie: (List<Zdjecie>, Int) -> Unit) {
     val s = st.szlak(id) ?: return
     val p = st.przejscia[id]; val ctx = LocalContext.current
-    val zdj = remember(st.zdjecia, id) { Dopasowanie.przySzlaku(s, st.zdjecia) }
+    val zdj = remember(st.zdjecia, st.filmy, id) { Dopasowanie.przySzlaku(s, st.widoczne) }
     var pelna by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val start = s.punkty.firstOrNull()?.firstOrNull(); val koniec = s.punkty.lastOrNull()?.lastOrNull()
@@ -98,7 +98,7 @@ fun EkranSzlaku(st: Stan, id: String, klient: Klient, wroc: () -> Unit, oznacz: 
             koniec?.takeIf { start == null || odleglosc(it, start) > 100 }?.let { Pinezka("meta", it, android.graphics.Color.rgb(198, 55, 44), "M") })
     }
     val mapa: @Composable (Modifier, Boolean) -> Unit = { m, z ->
-        Mapa(m, linie, pinezki, if (z) zdj else emptyList(), { klient.miniatura(it.id, it.film) }, s.punkty.flatten(), s.id to z, naZdjecia = { l -> zdjecie(l, 0) })
+        Mapa(m, linie, pinezki, if (z) zdj else emptyList(), { klient.miniatura(it.id) }, s.punkty.flatten(), s.id to z, naZdjecia = { l -> zdjecie(l, 0) })
     }
     if (pelna) {
         androidx.activity.compose.BackHandler { pelna = false }
@@ -150,7 +150,7 @@ fun EkranSzlaku(st: Stan, id: String, klient: Klient, wroc: () -> Unit, oznacz: 
             if (zdj.isNotEmpty()) {
                 Naglowek("Twoje zdjęcia z trasy (${zdj.size})", Modifier.padding(horizontal = 18.dp))
                 LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(zdj.take(80)) { i, z -> AsyncImage(klient.miniatura(z.id, z.film), data(z.data), Modifier.size(120.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant).clickable { zdjecie(zdj, i) }, contentScale = ContentScale.Crop) }
+                    itemsIndexed(zdj.take(80)) { i, z -> AsyncImage(klient.miniatura(z.id), data(z.data), Modifier.size(120.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant).clickable { zdjecie(zdj, i) }, contentScale = ContentScale.Crop) }
                 }
             }
             Text("Ślad: © autorzy OpenStreetMap (ODbL)" + if (s.pr) ". Status: IFCN, ${st.statusZ}." else "", Modifier.padding(18.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

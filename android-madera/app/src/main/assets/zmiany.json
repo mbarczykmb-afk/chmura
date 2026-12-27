@@ -1,4 +1,10 @@
 [
+  {"wersja": "0.1.1", "data": "2026-12-27", "zmiany": [
+    "Działa w domu i poza nim: aplikacja sama przełącza się między adresem domowym a Tailscale",
+    "Filmy są domyślnie ukryte; po włączeniu pokazują się jako małe miniatury",
+    "Mapa zdjęć: koniec pustych kółek, gdy jedno zdjęcie w grupie nie ma miniatury",
+    "Wybrany wyjazd na mapie zdjęć zostaje po zmianie zakładki"
+  ]},
   {"wersja": "0.1.0", "data": "2026-12-27", "zmiany": [
     "42 oficjalne szlaki PR ze śladem na mapie, polskim opisem i profilem wysokości; status prosto ze strony IFCN",
     "Przebyte szlaki rozpoznawane ze śladów z zakładki Podróże w Katalogatorze",

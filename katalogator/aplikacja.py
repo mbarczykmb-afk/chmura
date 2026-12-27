@@ -1449,6 +1449,7 @@ class Stan:
         if rodzaj == "odlozenie":
             if self.zajety():
                 return {"blad": "Poczekaj, aż skończy się bieżące zadanie."}
+            self._po_cofnieciu = True   # propozycja ma najpierw zobaczyć przywrócone pliki
             db = self.db()
             try:
                 w = duplikaty.cofnij(db, partia)
@@ -2309,6 +2310,7 @@ def _handler(stan: Stan, token: str, zamknij):
                 stan.przegladarka.przerwij.set()
                 return self._wyslij({"ok": True})
             if u.path == "/api/przerwij":
+                LOG.info("Zatrzymanie zadania na żądanie okna (%s)", self.headers.get("User-Agent", "")[:80])
                 stan.przerwij.set()
                 return self._wyslij({"ok": True})
             if u.path == "/api/zamknij":

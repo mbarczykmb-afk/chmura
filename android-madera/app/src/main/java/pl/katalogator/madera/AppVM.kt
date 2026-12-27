@@ -29,7 +29,7 @@ class Aplikacja : Application(), ImageLoaderFactory {
     private val ust by lazy { getSharedPreferences("ust", Context.MODE_PRIVATE) }
     val klient by lazy {
         Klient(ust.getString("adres", "")!!, ust.getString("token", "")!!, ust.getString("pin", "")!!) { ust.edit().putString("token", it).apply() }
-            .also { it.zakres = ust.getString("zakres", "przegladarka")!! }
+            .also { it.zakres = ust.getString("zakres", "przegladarka")!!; it.zapasowy = ust.getString("adres2", "")!! }
     }
 
     override fun onCreate() {
@@ -57,7 +57,11 @@ data class Stan(
     val przejscia: Map<String, Przejscie> = emptyMap(),
     val okladki: Map<String, Zdjecie> = emptyMap(),
     val adres: String = "",
+    val adres2: String = "",
     val pin: String = "",
+    val filmy: Boolean = false,
+    val okres: String = "",
+    val droga: String? = null,
     val polaczony: Boolean = false,
     val synchronizacja: String = "",
     val trwa: String? = null,
@@ -66,6 +70,8 @@ data class Stan(
     val nowaWersja: NowaWersja? = null,
     val coNowego: List<Zmiany> = emptyList(),
 ) {
+    /** Zdjęcia do pokazania: filmy tylko na życzenie. */
+    val widoczne: List<Zdjecie> by lazy { if (filmy) zdjecia else zdjecia.filter { !it.film } }
     fun szlak(id: String) = pr.find { it.id == id } ?: inne.find { it.id == id }
 }
 
@@ -73,7 +79,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     private val ust = app.getSharedPreferences("ust", Context.MODE_PRIVATE)
     private val dane = File(app.filesDir, "dane").apply { mkdirs() }
     val klient = (app as? Aplikacja)?.klient ?: Klient()
-    private val _stan = MutableStateFlow(Stan(adres = klient.adres, pin = klient.pin, synchronizacja = ust.getString("sync", "")!!, polaczony = klient.token.isNotEmpty()))
+    private val _stan = MutableStateFlow(Stan(adres = klient.adres, adres2 = klient.zapasowy, filmy = ust.getBoolean("filmy", false), okres = ust.getString("okres", "")!!, pin = klient.pin, synchronizacja = ust.getString("sync", "")!!, polaczony = klient.token.isNotEmpty()))
     val stan = _stan.asStateFlow()
     private var liczenie: Job? = null
 
@@ -131,10 +137,13 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         _stan.update { it.copy(trwa = if (cicho) it.trwa else null, komunikat = if (cicho) it.komunikat else if (blad == null) "Status szlaków jest aktualny." else "Nie udało się pobrać statusu: ${opis(blad)}") }
     }
 
-    fun polacz(adres: String, pin: String) {
-        klient.adres = Klient.normalizuj(adres); klient.pin = pin.trim(); klient.token = ""
-        ust.edit().putString("adres", klient.adres).putString("pin", klient.pin).putString("token", "").apply()
-        _stan.update { it.copy(adres = klient.adres, pin = klient.pin, polaczony = false) }
+    fun pokazFilmy(t: Boolean) { ust.edit().putBoolean("filmy", t).apply(); _stan.update { it.copy(filmy = t) } }
+    fun wybierzOkres(o: String) { ust.edit().putString("okres", o).apply(); _stan.update { it.copy(okres = o) } }
+
+    fun polacz(adres: String, adres2: String, pin: String) {
+        klient.adres = Klient.normalizuj(adres); klient.zapasowy = Klient.normalizuj(adres2); klient.pin = pin.trim(); klient.token = ""; klient.zapomnijPolaczenie()
+        ust.edit().putString("adres", klient.adres).putString("adres2", klient.zapasowy).putString("pin", klient.pin).putString("token", "").apply()
+        _stan.update { it.copy(adres = klient.adres, adres2 = klient.zapasowy, pin = klient.pin, polaczony = false) }
         synchronizuj()
     }
 
@@ -144,7 +153,8 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         val blad = runCatching {
             etap("Pobieram przebyte trasy…")
             val w = klient.pobierz("api/g/madera/wyprawy"); val wyp = JSON.decodeFromString<Wyprawy>(w); zapisz("wyprawy.json", w)
-            _stan.update { it.copy(wyprawy = wyp, polaczony = true) }
+            if (klient.zapasowy.isEmpty()) Klient.drugi(klient.adres, wyp.adresy).let { if (it.isNotEmpty()) { klient.zapasowy = Klient.normalizuj(it); ust.edit().putString("adres2", klient.zapasowy).apply() } }
+            _stan.update { it.copy(wyprawy = wyp, polaczony = true, adres2 = klient.zapasowy, droga = klient.polaczenie()) }
             etap("Pobieram położenie zdjęć…")
             var zdj = emptyList<Zdjecie>(); var tekst = ""
             for (z in listOf("przegladarka", "biblioteka", "wszystko")) {      // pierwszy zbiór, w którym są zdjęcia z Madery
@@ -212,7 +222,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     private fun opis(e: Throwable) = when (e) {
         is BladKatalogatora -> e.message!!
         is java.net.ConnectException, is java.net.SocketTimeoutException, is java.net.NoRouteToHostException ->
-            "Brak połączenia z komputerem. Sprawdź, czy Tailscale jest włączony, a Katalogator działa."
+            "Brak połączenia z komputerem. Poza domem włącz Tailscale w telefonie; sprawdź też, czy komputer i Katalogator są włączone."
         is java.net.UnknownHostException -> "Brak internetu albo zły adres."
         else -> e.message ?: e.javaClass.simpleName
     }

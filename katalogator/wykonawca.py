@@ -18,7 +18,7 @@ import shutil
 import sqlite3
 import time
 
-from . import planista, typy
+from . import dyski, planista, typy
 from .skaner import Przerwano
 
 SCHEMAT = """
@@ -479,12 +479,7 @@ def _sprzatnij_tmp(db, cel_root: str) -> None:
 
 
 def _ten_sam_plik(a: str, b: str) -> bool:
-    try:
-        if os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b)):
-            return True
-        return os.path.exists(b) and os.path.samefile(a, b)
-    except OSError:
-        return False
+    return dyski.ten_sam_plik(a, b)
 
 
 def _do_biblioteki(db, zrodlowy, dst: str, cel_root: str) -> None:

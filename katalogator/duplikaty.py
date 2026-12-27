@@ -18,7 +18,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import indeks
+from . import dyski, indeks
 from .skaner import Przerwano, Zatwierdzanie
 from .stabilnosc import opis_bledu, tylko_w_chmurze
 
@@ -515,21 +515,54 @@ def przenies(db: sqlite3.Connection, decyzje: list[dict]) -> dict:
             pominiete.append(f"Nie ma pliku do zostawienia: {zostaw['wzgledna']}")
             continue
         for i in d["usun"]:
-            try:  # ten sam plik widziany dwa razy (ten sam folder pod dwiema nazwami) — to nie kopia
-                if os.path.samefile(zostaw["sciezka"], wiersze[i]["sciezka"]):
-                    pominiete.append(f"To ten sam plik (ten sam folder dodany dwa razy?): {wiersze[i]['wzgledna']}")
-                    continue
-            except OSError:
-                pass
+            # ten sam plik widziany dwa razy (ten sam folder pod dwiema nazwami) — to nie kopia
+            if dyski.ten_sam_plik(zostaw["sciezka"], wiersze[i]["sciezka"]):
+                pominiete.append(f"To ten sam plik (ten sam folder dodany dwa razy?): {wiersze[i]['wzgledna']}")
+                continue
             blad = _odloz_wiersz(db, wiersze[i], partia, "duplikat", docelowy)
             if blad:
                 pominiete.append(blad)
+            elif not _da_sie_otworzyc(zostaw["sciezka"]):
+                # ostatnie zabezpieczenie: razem z „kopią” zniknął plik do zostawienia, czyli to był jeden plik
+                op = db.execute("SELECT * FROM operacje WHERE partia=? ORDER BY id DESC LIMIT 1", (partia,)).fetchone()
+                try:
+                    _przywroc(db, op)
+                    pominiete.append(f"To ten sam plik (ten sam folder dodany dwa razy?), wrócił na miejsce: {wiersze[i]['wzgledna']}")
+                except OSError as e:
+                    pominiete.append(f"{wiersze[i]['wzgledna']}: plik leży w {op['do_']} — {e.strerror or e}")
+                break
             else:
                 przeniesione += 1
                 bajty += wiersze[i]["rozmiar"]
         db.commit()
     _popraw_pamiec(db, zmienione, aktualna)
     return {"przeniesione": przeniesione, "bajty": bajty, "pominiete": pominiete, "partia": partia}
+
+
+def _da_sie_otworzyc(sciezka: str) -> bool:
+    """Otwarcie pliku pyta serwer; samo „czy istnieje” bywa odpowiedzią z pamięci podręcznej dysku sieciowego.
+    Tylko „nie ma pliku” oznacza brak — chwilowy błąd sieci nie."""
+    try:
+        with open(sciezka, "rb") as f:
+            f.read(1)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        pass
+    return True
+
+
+def _przywroc(db: sqlite3.Connection, op) -> None:
+    if os.path.exists(op["z_"]):
+        raise OSError(f"w miejscu oryginału jest już plik: {op['z_']}")
+    przenies_plik(op["do_"], op["z_"])
+    w = json.loads(op["wiersz"])
+    rowid = w.pop("_rowid", None)
+    if rowid is not None and not db.execute("SELECT 1 FROM pliki WHERE rowid=?", (rowid,)).fetchone():
+        w["rowid"] = rowid
+    db.execute(f"INSERT OR REPLACE INTO pliki({','.join(w)}) VALUES ({','.join('?' * len(w))})", list(w.values()))
+    db.execute("UPDATE operacje SET cofnieta = 1 WHERE id = ?", (op["id"],))
+    db.commit()  # jak przy odkładaniu — bez długiej blokady bazy
 
 
 def _odloz_wiersz(db: sqlite3.Connection, w, partia: int, typ: str, docelowy: str | None = None) -> str | None:
@@ -609,19 +642,10 @@ def cofnij(db: sqlite3.Connection, partia: int | None = None) -> dict:
     aktualna = _aktualna_pamiec(db)
     for op in db.execute("SELECT * FROM operacje WHERE partia = ? AND cofnieta = 0", (ost["partia"],)).fetchall():
         try:
-            if os.path.exists(op["z_"]):
-                raise OSError(f"w miejscu oryginału jest już plik: {op['z_']}")
-            przenies_plik(op["do_"], op["z_"])
+            _przywroc(db, op)
         except OSError as e:
             bledy.append(str(e))
             continue
-        w = json.loads(op["wiersz"])
-        rowid = w.pop("_rowid", None)
-        if rowid is not None and not db.execute("SELECT 1 FROM pliki WHERE rowid=?", (rowid,)).fetchone():
-            w["rowid"] = rowid
-        db.execute(f"INSERT OR REPLACE INTO pliki({','.join(w)}) VALUES ({','.join('?' * len(w))})", list(w.values()))
-        db.execute("UPDATE operacje SET cofnieta = 1 WHERE id = ?", (op["id"],))
-        db.commit()  # jak przy odkładaniu — bez długiej blokady bazy
         przywrocone += 1
     db.commit()
     if aktualna:  # przywrócone pliki wracają do swoich grup

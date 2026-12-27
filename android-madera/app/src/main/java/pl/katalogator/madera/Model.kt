@@ -43,7 +43,7 @@ data class Punkt(val lat: Double, val lon: Double)
     val data: String, val nazwa: String = "", val typ: String = "", val km: Double = 0.0, val min: Int = 0,
     val zrodlo: String = "", val slad: List<List<Double>> = emptyList(),
 ) { val punkty by lazy { slad.map { Punkt(it[0], it[1]) } } }
-@Serializable data class Wyprawy(val wersja: Int = 1, val wyprawy: List<Wyprawa> = emptyList(), val aktywnosci: List<Aktywnosc> = emptyList())
+@Serializable data class Wyprawy(val wersja: Int = 1, val wyprawy: List<Wyprawa> = emptyList(), val aktywnosci: List<Aktywnosc> = emptyList(), val adresy: List<String> = emptyList())
 
 @Serializable data class Miejsce(
     val id: Int = 0, val nazwa: String, val url: String = "", val region: String = "", val dzial: String = "", val kategoria: String = "inne",

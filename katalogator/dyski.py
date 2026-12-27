@@ -7,6 +7,8 @@ import re
 import shutil
 import string
 import sys
+import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as Timeout
 
 from . import typy
@@ -29,6 +31,58 @@ def zawiera(rodzic: str, dziecko: str) -> bool:
         return True
     prefiks = r if r.endswith(os.sep) else r + os.sep
     return d.startswith(prefiks)
+
+
+_TE_SAME_FOLDERY: dict = {}
+
+
+def ten_sam_folder(a: str, b: str) -> bool | None:
+    """Czy to ten sam folder pod dwiema nazwami (dwa udziały jednego NAS-a, dysk i \\\\serwer\\…)? Identyfikatory plików
+    zawodzą, bo każdy udział sieciowy ma własny numer woluminu — rozstrzyga próba: plik-znacznik utworzony w jednym
+    folderze widać w drugim. None = nie da się sprawdzić (brak prawa zapisu w obu)."""
+    ka, kb = sorted((_klucz(a), _klucz(b)))
+    if ka == kb:
+        return True
+    znane = _TE_SAME_FOLDERY.get((ka, kb))
+    if znane and time.monotonic() - znane[1] < 600:
+        return znane[0]
+    wynik = None
+    for tu, tam in ((a, b), (b, a)):
+        nazwa = f".katalogator-{uuid.uuid4().hex}.tmp"
+        znacznik = os.path.join(tu, nazwa)
+        try:
+            with open(znacznik, "xb"):
+                pass
+        except OSError:
+            continue
+        try:
+            wynik = os.path.exists(os.path.join(tam, nazwa))
+        finally:
+            try:
+                os.remove(znacznik)
+            except OSError:
+                pass
+        break
+    _TE_SAME_FOLDERY[(ka, kb)] = (wynik, time.monotonic())
+    return wynik
+
+
+def ten_sam_plik(a: str, b: str) -> bool:
+    """Czy dwie ścieżki prowadzą do JEDNEGO pliku na dysku (a nie do dwóch kopii)? W razie wątpliwości: tak —
+    wtedy nic nie jest odkładane ani usuwane."""
+    try:
+        if os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b)):
+            return True
+        sa, sb = os.stat(a), os.stat(b)
+    except OSError:
+        return False
+    if os.path.samestat(sa, sb):
+        return True
+    if os.path.basename(a).lower() != os.path.basename(b).lower() or (sa.st_size, sa.st_mtime) != (sb.st_size, sb.st_mtime):
+        return False
+    if sa.st_ino and sa.st_ino == sb.st_ino:   # ten sam numer pliku, inny „wolumin”: dwa udziały jednego dysku
+        return True
+    return ten_sam_folder(os.path.dirname(a), os.path.dirname(b)) is not False
 
 
 TRYBY = ("kopiuj", "przenies")
