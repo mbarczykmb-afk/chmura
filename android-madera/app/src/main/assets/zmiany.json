@@ -1,4 +1,7 @@
 [
+  {"wersja": "0.2.1", "data": "2026-12-27", "zmiany": [
+    "Plan dnia: jasno opisany koszt. Kwota to opłaty za szlaki, bez taksówki; przy szlakach w jedną stronę doliczany jest tylko szacunkowy czas powrotu"
+  ]},
   {"wersja": "0.2.0", "data": "2026-12-27", "zmiany": [
     "Nowa zakładka Plan dnia: wycieczka z dojazdami, parkingami, prognozą i kosztem, ułożona przez darmowe AI albo bez AI",
     "Parkingi przy szlakach: droga, miejscowość, odległość od startu i nawigacja jednym dotknięciem",
