@@ -13,7 +13,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,17 +79,20 @@ fun StanSzlaku(s: Szlak) = if (s.otwarty) Etykieta(if (s.uwaga.isEmpty()) "Otwar
 
 /** Kształt trasy na zielonym tle — okładka szlaku, dopóki nie ma Twojego zdjęcia. */
 @Composable
-fun Ksztalt(s: Szlak, modifier: Modifier = Modifier) = Canvas(modifier.background(Brush.linearGradient(listOf(Color(0xFF1C5E3D), Color(0xFF4C9A6C))))) {
+fun Ksztalt(s: Szlak, modifier: Modifier = Modifier) { val rys by narysowanie(s.id, 1400, 200); Canvas(modifier.background(Brush.linearGradient(listOf(Color(0xFF1C5E3D), Color(0xFF4C9A6C))))) {
     val p = s.punkty.flatten(); if (p.size < 2) return@Canvas
     val k = cos(32.75 * PI / 180); val x0 = p.minOf { it.lon } * k; val x1 = p.maxOf { it.lon } * k; val y0 = p.minOf { it.lat }; val y1 = p.maxOf { it.lat }
-    val m = 16.dp.toPx(); val sk = minOf((size.width - 2 * m) / (x1 - x0).coerceAtLeast(1e-6), (size.height - 2 * m) / (y1 - y0).coerceAtLeast(1e-6))
+    val m = 16.dp.toPx(); val ile = rys; val sk = minOf((size.width - 2 * m) / (x1 - x0).coerceAtLeast(1e-6), (size.height - 2 * m) / (y1 - y0).coerceAtLeast(1e-6))
     fun o(q: Punkt) = Offset((size.width / 2 + (q.lon * k - (x0 + x1) / 2) * sk).toFloat(), (size.height / 2 - (q.lat - (y0 + y1) / 2) * sk).toFloat())
     for (odc in s.punkty) {
         val sc = Path(); odc.forEachIndexed { i, q -> val z = o(q); if (i == 0) sc.moveTo(z.x, z.y) else sc.lineTo(z.x, z.y) }
-        drawPath(sc, Color.White, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val mi = PathMeasure().apply { setPath(sc, false) }; val cz = Path(); mi.getSegment(0f, mi.length * ile, cz, true)
+        drawPath(sc, Color.White.copy(alpha = .22f), style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        if (ile < 1f && ile > 0f) drawCircle(Color.White, 4.dp.toPx(), mi.getPosition(mi.length * ile))
+        drawPath(cz, Color.White, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
     drawCircle(Color(0xFFFFC24B), 5.dp.toPx(), o(s.punkty[0][0]))
-}
+} }
 
 @Composable
 fun Okladka(s: Szlak, z: Zdjecie?, url: String?, modifier: Modifier = Modifier) = Box(modifier) {
@@ -94,9 +100,10 @@ fun Okladka(s: Szlak, z: Zdjecie?, url: String?, modifier: Modifier = Modifier) 
     if (z != null && url != null) AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun KartaSzlaku(s: Szlak, p: Przejscie?, okladka: Zdjecie?, url: String?, klik: () -> Unit) = Card(
-    Modifier.fillMaxWidth().clickable(onClick = klik), shape = RoundedCornerShape(14.dp),
+fun KartaSzlaku(s: Szlak, p: Przejscie?, okladka: Zdjecie?, url: String?, modifier: Modifier = Modifier, klik: () -> Unit) { val i = remember { MutableInteractionSource() }; Card(
+    modifier.fillMaxWidth().uginanie(i).clickable(i, LocalIndication.current, onClick = klik), shape = RoundedCornerShape(14.dp),
     colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer), elevation = CardDefaults.cardElevation(1.dp)) {
     Row(Modifier.height(IntrinsicSize.Min).heightIn(min = 118.dp)) {
         Box(Modifier.width(112.dp).fillMaxHeight()) {
@@ -108,10 +115,14 @@ fun KartaSzlaku(s: Szlak, p: Przejscie?, okladka: Zdjecie?, url: String?, klik: 
             if (s.start.isNotEmpty()) Text("${s.start} → ${s.meta}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(listOfNotNull(km(s.kmRazem), if (s.czasMin > 0) czas(s.czasMin) else null, if (s.trudnosc > 0) trudnosc(s.trudnosc) else null).joinToString("  ·  "),
                 style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { if (s.pr) StanSzlaku(s); OznaczeniePrzejscia(p) }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) { if (s.pr) { StanSzlaku(s); Oplata(s) }; OznaczeniePrzejscia(p) }
         }
     }
-}
+} }
+
+/** Cena taksy IFCN albo „Bezpłatny”. */
+@Composable
+fun Oplata(s: Szlak) = if (s.platny) Etykieta(zl(Cennik.cena(s)), Color(0xFFFFE3AE), Color(0xFF5A3A00), Icons.Default.ConfirmationNumber) else Etykieta("Bezpłatny", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
 
 @Composable
 fun OznaczeniePrzejscia(p: Przejscie?) {

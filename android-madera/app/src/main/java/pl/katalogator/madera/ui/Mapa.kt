@@ -60,6 +60,7 @@ fun Mapa(
     miniatura: (Zdjecie) -> String? = { null },
     obszar: List<Punkt> = MADERA,
     kluczObszaru: Any = Unit,
+    rysujLinie: Boolean = false,
     naLinie: (String) -> Unit = {},
     naPinezke: (String) -> Unit = {},
     naZdjecia: (List<Zdjecie>) -> Unit = {},
@@ -105,6 +106,10 @@ fun Mapa(
         if (mapa.width > 0 && mapa.height > 0) dopasuj()
         else mapa.addOnFirstLayoutListener { _, _, _, _, _ -> dopasuj() }
     }
+    LaunchedEffect(rysujLinie) {        // trasa rysuje się raz, od startu do mety
+        if (rysujLinie) { androidx.compose.animation.core.animate(0f, 1f, animationSpec = androidx.compose.animation.core.tween(2200, 500)) { v, _ -> warstwa.postep = v; mapa.invalidate() } }
+        warstwa.postep = 1f; mapa.invalidate()
+    }
     LaunchedEffect(linie, pinezki, zdjecia) { warstwa.ustaw(linie, pinezki, zdjecia); mapa.invalidate() }
     Box(modifier.clipToBounds()) {       // MapView rysuje poza swoim obszarem
         AndroidView({ mapa }, Modifier.fillMaxSize())
@@ -133,7 +138,7 @@ private fun Kolko(ikona: androidx.compose.ui.graphics.vector.ImageVector, opis: 
 /** Rysuje wszystko w jednym przebiegu — tysiące zdjęć i ponad sto szlaków bez osobnych obiektów na mapie. */
 private class WarstwaMadery(private val ctx: Context) : Overlay() {
     var naLinie: (String) -> Unit = {}; var naPinezke: (String) -> Unit = {}; var naZdjecia: (List<Zdjecie>) -> Unit = {}
-    var miniatura: (Zdjecie) -> String? = { null }
+    var miniatura: (Zdjecie) -> String? = { null }; var postep = 1f
     private class LiniaG(val l: Linia, val odc: List<List<GeoPoint>>, val b: BoundingBox)
     private class Grupa(val zdj: List<Zdjecie>, val g: GeoPoint)
     private var linie = emptyList<LiniaG>(); private var pinezki = emptyList<Pair<Pinezka, GeoPoint>>(); private var zdjecia = emptyList<Zdjecie>()
@@ -177,7 +182,10 @@ private class WarstwaMadery(private val ctx: Context) : Overlay() {
                 pedzel.pathEffect = null; pedzel.color = Color.WHITE; pedzel.alpha = 220; pedzel.strokeWidth = (l.l.grubosc + 3) * dp; c.drawPath(s, pedzel)
                 pedzel.color = l.l.kolor; pedzel.alpha = 255; pedzel.strokeWidth = l.l.grubosc * dp
                 if (l.l.przerywana) pedzel.pathEffect = DashPathEffect(floatArrayOf(7 * dp, 8 * dp), 0f)
-                c.drawPath(s, pedzel)
+                if (postep >= 1f) c.drawPath(s, pedzel) else {
+                    val mi = PathMeasure(s, false); val cz = Path(); mi.getSegment(0f, mi.length * postep, cz, true); c.drawPath(cz, pedzel)
+                    val q = FloatArray(2); if (mi.getPosTan(mi.length * postep, q, null)) { wypeln.shader = null; wypeln.color = Color.WHITE; c.drawCircle(q[0], q[1], 8 * dp, wypeln); wypeln.color = 0xFFE08A00.toInt(); c.drawCircle(q[0], q[1], 5.5f * dp, wypeln) }
+                }
             }
         }
         if (zdjecia.isNotEmpty()) {

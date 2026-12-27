@@ -48,7 +48,7 @@ class EkranyTest {
         r.onNodeWithContentDescription("Lista").performClick()
         r.onNodeWithText("Szukaj szlaku lub miejsca").performTextInput("lourenco"); r.waitForIdle()
         r.onNodeWithText("Vereda da Ponta de S. Lourenço").performClick(); r.waitForIdle(); zrzut("3-szlak")
-        r.onNodeWithText("Dojazd na start").performScrollTo(); r.onNodeWithText("Twoje przejścia").performScrollTo(); r.waitForIdle(); zrzut("4-szlak-dol")
+        r.onNodeWithText("Dojazd na parking").performScrollTo(); r.onNodeWithText("Zarezerwuj w SIMplifica").performScrollTo(); r.waitForIdle(); zrzut("3b-parking-oplata"); r.onNodeWithText("Twoje przejścia").performScrollTo(); r.waitForIdle(); zrzut("4-szlak-dol")
         r.onNodeWithText("Przebyty: 8 sie 2024", substring = true).assertExists()
         r.onNodeWithContentDescription("Wróć").performClick(); r.waitForIdle(); r.onNodeWithText("Szlaki Madery").assertExists()
     }
@@ -63,8 +63,24 @@ class EkranyTest {
         r.onNodeWithText("Filmy (", substring = true).performClick(); r.waitForIdle(); org.junit.Assert.assertEquals(v.zdjecia.size, vm.stan.value.widoczne.size); zrzut("7b-filmy")
         r.onNodeWithText("Sierpień 2024").performClick(); r.onNodeWithText("Przebyte").performClick(); r.waitForIdle(); r.onNodeWithText("Zdjęcia").performClick(); r.waitForIdle()
         r.onNodeWithText("Sierpień 2024").assertIsSelected()
-        r.onAllNodesWithText("Couple Away").onLast().performClick(); r.waitForIdle(); zrzut("8-przewodnik")
+        r.onNodeWithText("Przewodnik").performClick(); r.waitForIdle(); zrzut("8-przewodnik")
         r.onNodeWithText("Levada Przykładowa").performClick(); r.waitForIdle(); zrzut("9-miejsce")
+    }
+
+    @Test fun plan_dnia() {
+        val vm = start(true); r.onNodeWithText("Plan dnia").performClick(); r.waitForIdle(); zrzut("14-plan-pusty")
+        val s = vm.stan.value; val p = Preferencje(data = "2026-12-29", osob = 2)
+        val pl = Planer(s, s.pr.associate { it.id to Prognoza(1, 11, 17, 10, 0.0, 30, 489, 1093) })
+        val ai = pl.rozpisz("Balkony i wschodni przylądek", listOf(Przystanek("szlak", "pr-11", "Rano jest tu najspokojniej."), Przystanek("miejsce", "3"), Przystanek("szlak", "pr-8", "Odsłonięty teren – weź wiatrówkę.")), p, "Krótki spacer do punktu widokowego, a po południu klify Ponta de São Lourenço.", listOf("Zabierz wodę, na przylądku nie ma cienia."), "AI (przykład)")!!
+        vm.podstaw(s.copy(prefs = p, plany = listOf(ai) + pl.zaproponuj(p).take(1), maKluczAI = true)); r.waitForIdle()
+        vm.podstaw(vm.stan.value.copy(planTrwa = true)); r.waitForIdle(); vm.podstaw(vm.stan.value.copy(planTrwa = false)); r.waitForIdle()
+        zrzut("15-plan"); r.onNodeWithText("Balkony i wschodni przylądek").assertIsDisplayed(); r.onNodeWithText("Zarezerwuj").performScrollTo(); r.waitForIdle(); zrzut("15b-plan-dol")
+    }
+
+    @Test fun okno_klucza_ai() {
+        val vm = start(true); r.onNodeWithText("Plan dnia").performClick(); r.waitForIdle(); r.onNodeWithText("Włącz darmowe AI").performClick()
+        r.waitForIdle(); r.onNodeWithText("Darmowe AI od Google").assertExists(); r.onNodeWithText("Zapisz klucz").assertIsNotEnabled(); r.onNodeWithText("Zapisz klucz").performScrollTo(); zrzut("16-klucz-ai")
+        r.onNodeWithText("Klucz API").performTextInput("x".repeat(39)); r.onNodeWithText("Zapisz klucz").performScrollTo().assertIsEnabled().performClick(); r.waitForIdle(); r.onNodeWithText("Klucz AI").assertExists()
     }
 
     @Test fun okna_nowej_wersji() {
@@ -79,7 +95,7 @@ class EkranyTest {
     @Test fun pierwsze_uruchomienie_bez_katalogatora() {
         start(false, ciemny = true)
         zrzut("10-szlaki-ciemny")
-        for (z in listOf("Przebyte", "Zdjęcia", "Couple Away")) { r.onAllNodesWithText(z).onLast().performClick(); r.waitForIdle(); r.onNodeWithText("Połącz z Katalogatorem").assertExists() }
+        for (z in listOf("Przebyte", "Zdjęcia", "Przewodnik")) { r.onAllNodesWithText(z).onLast().performClick(); r.waitForIdle(); r.onNodeWithText("Połącz z Katalogatorem").assertExists() }
         zrzut("11-przewodnik-pusty")
         r.onNodeWithText("Połącz z Katalogatorem").performClick(); r.waitForIdle(); zrzut("12-polaczenie")
     }

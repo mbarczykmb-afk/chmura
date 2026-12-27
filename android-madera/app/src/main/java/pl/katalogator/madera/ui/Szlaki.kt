@@ -15,6 +15,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -30,23 +40,44 @@ import java.text.Normalizer
 private fun prosty(t: String) = Normalizer.normalize(t.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}"), "").replace('ł', 'l')
 fun pasuje(q: String, vararg t: String): Boolean = prosty(t.joinToString(" ")).let { c -> prosty(q).split(' ').filter { it.isNotBlank() }.all { it in c } }
 
-enum class Filtr(val nazwa: String) { OTWARTE("Otwarte"), WSZYSTKIE("Wszystkie"), DO_PRZEJSCIA("Do przejścia"), LATWE("Łatwe"), KROTKIE("Do 2 godzin"), ZAMKNIETE("Zamknięte"), INNE("Bez numeru PR") }
+enum class Filtr(val nazwa: String) { OTWARTE("Otwarte"), WSZYSTKIE("Wszystkie"), DO_PRZEJSCIA("Do przejścia"), LATWE("Łatwe"), KROTKIE("Do 2 godzin"), BEZPLATNE("Bezpłatne"), ZAMKNIETE("Zamknięte"), INNE("Bez numeru PR") }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EkranSzlaki(st: Stan, klient: Klient, otworz: (String) -> Unit, odswiez: () -> Unit) {
+fun EkranSzlaki(st: Stan, klient: Klient, otworz: (String) -> Unit, ustawienia: () -> Unit, odswiez: () -> Unit) {
     var q by rememberSaveable { mutableStateOf("") }
     var f by rememberSaveable { mutableStateOf(Filtr.OTWARTE) }
     var mapa by rememberSaveable { mutableStateOf(false) }
     val lista = remember(st, q, f) {
         (if (f == Filtr.INNE) st.inne else st.pr).filter { s ->
             when (f) {
-                Filtr.OTWARTE -> s.otwarty; Filtr.ZAMKNIETE -> !s.otwarty; Filtr.LATWE -> s.trudnosc == 1; Filtr.KROTKIE -> s.czasMin in 1..120
+                Filtr.OTWARTE -> s.otwarty; Filtr.ZAMKNIETE -> !s.otwarty; Filtr.BEZPLATNE -> !s.platny && s.otwarty; Filtr.LATWE -> s.trudnosc == 1; Filtr.KROTKIE -> s.czasMin in 1..120
                 Filtr.DO_PRZEJSCIA -> s.otwarty && st.przejscia[s.id]?.zaliczony != true; else -> true
             } && (q.isBlank() || pasuje(q, s.ref, s.nazwa, s.start, s.meta))
         }
     }
-    Column(Modifier.fillMaxSize()) {
+    // nagłówek z panoramą zwija się razem z przewijaniem listy
+    val gest = LocalDensity.current; val pasek = with(gest) { WindowInsets.statusBars.getTop(this).toDp() }
+    val zakres = with(gest) { 104.dp.toPx() }; var zwiniete by rememberSaveable { mutableFloatStateOf(0f) }
+    val zwijanie = remember(zakres) { object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset { if (available.y >= 0) return Offset.Zero; val b = zwiniete; zwiniete = (b - available.y).coerceIn(0f, zakres); return Offset(0f, b - zwiniete) }
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset { if (available.y <= 0) return Offset.Zero; val b = zwiniete; zwiniete = (b - available.y).coerceIn(0f, zakres); return Offset(0f, b - zwiniete) }
+    } }
+    val pr = st.pr.filter { !it.portoSanto }; val zaliczone = pr.count { st.przejscia[it.id]?.zaliczony == true }
+    Column(Modifier.fillMaxSize().nestedScroll(zwijanie)) {
+        val z = zwiniete / zakres
+        Box(Modifier.fillMaxWidth().height(pasek + 64.dp + with(gest) { (zakres - zwiniete).toDp() }).clipToBounds()) {
+            Panorama(st.pr, { zwiniete / zakres }, Modifier.fillMaxSize())
+            Row(Modifier.statusBarsPadding().fillMaxWidth().height(64.dp).padding(start = 18.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Szlaki Madery", Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                IconButton(ustawienia) { Icon(if (st.polaczony) Icons.Default.CloudDone else Icons.Default.CloudOff, "Połączenie z Katalogatorem", tint = Color.White) }
+            }
+            if (st.gotowe) Row(Modifier.align(Alignment.BottomStart).padding(18.dp, 10.dp).graphicsLayer { alpha = (1 - z * 2).coerceIn(0f, 1f) }, verticalAlignment = Alignment.CenterVertically) {
+                Pierscien(zaliczone, pr.size, 78.dp, kolor = Color(0xFF8CE8B4), tlo = Color.White.copy(alpha = .28f), napis = Color.White); Spacer(Modifier.width(12.dp))
+                Column { Text(if (zaliczone == 0) "Pierwszy szlak czeka" else "${liczba(zaliczone, "szlak przebyty", "szlaki przebyte", "szlaków przebytych")}", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("${st.pr.count { it.otwarty }} otwartych, ${st.pr.count { !it.otwarty }} zamkniętych", color = Color.White, style = MaterialTheme.typography.bodyMedium) }
+            }
+        }
         Column(Modifier.background(MaterialTheme.colorScheme.surface).padding(bottom = 4.dp)) {
             OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), placeholder = { Text("Szukaj szlaku lub miejsca") }, singleLine = true,
                 leadingIcon = { Icon(Icons.Default.Search, null) }, trailingIcon = { if (q.isNotEmpty()) IconButton({ q = "" }) { Icon(Icons.Default.Close, "Wyczyść") } }, shape = RoundedCornerShape(28.dp))
@@ -70,7 +101,7 @@ fun EkranSzlaki(st: Stan, klient: Klient, otworz: (String) -> Unit, odswiez: () 
             }
         } else if (lista.isEmpty()) Pusto(Icons.Default.Hiking, "Brak szlaków", "Zmień filtr albo wyszukiwane słowo.")
         else LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(lista, key = { it.id }) { s -> val o = st.okladki[s.id]; KartaSzlaku(s, st.przejscia[s.id], o, o?.let { klient.miniatura(it.id) }) { otworz(s.id) } }
+            itemsIndexed(lista, key = { _, s -> s.id }) { i, s -> val o = st.okladki[s.id]; KartaSzlaku(s, st.przejscia[s.id], o, o?.let { klient.miniatura(it.id) }, Modifier.wjazd(i).animateItem()) { otworz(s.id) } }
         }
     }
 }
@@ -98,7 +129,7 @@ fun EkranSzlaku(st: Stan, id: String, klient: Klient, wroc: () -> Unit, oznacz: 
             koniec?.takeIf { start == null || odleglosc(it, start) > 100 }?.let { Pinezka("meta", it, android.graphics.Color.rgb(198, 55, 44), "M") })
     }
     val mapa: @Composable (Modifier, Boolean) -> Unit = { m, z ->
-        Mapa(m, linie, pinezki, if (z) zdj else emptyList(), { klient.miniatura(it.id) }, s.punkty.flatten(), s.id to z, naZdjecia = { l -> zdjecie(l, 0) })
+        Mapa(m, linie, pinezki, if (z) zdj else emptyList(), { klient.miniatura(it.id) }, s.punkty.flatten(), s.id to z, rysujLinie = !z, naZdjecia = { l -> zdjecie(l, 0) })
     }
     if (pelna) {
         androidx.activity.compose.BackHandler { pelna = false }
@@ -127,7 +158,7 @@ fun EkranSzlaku(st: Stan, id: String, klient: Klient, wroc: () -> Unit, oznacz: 
                 Spacer(Modifier.height(16.dp))
                 Text(s.nazwa, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 if (s.start.isNotEmpty()) Text("${s.start} → ${s.meta}", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) { if (s.pr) StanSzlaku(s); OznaczeniePrzejscia(p) }
+                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) { if (s.pr) { StanSzlaku(s); Oplata(s) }; OznaczeniePrzejscia(p) }
                 if (s.pr && (!s.otwarty || s.uwaga.isNotEmpty())) Ostrzezenie(s, st.statusZ)
                 Row(Modifier.fillMaxWidth().padding(top = 14.dp), Arrangement.spacedBy(10.dp)) {
                     val w = Modifier.weight(1f)
@@ -137,9 +168,11 @@ fun EkranSzlaku(st: Stan, id: String, klient: Klient, wroc: () -> Unit, oznacz: 
                     else if (s.profil.isNotEmpty()) Parametr(Icons.Default.Terrain, "${s.profil.maxOf { it[1] }} m", "najwyżej", w)
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 14.dp), Arrangement.spacedBy(10.dp)) {
-                    if (start != null) Button({ nawiguj(ctx, start) }, Modifier.weight(1f)) { Icon(Icons.Default.Directions, null); Spacer(Modifier.width(6.dp)); Text("Dojazd na start") }
-                    if (s.platny) OutlinedButton({ otworz(ctx, "https://simplifica.madeira.gov.pt/") }, Modifier.weight(1f)) { Text("Opłata i rezerwacja") }
+                    val cel = s.parkingi.firstOrNull()?.punkt ?: start
+                    if (cel != null) Button({ nawiguj(ctx, cel) }, Modifier.weight(1f)) { Icon(Icons.Default.Directions, null); Spacer(Modifier.width(6.dp)); Text(if (s.parkingi.isNotEmpty()) "Dojazd na parking" else "Dojazd na start") }
                 }
+                Parkingi(s, start)
+                if (s.pr) KartaOplaty(s)
                 if (s.opis.isNotEmpty()) { Naglowek("O szlaku"); SelectionContainer { Text(s.opis, style = MaterialTheme.typography.bodyLarge, lineHeight = 25.sp) } }
                 if (s.rady.isNotEmpty()) Surface(Modifier.fillMaxWidth().padding(top = 14.dp), RoundedCornerShape(12.dp), MaterialTheme.colorScheme.primaryContainer) {
                     Row(Modifier.padding(14.dp)) { Icon(Icons.Default.Lightbulb, null, tint = MaterialTheme.colorScheme.onPrimaryContainer); Spacer(Modifier.width(10.dp)); Text(s.rady, color = MaterialTheme.colorScheme.onPrimaryContainer) }
@@ -172,6 +205,50 @@ private fun Ostrzezenie(s: Szlak, z: String) = Surface(Modifier.fillMaxWidth().p
 }
 
 @Composable
+private fun Parkingi(s: Szlak, start: Punkt?) {
+    val ctx = LocalContext.current; val schowek = LocalClipboardManager.current
+    Naglowek("Parking")
+    if (s.dojscie.isNotEmpty()) Text(s.dojscie, Modifier.padding(bottom = 8.dp))
+    @Composable fun Wiersz(p: Parking, opis: String) = Surface(Modifier.fillMaxWidth().padding(bottom = 8.dp), RoundedCornerShape(12.dp), MaterialTheme.colorScheme.surfaceContainer) {
+        Row(Modifier.clickable { nawiguj(ctx, p.punkt) }.padding(12.dp, 8.dp, 4.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)).background(Blekit), Alignment.Center) { Text("P", color = Color.White, fontWeight = FontWeight.Black, fontSize = 20.sp) }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(p.adres.ifEmpty { p.nazwa }, fontWeight = FontWeight.SemiBold)
+                Text(listOfNotNull(p.nazwa.takeIf { p.adres.isNotEmpty() }, opis, if (p.miejsc > 0) liczba(p.miejsc, "miejsce", "miejsca", "miejsc") else null, if (p.platny) "płatny" else null).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(kodPlus(p.punkt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+            IconButton({ schowek.setText(androidx.compose.ui.text.AnnotatedString(listOf(p.adres, kodPlus(p.punkt)).filter { it.isNotEmpty() }.joinToString(", "))) }) { Icon(Icons.Default.ContentCopy, "Kopiuj adres parkingu", Modifier.size(20.dp)) }
+        }
+    }
+    fun m(p: Parking, gdzie: String) = if (p.m >= 1000) "${km(p.m / 1000.0)} $gdzie" else "${p.m} m $gdzie"
+    for (p in s.parkingi) Wiersz(p, m(p, "od startu"))
+    if (s.parkingi.isEmpty() && start != null) Text("OpenStreetMap nie ma parkingu przy początku tego szlaku. Kod miejsca startu: ${kodPlus(start)}", Modifier.padding(bottom = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (s.parkingiMeta.isNotEmpty()) { Text("Przy końcu szlaku" + if (s.meta.isNotEmpty()) " (${s.meta})" else "", Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.labelLarge); for (p in s.parkingiMeta.take(2)) Wiersz(p, m(p, "od końca")) }
+}
+
+@Composable
+private fun KartaOplaty(s: Szlak) {
+    val ctx = LocalContext.current; Naglowek("Opłata")
+    Surface(Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (!s.platny) Text("Bez opłaty. Tym szlakiem zarządza ${s.zarzadca.ifEmpty { "inna instytucja" }}, a taksa dotyczy tylko szlaków IFCN.")
+            else {
+                Row(verticalAlignment = Alignment.CenterVertically) { Text(zl(Cennik.cena(s)), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(10.dp)); Text("za osobę powyżej 12 lat") }
+                Text(when (s.ref) {
+                    "PR 1" -> "Cała trasa do Pico Ruivo. Bilet obejmuje też PR 1.1, PR 1.2 i PR 1.3. Tylko do miradouro Pedra Rija i z powrotem: ${zl(Cennik.JEDEN)}."
+                    "PR 1.1", "PR 1.2", "PR 1.3" -> "Jest w cenie biletu na PR 1 (${zl(Cennik.PR1)}), jeśli idziesz oboma szlakami."
+                    else -> "Dwa lub więcej szlaków jednego dnia: razem ${zl(Cennik.DZIEN)}. Na 3 dni ${zl(Cennik.TRZY_DNI)}, na 7 dni ${zl(Cennik.TYDZIEN)} (bez PR 1). Portal sam wybiera najtańszą opcję."
+                })
+                Text("Dzieci do 12 lat i mieszkańcy Madery nie płacą, ale też muszą mieć rezerwację na konkretną godzinę.", style = MaterialTheme.typography.bodyMedium)
+                Text("Taksy IFCN na ${Cennik.ROK}, stan z ${data(Cennik.STAN)}. Aktualną kwotę pokaże portal SIMplifica.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton({ otworz(ctx, Cennik.REZERWACJA) }, Modifier.fillMaxWidth()) { Icon(Icons.Default.ConfirmationNumber, null); Spacer(Modifier.width(6.dp)); Text("Zarezerwuj w SIMplifica") }
+            }
+        }
+    }
+}
+
+@Composable
 private fun Parametr(i: androidx.compose.ui.graphics.vector.ImageVector, w: String, o: String, m: Modifier) = Surface(m, RoundedCornerShape(12.dp), MaterialTheme.colorScheme.surfaceContainer) {
     Column(Modifier.padding(10.dp, 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(i, null, tint = MaterialTheme.colorScheme.primary); Text(w, fontWeight = FontWeight.Bold, maxLines = 1); Text(o, fontSize = 11.sp, lineHeight = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -182,15 +259,20 @@ private fun Parametr(i: androidx.compose.ui.graphics.vector.ImageVector, w: Stri
 private fun Profil(s: Szlak) {
     val lin = MaterialTheme.colorScheme.primary; val siatka = MaterialTheme.colorScheme.outlineVariant
     val lo = s.profil.minOf { it[1] }; val hi = s.profil.maxOf { it[1] }
+    val rys by narysowanie(s.id, 1500, 250); var palec by remember { mutableStateOf<Float?>(null) }; val naj = MaterialTheme.colorScheme.onSurface
+    val wsk = palec?.let { f -> val m = f * s.profil.last()[0]; s.profil.minBy { kotlin.math.abs(it[0] - m) } }
+    Text(wsk?.let { "${km(Math.round(it[0] / 100.0) / 10.0)} od startu: ${it[1]} m n.p.m." } ?: "Przesuń palcem po wykresie, żeby odczytać wysokość", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row {
         Column(Modifier.height(120.dp).padding(end = 6.dp), Arrangement.SpaceBetween) { Text("$hi m", fontSize = 11.sp); Text("$lo m", fontSize = 11.sp) }
-        Canvas(Modifier.weight(1f).height(120.dp)) {
+        Canvas(Modifier.weight(1f).height(120.dp).pointerInput(s.id) { detectHorizontalDragGestures({ palec = (it.x / size.width).coerceIn(0f, 1f) }, { palec = null }, { palec = null }) { c, _ -> c.consume(); palec = (c.position.x / size.width).coerceIn(0f, 1f) } }
+            .pointerInput(s.id) { detectTapGestures { palec = (it.x / size.width).coerceIn(0f, 1f) } }) {
             val d = s.profil.last()[0].coerceAtLeast(1).toFloat(); val h = (hi - lo).coerceAtLeast(60).toFloat()
             fun o(q: List<Int>) = Offset(q[0] / d * size.width, size.height - 4 - (q[1] - lo) / h * (size.height - 8))
             for (i in 0..2) drawLine(siatka, Offset(0f, size.height * i / 2), Offset(size.width, size.height * i / 2))
             val l = Path(); s.profil.forEachIndexed { i, q -> val z = o(q); if (i == 0) l.moveTo(z.x, z.y) else l.lineTo(z.x, z.y) }
             val pole = Path().apply { addPath(l); lineTo(size.width, size.height); lineTo(0f, size.height); close() }
-            drawPath(pole, Brush.verticalGradient(listOf(lin.copy(alpha = .35f), lin.copy(alpha = .04f)))); drawPath(l, lin, style = Stroke(2.5.dp.toPx(), join = StrokeJoin.Round))
+            clipRect(right = size.width * rys) { drawPath(pole, Brush.verticalGradient(listOf(lin.copy(alpha = .35f), lin.copy(alpha = .04f)))); drawPath(l, lin, style = Stroke(2.5.dp.toPx(), join = StrokeJoin.Round)) }
+            wsk?.let { val z = o(it); drawLine(naj.copy(alpha = .5f), Offset(z.x, 0f), Offset(z.x, size.height), 1.dp.toPx()); drawCircle(Color.White, 7.dp.toPx(), z); drawCircle(Bursztyn, 5.dp.toPx(), z) }
         }
     }
     Text("Wysokości z modelu terenu. W wąwozach i tunelach są przybliżone, więc płaska lewada może wyglądać na pofalowaną.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))

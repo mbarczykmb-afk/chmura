@@ -22,6 +22,9 @@ data class Szlak(
     val slad: List<String> = emptyList(),
     val profil: List<List<Int>> = emptyList(),
     val osm: Long = 0,
+    val parkingi: List<Parking> = emptyList(),       // przy początku, od najbliższego (OpenStreetMap)
+    val parkingiMeta: List<Parking> = emptyList(),
+    val dojscie: String = "",
     val warianty: Boolean = false,  // odcinki śladu to alternatywne drogi — wystarczy przejść jedną
 ) {
     val pr get() = ref.isNotEmpty()
@@ -29,6 +32,12 @@ data class Szlak(
     val punkty: List<List<Punkt>> by lazy { slad.map(::dekoduj) }
     val kmRazem get() = if (tamIzPowrotem) km * 2 else km
     val portoSanto get() = ref.startsWith("PS")
+}
+
+/** Parking z OpenStreetMap; [m] — odległość w linii prostej od początku (albo końca) szlaku. */
+@Serializable data class Parking(val nazwa: String = "Parking", val droga: String = "", val miejscowosc: String = "", val lat: Double, val lon: Double, val m: Int = 0, val platny: Boolean = false, val miejsc: Int = 0) {
+    val punkt get() = Punkt(lat, lon)
+    val adres get() = listOf(droga, miejscowosc).filter { it.isNotEmpty() }.joinToString(", ")
 }
 
 @Serializable data class Szlaki(val stan: String, val pr: List<Szlak>, val inne: List<Szlak>)

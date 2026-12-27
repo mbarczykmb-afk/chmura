@@ -56,6 +56,7 @@ fun EkranPrzebyte(st: Stan, klient: Klient, otworz: (String) -> Unit, ustawienia
     Column(Modifier.fillMaxSize()) {
         Surface(color = MaterialTheme.colorScheme.primaryContainer) {
             Row(Modifier.fillMaxWidth().padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Pierscien(pewne.count { it.first.pr && !it.first.portoSanto }, prOtw.size, 76.dp); Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text("${pewne.count { it.first.pr && !it.first.portoSanto }} z ${prOtw.size} szlaków PR na Maderze", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Text("${liczba(st.wyprawy.wyprawy.size, "wyjazd", "wyjazdy", "wyjazdów")} · ${km(Math.round(st.wyprawy.aktywnosci.sumOf { it.km } * 10) / 10.0)} ze śladem GPS", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)

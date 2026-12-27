@@ -69,6 +69,12 @@ data class Stan(
     val gotowe: Boolean = false,
     val nowaWersja: NowaWersja? = null,
     val coNowego: List<Zmiany> = emptyList(),
+    val prefs: Preferencje = Preferencje(),
+    val plany: List<PlanDnia> = emptyList(),
+    val planTrwa: Boolean = false,
+    val planEtap: String? = null,
+    val planBlad: String? = null,
+    val maKluczAI: Boolean = false,
 ) {
     /** Zdjęcia do pokazania: filmy tylko na życzenie. */
     val widoczne: List<Zdjecie> by lazy { if (filmy) zdjecia else zdjecia.filter { !it.film } }
@@ -79,7 +85,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     private val ust = app.getSharedPreferences("ust", Context.MODE_PRIVATE)
     private val dane = File(app.filesDir, "dane").apply { mkdirs() }
     val klient = (app as? Aplikacja)?.klient ?: Klient()
-    private val _stan = MutableStateFlow(Stan(adres = klient.adres, adres2 = klient.zapasowy, filmy = ust.getBoolean("filmy", false), okres = ust.getString("okres", "")!!, pin = klient.pin, synchronizacja = ust.getString("sync", "")!!, polaczony = klient.token.isNotEmpty()))
+    private val _stan = MutableStateFlow(Stan(adres = klient.adres, adres2 = klient.zapasowy, filmy = ust.getBoolean("filmy", false), okres = ust.getString("okres", "")!!, maKluczAI = ust.getString("klucz_ai", "")!!.isNotEmpty(), pin = klient.pin, synchronizacja = ust.getString("sync", "")!!, polaczony = klient.token.isNotEmpty()))
     val stan = _stan.asStateFlow()
     private var liczenie: Job? = null
 
@@ -99,6 +105,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         _stan.update {
             it.copy(pr = zeStatusem(s.pr, st), inne = s.inne, statusZ = st?.pobrano ?: s.stan, wyprawy = plik("wyprawy.json") ?: Wyprawy(),
                 przewodnik = plik("przewodnik.json") ?: Przewodnik(),
+                prefs = (plik<Preferencje>("prefs.json") ?: Preferencje()).let { p -> if (p.data >= dzis()) p else p.copy(data = jutro()) }, plany = plik("plany.json") ?: emptyList(),
                 zdjecia = runCatching { Klient.zdjecia(File(dane, "zdjecia.json").readText()) }.getOrDefault(emptyList()), gotowe = true)
         }
     }
@@ -213,6 +220,28 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         val blad = runCatching { Aktualizacje.pobierzIZainstaluj(getApplication(), klient.http, w) { p -> _stan.update { it.copy(trwa = "Pobieram wersję ${w.wersja}: $p%") } } }.exceptionOrNull()
         _stan.update { it.copy(trwa = null, komunikat = blad?.let(::opis)) }
     }
+
+    // --- plan dnia ---
+    fun ustawPlan(p: Preferencje) { _stan.update { it.copy(prefs = p) }; viewModelScope.launch(Dispatchers.IO) { synchronized(dane) { zapisz("prefs.json", JSON.encodeToString(_stan.value.prefs)) } } }
+    fun zapiszKluczAI(k: String) { ust.edit().putString("klucz_ai", k).apply(); _stan.update { it.copy(maKluczAI = k.isNotEmpty(), planBlad = null) } }
+
+    fun planuj(ai: Boolean) = viewModelScope.launch(Dispatchers.IO) {
+        if (_stan.value.planTrwa) return@launch
+        fun etap(t: String) = _stan.update { it.copy(planTrwa = true, planEtap = t, planBlad = null) }
+        etap("Sprawdzam pogodę…")
+        val s = _stan.value; val p = s.prefs.let { if (it.data >= dzis()) it else it.copy(data = jutro()) }
+        val pogoda = runCatching { Pogoda.pobierz(klient.http, Planer(s).kandydaci(p), p.data) }
+        val planer = Planer(s, pogoda.getOrDefault(emptyMap()))
+        val wynik = runCatching {
+            if (ai) { etap("AI układa plan…"); listOf(Gemini(klient.http, ust.getString("klucz_ai", "")!!).plan(planer, s, p)) }
+            else { etap("Układam plan…"); planer.zaproponuj(p).ifEmpty { throw IOException("Nic nie pasuje do tych ustawień. Wydłuż czas, zwiększ trudność albo wyłącz „Tylko nieprzebyte”.") } }
+        }
+        val plany = wynik.getOrNull()?.map { if (pogoda.isFailure) it.copy(ostrzezenia = it.ostrzezenia + "Nie udało się pobrać prognozy – sprawdź pogodę przed wyjazdem.") else it }
+        if (plany != null) runCatching { zapisz("plany.json", JSON.encodeToString(plany)) }
+        _stan.update { it.copy(planTrwa = false, planEtap = null, plany = plany ?: it.plany, planBlad = wynik.exceptionOrNull()?.let { e -> if (e is IOException && e !is java.net.UnknownHostException && e.message != null && e.javaClass == IOException::class.java) e.message else "Brak połączenia z internetem. Plan bez AI działa także offline." }) }
+    }
+    private fun dzis() = "${java.time.LocalDate.now()}"
+    private fun jutro() = "${java.time.LocalDate.now().plusDays(1)}"
 
     fun przeczytano() = _stan.update { it.copy(komunikat = null) }
 

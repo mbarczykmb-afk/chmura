@@ -1,4 +1,10 @@
 [
+  {"wersja": "0.2.0", "data": "2026-12-27", "zmiany": [
+    "Nowa zakładka Plan dnia: wycieczka z dojazdami, parkingami, prognozą i kosztem, ułożona przez darmowe AI albo bez AI",
+    "Parkingi przy szlakach: droga, miejscowość, odległość od startu i nawigacja jednym dotknięciem",
+    "Oznaczenia płatnych i bezpłatnych szlaków z cenami taks IFCN na 2026 rok",
+    "Nowy wygląd: panorama gór z prawdziwych profili szlaków, trasy rysujące się na żywo i profil wysokości pod palcem"
+  ]},
   {"wersja": "0.1.1", "data": "2026-12-27", "zmiany": [
     "Działa w domu i poza nim: aplikacja sama przełącza się między adresem domowym a Tailscale",
     "Filmy są domyślnie ukryte; po włączeniu pokazują się jako małe miniatury",

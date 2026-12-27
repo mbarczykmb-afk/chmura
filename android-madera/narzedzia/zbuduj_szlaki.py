@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Buduje app/src/main/assets/szlaki.json: ślady z OpenStreetMap (waymarkedtrails.org, licencja ODbL), status z IFCN,
-opisy własne z opisy.json. Użycie: zbuduj_szlaki.py <folder z pobranymi danymi> (dane/ids.json, dane/r/*.json, ifcn.html)."""
+opisy własne z opisy.json. Potem uruchom parkingi.py (dopisuje parkingi). Użycie: zbuduj_szlaki.py <folder z pobranymi danymi> (dane/ids.json, dane/r/*.json, ifcn.html)."""
 import html, json, math, re, sys
 from datetime import date
 from pathlib import Path

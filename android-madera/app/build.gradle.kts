@@ -12,8 +12,8 @@ android {
         applicationId = "pl.katalogator.madera"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.2.0"
     }
     // Klucz podpisu nigdy nie trafia do repozytorium: MADERA_KLUCZ (plik .jks) i MADERA_HASLO w środowisku.
     val klucz = System.getenv("MADERA_KLUCZ")
