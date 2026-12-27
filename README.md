@@ -174,6 +174,8 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.65.3:** 🌴 Moja Madera: nazwy z Map Google dostają też miejsca oznaczone w przewodniku ikoną pinezki (restauracje i kawiarnie miały zamiast nazwy fragment opisu), a opis lokalu trafia na swoje miejsce. Wczytaj przewodnik ponownie; położenia miejsc zostają zapamiętane.
+
 **1.65.2:** Duplikaty i porządkowanie: ten sam folder dodany pod dwiema nazwami (np. dwa udziały jednego dysku sieciowego) nie udaje już kopii. Program sprawdza to próbą na dysku i po odłożeniu upewnia się, że drugi egzemplarz istnieje, a w razie wątpliwości niczego nie rusza. Cofnięcie odłożenia też wymusza skan przed nową propozycją. 🌴 Moja Madera: miejsca z przewodnika, w których link obejmował fragment opisu, dostają nazwę z Map Google (wczytaj przewodnik ponownie), a telefon dostaje oba adresy komputera, domowy i Tailscale.
 
 **1.65.1:** Cofanie porządkowania: nowa propozycja drzewa po cofnięciu zawsze najpierw skanuje foldery (wcześniej, przy skanie młodszym niż 30 minut, pomijała przywrócone pliki), postęp widać po każdym pliku, a cofanie przerwane w trakcie można bezpiecznie dokończyć. Ustawienie PIN-u telefonu wymienia też sekret, więc wszystkie wcześniejsze logowania (telefon, most) wygasają.

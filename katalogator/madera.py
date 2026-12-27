@@ -241,7 +241,11 @@ def odczytaj(plik, postep=None, obrazy: Path | None = None) -> list[dict]:
             for u, r in ikony:
                 nazwa = _tytul(tp, r, szer)
                 if nazwa:
-                    nowe.append({"nazwa": nazwa, "url": u, "region": region, "dzial": dzial, "strony": [nr + 1], "opis": "",
+                    opis = ""
+                    if _zdanie(nazwa):   # przy pinezce nie ma tytułu, tylko opis lokalu: tekst nad tą ikoną (stamtąd wzięła się „nazwa”), do następnej wyżej
+                        wyzej = [q[1] - 2 for _, q in ikony if q[1] > r[3]]
+                        opis = _czysc(tp.get_text_bounded(0, r[1] - 12, szer, min(wyzej, default=r[3] + 260)))[:1500]
+                    nowe.append({"nazwa": nazwa, "url": u, "region": region, "dzial": dzial, "strony": [nr + 1], "opis": opis,
                                  "glowne": True, "_nowy": True, **_liczby(surowy)})
             if nowe:
                 wpis = nowe[-1]
@@ -316,8 +320,17 @@ _W_ZDANIU = re.compile(r"\w{3,}[.!?…]\s+\S|\b(?:jest|są|się|który|która|kt
 
 
 def _zdanie(nazwa: str) -> bool:
-    """Link obejmuje kawałek opisu, a nie nazwę miejsca („10 euro. W menu jest…”)."""
-    return len(nazwa) > 90 or bool(_W_ZDANIU.search(nazwa)) or len(nazwa.split()) > 9
+    """Kawałek opisu, a nie nazwa miejsca („10 euro. W menu jest…”)."""
+    return len(nazwa) > 90 or bool(_W_ZDANIU.search(nazwa)) or len(nazwa.split()) > 9 or nazwa[:1].islower() or nazwa.rstrip()[-1:] == ","
+
+
+_JEDZENIE = ("restauracje", "kawiarnie")
+_ADRES = re.compile(r"(?:Rua|R\.|Estrada|Estr\.|Caminho|Avenida|Av\.|Largo|Travessa|Beco|ER\s?\d|VE\s?\d)\b.*\d|\d{4}-\d{3}", re.I)
+
+
+def _nazwa_z_mapy(m: dict) -> bool:
+    """Czy pytać Mapy Google o nazwę: zamiast nazwy jest zdanie albo to lokal (tam układ strony bywa różny)."""
+    return _zdanie(m["nazwa"]) or kategoria("", m["dzial"]) in _JEDZENIE
 
 
 def _dozwolony(host: str) -> bool:
@@ -396,8 +409,8 @@ def _praca(katalog, plik: Path) -> None:
             if _przerwij.is_set():
                 raise InterruptedError
             _stan.update(etap="Ustalanie położenia miejsc", zrobione=i, wszystkie=len(miejsca))
-            zla = not m["glowne"] and _zdanie(m["nazwa"])
-            if m["url"] not in pamiec or (zla and m["url"] not in nazwy):
+            zla = _zdanie(m["nazwa"])
+            if m["url"] not in pamiec or (_nazwa_z_mapy(m) and m["url"] not in nazwy):
                 try:
                     zn: list = []
                     if w := wspolrzedne(m["url"], nazwy=zn):
@@ -409,8 +422,9 @@ def _praca(katalog, plik: Path) -> None:
                     plik_json.zapisz(f / "wspolrzedne.json", pamiec)
                     plik_json.zapisz(f / "nazwy.json", nazwy)
                 time.sleep(0.15)
-            if zla and nazwy.get(m["url"]):
-                m["nazwa"] = nazwy[m["url"]]
+            z_mapy = nazwy.get(m["url"]) or ""
+            if z_mapy and _nazwa_z_mapy(m) and (zla or not _ADRES.match(z_mapy)):
+                m["nazwa"] = z_mapy
                 m["kategoria"] = kategoria(m["nazwa"], m["dzial"])
             elif zla:   # bez nazwy z mapy: początek zdania zamiast całego akapitu
                 m["nazwa"] = m["nazwa"][:60].rsplit(" ", 1)[0].rstrip(" ,.;:") + "…" if len(m["nazwa"]) > 60 else m["nazwa"]

@@ -123,8 +123,9 @@ def test_nazwa_miejsca_z_mapy_zamiast_zdania(tmp_path, monkeypatch):
     assert madera.nazwa_z_adresu("https://maps.google.com/?q=Casa+Teste,+Rua+X+1&ftid=1") == "Casa Teste"
     assert madera.nazwa_z_adresu("https://www.google.com/maps?q=32.75,-17.13") == "" == madera.nazwa_z_adresu("https://www.google.com/maps/place/32%C2%B045'00.0%22N+17%C2%B007'48.0%22W/@32.7,-17.1")
     assert madera._zdanie("10 euro. W menu jest całkiem pokaźna liczba dań") and not madera._zdanie("Miradouro da Ponta do Rosto (parking)")
-    m = [{"nazwa": n, "url": u, "region": "", "dzial": "RESTAURACJE", "strony": [1], "opis": "", "glowne": False, "kategoria": "restauracje"}
-         for n, u in (("10 euro. W menu jest dużo dań", "https://goo.gl/maps/a"), ("Casa Dobra", "https://goo.gl/maps/b"))]
+    m = [{"nazwa": n, "url": u, "region": "", "dzial": d, "strony": [1], "opis": "", "glowne": g, "kategoria": "restauracje"}
+         for n, u, g, d in (("10 euro. W menu jest dużo dań", "https://goo.gl/maps/a", False, "SZLAKI"), ("Levada Dobra", "https://goo.gl/maps/b", True, "SZLAKI"),
+                            ("10 euro. W menu jest całkiem pokaźna liczba", "https://goo.gl/maps/c", True, "SZLAKI"), ("Pyszne ryby i widok", "https://goo.gl/maps/d", True, "RESTAURACJE"))]
     monkeypatch.setattr(madera, "odczytaj", lambda *a: [dict(x) for x in m])
     monkeypatch.setattr(madera, "_naglowek_przekierowania", lambda u: (f"https://www.google.com/maps/place/Taberna+{u[-1].upper()}/@32.75,-17.13,17z", ""))
     monkeypatch.setattr(madera.wspolrzedne, "__defaults__", (madera._naglowek_przekierowania, None))
@@ -134,4 +135,14 @@ def test_nazwa_miejsca_z_mapy_zamiast_zdania(tmp_path, monkeypatch):
     madera.folder(tmp_path).mkdir(parents=True)
     (madera.folder(tmp_path) / "wspolrzedne.json").write_text(json.dumps({x["url"]: list(M) for x in m}), encoding="utf-8")
     madera._praca(tmp_path, p)
-    assert [x["nazwa"] for x in madera.miejsca(tmp_path)["miejsca"]] == ["Taberna A", "Casa Dobra"]
+    assert [x["nazwa"] for x in madera.miejsca(tmp_path)["miejsca"]] == ["Taberna A", "Levada Dobra", "Taberna C", "Taberna D"]
+
+
+def test_pinezka_przy_zdaniu_daje_opis(tmp_path):
+    pytest.importorskip("pypdfium2")
+    p = tmp_path / "p.pdf"
+    p.write_bytes(_pdf(b"BT /F 12 Tf 130 700 Td (10 euro. W menu jest duzo ryb) Tj ET BT /F 12 Tf 130 300 Td (Kawa kosztuje euro i jest dobra) Tj ET",
+                       [((76, 620, 116, 660), "https://goo.gl/maps/g"), ((76, 220, 116, 260), "https://goo.gl/maps/d")]))
+    m = {x["url"][-1]: x for x in madera.odczytaj(p)}
+    assert "10 euro" in m["g"]["opis"] and "Kawa" not in m["g"]["opis"] and "Kawa" in m["d"]["opis"]
+    assert all(madera._zdanie(x["nazwa"]) for x in m.values())
