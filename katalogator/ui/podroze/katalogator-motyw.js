@@ -14,4 +14,9 @@
   }
   w.addEventListener("message", function (e) { if (e.source === w.parent) zastosuj(e.data); });
   if (w.parent !== w) w.parent.postMessage({typ: "katalogator-gotowe"}, "*");
+  else {   // samodzielnie (aplikacja na telefonie): motyw systemu
+    doc.setAttribute("data-samodzielnie", "");
+    var m = w.matchMedia("(prefers-color-scheme: dark)"), ustaw = function () { doc.setAttribute("data-katalogator-motyw", m.matches ? "dark" : "light"); };
+    ustaw(); if (m.addEventListener) m.addEventListener("change", ustaw);
+  }
 })();

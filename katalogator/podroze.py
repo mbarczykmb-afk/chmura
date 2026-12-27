@@ -259,19 +259,21 @@ def zastepcze_svg(nazwa: str) -> bytes:
 
 
 # --- odpowiedzi serwera --------------------------------------------------------------------------------------------------
-def odpowiedz_get(katalog, rel: str, q: dict, korzenie: list[str], szukaj=None, biblioteka=None) -> tuple:
+def odpowiedz_get(katalog, rel: str, q: dict, korzenie: list[str], szukaj=None, biblioteka=None, ukryte=()) -> tuple:
     """Co odpowiedzieć na GET /podroze/<rel>. Zwraca:
-    ("plik", Path, typ, cache) | ("bajty", dane, typ) | ("json", obiekt) | ("brak",) | ("zabronione",)."""
+    ("plik", Path, typ, cache) | ("bajty", dane, typ) | ("json", obiekt) | ("brak",) | ("zabronione",).
+    `ukryte` — ścieżki zdjęć, których nie pokazujemy (telefon: ukryte albumy)."""
     if rel == "api/version":
         return ("json", wersja(katalog))
     if rel == "api/user-photos":
         p = zdjecia_json(katalog)
         return ("plik", p, "application/json; charset=utf-8", "no-cache") if p else ("json", {"error": "No indexed photos found"}, 404)
     if rel == "api/library-photos" and biblioteka:
-        return ("json", biblioteka.podroze_zdjecia((q.get("od") or [""])[0], (q.get("do") or [""])[0]))
+        zdj = biblioteka.podroze_zdjecia((q.get("od") or [""])[0], (q.get("do") or [""])[0])
+        return ("json", [z for z in zdj if z["filePath"] not in ukryte] if ukryte else zdj)
     if rel == "api/library-mini" and biblioteka:
         try:
-            dane = biblioteka.miniatura(int((q.get("id") or ["0"])[0]))
+            dane = biblioteka.podroze_miniatura(int((q.get("id") or ["0"])[0]))
         except Exception:  # noqa: BLE001 — baza zajęta / plik niedostępny: zwykły brak miniatury, nie błąd serwera
             dane = None
         return ("bajty", dane, "image/jpeg") if dane else ("brak",)
@@ -280,7 +282,7 @@ def odpowiedz_get(katalog, rel: str, q: dict, korzenie: list[str], szukaj=None, 
         p, kod = rozwiaz_zdjecie(zadanie, korzenie, katalog, szukaj)
         if kod == "zabronione":
             return ("zabronione",)
-        if p is None:
+        if p is None or ukryte and str(p) in {str(Path(u).resolve()) for u in ukryte}:
             return ("bajty", zastepcze_svg(re.split(r"[\\/]", zadanie)[-1]), "image/svg+xml; charset=utf-8")
         return ("plik", p, ZDJECIA[p.suffix.lower()], "private, max-age=86400")
     if rel.startswith("api/"):

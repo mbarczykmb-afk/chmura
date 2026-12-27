@@ -1,0 +1,8 @@
+<resources>
+    <!-- jasny i ciemny wariant: strony Katalogatora biorą motyw (prefers-color-scheme) z motywu aplikacji -->
+    <style name="Motyw" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/tlo</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

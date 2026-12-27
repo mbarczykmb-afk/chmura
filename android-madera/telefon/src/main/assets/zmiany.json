@@ -1,0 +1,8 @@
+[
+  {"wersja": "0.1.0", "data": "2026-12-27", "zmiany": [
+    "Przeglądarka: cała biblioteka z komputera – oś czasu, mapa, albumy, foldery, osoby i szukanie",
+    "Podróże: wyprawy, mapy i zdjęcia do oglądania na telefonie (wymaga Katalogatora 1.66 i zgody na komputerze)",
+    "Dograj: szybkie dopisanie nowych zdjęć na komputerze i wysyłanie zdjęć z telefonu razem z lokalizacją",
+    "Działa w domu i przez Tailscale, aplikacja sama wybiera adres"
+  ]}
+]

@@ -79,3 +79,10 @@
 .np-trasa-wybor{max-width:230px}
 .np-trasa-wybor button{display:block;height:auto;padding:3px 6px;text-align:left;white-space:normal;margin-top:4px}
 .np-trasa-wybor button.np-wybrana{background:var(--neon-c);color:var(--kat-panel)}
+
+/* telefon: krótki nagłówek; wczytywanie plików osi czasu zostaje na komputerze */
+@media (max-width:640px){
+  #header-brand p,#header-trips-count-badge{display:none}
+  #header-brand h1{font-size:16px;white-space:nowrap}
+}
+html[data-samodzielnie] .np-menu{display:none}

@@ -195,22 +195,66 @@ def test_post_i_panel_wymagaja_dostepu(program):
     assert zle[0] == 400 and b"Nie ma takiego folderu" in zle[1]
 
 
-def test_podroze_nie_przez_serwer_telefonu(tmp_path):
-    """Historia lokalizacji zostaje na komputerze: pełny program z telefonu (po PIN-ie) nie przekazuje /podroze/."""
-    import http.cookiejar
+def test_podroze_na_telefonie_za_zgoda(tmp_path):
+    """Historia lokalizacji: na telefon dopiero po zgodzie na komputerze i PIN-ie, tylko odczyt, nigdy przez most;
+    miniatury zdjęć wyprawy z właściwej bazy, bez zdjęć z ukrytych albumów."""
+    import http.client
+
+    from katalogator import skaner
+    from test_katalogator import _jpg_z_exif
+    k = tmp_path / "zdjecia"
+    k.mkdir()
+    for n in ("a", "praca", "b"):
+        _jpg_z_exif(k / f"{n}.jpg", data="2025:08:01 12:00:00", gps=(49.2, 20.1))
     serwer, url, stan = aplikacja.uruchom_serwer(tmp_path / "dane")
     threading.Thread(target=serwer.serve_forever, daemon=True).start()
+    d = podroze.folder_danych(stan.katalog)
+    d.mkdir(parents=True)
+    (d / "sample-trips.json").write_text(json.dumps(TRIPS), encoding="utf-8")
+    stan.przegladarka.ustaw_foldery([str(k)])
+    db = skaner.otworz_baze(stan.przegladarka.baza)   # osobna baza: w bazie projektu nie ma tych numerów
+    skaner.skanuj(str(k), db, wypisz=lambda *_: None)
+    praca = db.execute("SELECT rowid FROM pliki WHERE sciezka LIKE '%praca.jpg'").fetchone()[0]
+    db.close()
+    g = stan.przegladarka.galeria
+    g.album_ukryj(g.album_nowy("Praca", [praca])["id"])
     s = galeria.SerwerGalerii(stan.galeria("wszystko"), port=0, pin="1357", host="127.0.0.1",
                               pilot=pilot.Pilot(stan, sterowanie=True), galerie=stan.galeria).start()
+
+    def pyt(sciezka, metoda="GET", dane=None, **nagl):
+        c = http.client.HTTPConnection("127.0.0.1", s.port, timeout=20)
+        try:
+            c.request(metoda, sciezka, body=dane, headers=nagl)
+            r = c.getresponse()
+            return r.status, r.read(), r.getheader("Set-Cookie") or ""
+        finally:
+            c.close()
     try:
-        b = f"http://127.0.0.1:{s.port}"
-        kl = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-        kl.open(urllib.request.Request(b + "/api/g/zaloguj", data=json.dumps({"pin": "1357"}).encode(),
-                                       headers={"Content-Type": "application/json"}))
-        for sc in ("/podroze/", "/podroze/api/version", "/podroze/sample-trips.json"):
-            with pytest.raises(urllib.error.HTTPError) as e:
-                kl.open(b + sc)
-            assert e.value.code == 403, sc
+        assert pyt("/podroze/")[0] == 401
+        ck = {"Cookie": pyt("/api/g/zaloguj", "POST", b'{"pin": "1357"}')[2].split(";")[0]}
+        for sc in ("/podroze/", "/podroze/api/version", "/podroze/sample-trips.json", "/podroze/api/library-photos?od=2025-08-01&do=2025-08-03"):
+            w = pyt(sc, **ck)
+            assert w[0] == 403 and "Włącz na komputerze" in w[1].decode(), sc
+        assert stan.podroze_info()["podroze_telefon"] is False
+        assert stan.podroze_akcja({"podroze_telefon": True})["podroze_telefon"] is True
+        assert pyt("/podroze/")[0] == 401 and pyt("/podroze/sample-trips.json")[0] == 401
+        assert pyt("/podroze", **ck)[0] == 303 and b"<html" in pyt("/podroze/", **ck)[1]
+        assert pyt("/podroze/app.js", **ck)[0] == 200
+        assert json.loads(pyt("/podroze/sample-trips.json", **ck)[1]) == TRIPS
+        zdj = json.loads(pyt("/podroze/api/library-photos?od=2025-08-01&do=2025-08-03", **ck)[1])
+        assert sorted(z["name"] for z in zdj) == ["a.jpg", "b.jpg"]
+        for z in zdj:
+            assert pyt("/podroze/" + z["url"], **ck)[1][:2] == b"\xff\xd8"
+            assert pyt("/podroze/" + z["fullUrl"], **ck)[1][:2] == b"\xff\xd8"
+        from urllib.parse import quote
+        assert b"<svg" in pyt("/podroze/api/photo?path=" + quote(str(k / "praca.jpg")), **ck)[1]
+        assert pyt("/podroze/api/photo?path=" + quote("/etc/passwd"), **ck)[0] == 403
+        assert pyt("/podroze/api/reindex", "POST", b"{}", **ck)[0] == 200
+        assert pyt("/podroze/sample-trips.json", "POST", b"{}", **ck)[0] == 404
+        assert pyt("/api/podroze", **ck)[0] == 403                                       # panel z kluczami: tylko komputer
+        s.klucz_mostu, s.staly_most, s.most_zmiany = "k", "token-mostu", True              # internet: nigdy
+        for metoda, sc in (("GET", "/podroze/"), ("GET", "/podroze/sample-trips.json"), ("POST", "/podroze/api/reindex")):
+            assert pyt(sc, metoda, **{"X-Token": "token-mostu", "Host": "dom.tail.ts.net"})[0] == 403
     finally:
         s.stop()
         serwer.shutdown()

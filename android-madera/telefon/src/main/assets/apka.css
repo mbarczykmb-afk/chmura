@@ -1,0 +1,2 @@
+#zamknij,#wyslij-btn,#menu-wyslij,#pelny-ekran{display:none!important}
+@media (max-width:600px){header{flex-wrap:wrap!important}header .odstep{display:none}}

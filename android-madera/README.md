@@ -12,7 +12,10 @@ Dwie osobne aplikacje na Androida (Kotlin, Jetpack Compose) ze wspólnym kodem: 
 
 **W repozytorium nie ma żadnych danych osobistych ani treści przewodnika.** Ślady szlaków: © autorzy OpenStreetMap (ODbL), przez waymarkedtrails.org i Overture Maps; trasy na Majorce wyznaczyły skrypty z `narzedzia/majorka`. Kroje pisma na licencji OFL (`licencje/`). Opisy szlaków są własne.
 
+## Katalogator na telefon (`telefon/`)
+Osobna aplikacja (`pl.katalogator.telefon`) z trzema zakładkami. **Przeglądarka** i **Podróże** to strony samego Katalogatora, więc mają te same funkcje i dane co na komputerze; **Dograj** jest natywna: szybki skan nowych plików na komputerze i wysyłanie zdjęć z telefonu (oryginały, z GPS). Podróże wymagają Katalogatora 1.66 i zgody: Podróże → Dane i zdjęcia → „Pokazuj Podróże na telefonie”. Test z działającym programem: zmienne `KATALOGATOR_TEST` (adres) i `KATALOGATOR_JPG`.
+
 ## Budowanie
-`gradle :app:testMaderaDebugUnitTest :app:testMajorkaDebugUnitTest :app:assembleDebug` (Gradle 9.9.4, JDK 17+, Android SDK 37.1). Wydanie podpisuje klucz ze zmiennych `MADERA_KLUCZ` i `MADERA_HASLO`; w GitHub Actions z sekretów `MADERA_KLUCZ_B64` i `MADERA_HASLO`.
+`gradle :app:testMaderaDebugUnitTest :app:testMajorkaDebugUnitTest :telefon:testDebugUnitTest assembleDebug` (Gradle 9.9.4, JDK 17+, Android SDK 37.1). Wydanie podpisuje klucz ze zmiennych `MADERA_KLUCZ` i `MADERA_HASLO`; w GitHub Actions z sekretów `MADERA_KLUCZ_B64` i `MADERA_HASLO`.
 
 Nowa wersja: podnieś `versionCode` i `versionName` w `app/build.gradle.kts` i dopisz na początku `app/src/<wyspa>/assets/zmiany.json`, co się zmieniło. Z tego pliku biorą się opis wydania, powiadomienie w aplikacji i okno „Co nowego”.

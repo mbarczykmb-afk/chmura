@@ -144,8 +144,32 @@ class Stan:
                           "geotagSource": "exif_camera" if gps else "", "fromLibrary": True})
         return wynik
 
+    def podroze_miniatura(self, id_: int) -> bytes | None:
+        """Miniatura zdjęcia wyprawy: numery z podroze_zdjecia pochodzą z bazy Przeglądarki, nie z bazy projektu."""
+        db = skaner.otworz_baze(self.przegladarka.baza)   # tylko odczyt — patrz _wiersz_zdjecia
+        try:
+            r = db.execute("SELECT sciezka, rozmiar, mtime FROM pliki WHERE rowid=? AND rodzaj='zdjecie'", (id_,)).fetchone()
+        finally:
+            db.close()
+        return self.miniatura(("p", id_), wiersz=r) if r else None
+
+    def podroze_ukryte(self) -> set[str]:
+        """Ścieżki zdjęć z 🙈 ukrytych albumów — na telefonie nie pokazują się także w Podróżach."""
+        wynik: set[str] = set()
+        for g in (self.przegladarka.galeria, self.galeria("wszystko")):
+            wl, ids = g.ukrywanie()
+            if wl and ids:
+                db = g._db()
+                try:
+                    wynik |= {r[0] for r in db.execute(
+                        "SELECT sciezka FROM g_album_pliki WHERE album IN (%s)" % ",".join("?" * len(ids)), ids)}
+                finally:
+                    db.close()
+        return wynik
+
     def podroze_info(self) -> dict:
         return {**podroze.stan(self.katalog, self.podroze_ust(), self.podroze_korzenie()), "slady": slady.stan(self.katalog),
+                "podroze_telefon": bool(self.podroze_ust().get("podroze_telefon")),
                 "madera": {**madera.stan(self.katalog), "telefon": bool(self.podroze_ust().get("madera_telefon"))}}
 
     def podroze_akcja(self, dane: dict) -> dict:
@@ -161,6 +185,8 @@ class Stan:
             ust["korzenie"] = nowe
         if "madera_telefon" in dane:
             ust["madera_telefon"] = bool(dane["madera_telefon"])
+        if "podroze_telefon" in dane:
+            ust["podroze_telefon"] = bool(dane["podroze_telefon"])
         if ust != self.podroze_ust():
             aktualizacje.zapisz_ustawienia(self.katalog, podroze=ust)
         sl = dane.get("slady")

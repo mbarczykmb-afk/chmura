@@ -2144,8 +2144,6 @@ class SerwerGalerii:
                 u = urlparse(self.path)
                 if any(u.path == z or u.path.startswith(z + "/") for z in self.ZABRONIONE):
                     return self._wyslij({"blad": "Tego nie da się zrobić z telefonu."}, kod=HTTPStatus.FORBIDDEN)
-                if u.path == "/podroze" or u.path.startswith("/podroze/"):  # historia lokalizacji — tylko na komputerze
-                    return self._wyslij({"blad": "Podróże są dostępne tylko na komputerze."}, kod=HTTPStatus.FORBIDDEN)
                 q = parse_qs(u.query, keep_blank_values=True)
                 q["t"] = [token]
                 adres = (sciezka_glowna or u.path) + "?" + urlencode(q, doseq=True)
@@ -2257,11 +2255,52 @@ class SerwerGalerii:
                     w = ({**w[0], "adresy": s.adresy()}, None)
                 return self._wyslij(w[0], w[1]) if w[1] else self._wyslij(w[0])
 
+            def _podroze(self, u, q):
+                """✈ Podróże w aplikacji „Katalogator” na telefonie: tylko odczyt, po PIN-ie, za zgodą na komputerze
+                (to historia lokalizacji), nigdy przez most."""
+                from urllib.parse import unquote
+
+                from . import podroze
+                if self._z_mostu():
+                    return self._wyslij({"blad": "Podróże nie są dostępne przez most — połącz się przez dom albo Tailscale."},
+                                        kod=HTTPStatus.FORBIDDEN)
+                if not self._ok(q):
+                    return self._wyslij({"blad": "Podaj PIN"}, kod=HTTPStatus.UNAUTHORIZED)
+                stan = getattr(s.pilot, "stan", None)
+                if stan is None:
+                    return self._wyslij(None)
+                if not stan.podroze_ust().get("podroze_telefon"):
+                    return self._wyslij({"blad": "Włącz na komputerze: ✈ Podróże → Dane i zdjęcia → 📱 Podróże na telefonie → "
+                                                 "„Pokazuj Podróże na telefonie”."}, kod=HTTPStatus.FORBIDDEN)
+                if u.path == "/podroze":
+                    return self._przekieruj("/podroze/")
+                rel = unquote(u.path[len("/podroze/"):])
+                if self.command == "POST":   # aplikacja prosi tylko o ponowne wczytanie danych
+                    return self._wyslij({"success": True} if rel == "api/reindex" else None)
+                if rel in ("", "index.html"):
+                    return self._wyslij((podroze.UI_PODROZE / "index.html").read_bytes(), "text/html; charset=utf-8")
+                try:
+                    w = podroze.odpowiedz_get(stan.katalog, rel, q, stan.podroze_korzenie(), stan.podroze_szukaj, stan,
+                                              ukryte=stan.podroze_ukryte() if rel in ("api/library-photos", "api/photo") else ())
+                except Exception as e:  # noqa: BLE001 — nie wywracamy serwera
+                    return self._wyslij({"blad": str(e)}, kod=HTTPStatus.INTERNAL_SERVER_ERROR)
+                if w[0] == "plik":
+                    return podroze.wyslij_plik(self, w[1], w[2], w[3])
+                if w[0] == "bajty":
+                    return self._wyslij(w[1], w[2])
+                if w[0] == "json":
+                    return self._wyslij(w[1], kod=w[2] if len(w) > 2 else HTTPStatus.OK)
+                if w[0] == "zabronione":
+                    return self._wyslij({"blad": "Zdjęcie spoza biblioteki"}, kod=HTTPStatus.FORBIDDEN)
+                return self._wyslij(None)
+
             def do_GET(self):
                 u = urlparse(self.path)
                 q = parse_qs(u.query)
                 if self._most_zabronione(u):
                     return None
+                if u.path == "/podroze" or u.path.startswith("/podroze/"):
+                    return self._podroze(u, q)
                 if u.path == "/" and self._z_mostu():  # zdalnie: od razu Przeglądarka (bez pilota)
                     return self._wyslij((UI / "galeria.html").read_bytes(), "text/html; charset=utf-8")
                 if u.path.startswith("/a/"):
@@ -2314,6 +2353,9 @@ class SerwerGalerii:
                 u = urlparse(self.path)
                 if self._most_zabronione(u):
                     return None
+                if u.path.startswith("/podroze/"):
+                    self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 10000))
+                    return self._podroze(u, parse_qs(u.query))
                 if u.path.startswith("/api/pilot/") and s.pilot is not None:
                     if not self._ok(parse_qs(u.query)):
                         return self._wyslij({"blad": "Podaj PIN"}, kod=HTTPStatus.UNAUTHORIZED)

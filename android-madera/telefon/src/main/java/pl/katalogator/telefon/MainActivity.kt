@@ -1,0 +1,110 @@
+package pl.katalogator.telefon
+
+import android.os.Bundle
+import android.view.View
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState); enableEdgeToEdge()
+        setContent { Motyw { Glowny(viewModel()) } }
+    }
+}
+
+private enum class Zakladka(val nazwa: String, val ikona: androidx.compose.ui.graphics.vector.ImageVector) { PRZEGLADARKA("Przeglądarka", Icons.Default.PhotoLibrary), PODROZE("Podróże", Icons.Default.TravelExplore), DOGRAJ("Dograj", Icons.Default.Bolt) }
+private enum class Nad { NIC, USTAWIENIA, WYBOR }
+
+/** [strona] podmieniają testy (WebView nie rysuje się w Robolectric). */
+@Composable
+fun Glowny(vm: AppVM, strona: (@Composable (AdresStrony) -> Unit)? = null) {
+    val st by vm.stan.collectAsStateWithLifecycle()
+    var zak by rememberSaveable { mutableStateOf(Zakladka.PRZEGLADARKA) }; var nad by rememberSaveable { mutableStateOf(Nad.NIC) }; var odswiezPrz by rememberSaveable { mutableIntStateOf(0) }
+    var otwarte by remember { mutableStateOf(setOf(zak)) }; var film by remember { mutableStateOf<Pair<View, () -> Unit>?>(null) }
+    val dymek = remember { SnackbarHostState() }
+    LaunchedEffect(st.komunikat) { st.komunikat?.let { dymek.showSnackbar(it, duration = SnackbarDuration.Long); vm.przeczytano() } }
+    if (zak == Zakladka.DOGRAJ && st.polaczony) LifecycleResumeEffect(Unit) { vm.sledz(); onPauseOrDispose { } }
+    val ustawienia = { nad = Nad.USTAWIENIA }
+    if (!st.polaczony) return Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { EkranPolaczenia(st, vm, null); SnackbarHost(dymek, Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding()); OknoWersji(st, vm) }
+    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        val szeroko = maxWidth >= 600.dp
+        val przejdz: (Zakladka) -> Unit = { zak = it; otwarte = otwarte + it }
+        Row(Modifier.fillMaxSize()) {
+            if (szeroko) WideNavigationRail(Modifier.fillMaxHeight()) { Zakladka.entries.forEach { z -> WideNavigationRailItem(railExpanded = false, selected = z == zak, onClick = { przejdz(z) }, icon = { Icon(z.ikona, null) }, label = { Text(z.nazwa) }) } }
+            Scaffold(Modifier.weight(1f), snackbarHost = { SnackbarHost(dymek) }, contentWindowInsets = WindowInsets(0),
+                topBar = { if (zak == Zakladka.DOGRAJ) TopAppBar({ Text("Dograj", Modifier.semantics { heading() }) }, actions = { IconButton(ustawienia) { Icon(Icons.Default.Settings, "Połączenie i ustawienia") } }) },
+                bottomBar = { if (!szeroko) ShortNavigationBar { Zakladka.entries.forEach { z -> ShortNavigationBarItem(selected = z == zak, onClick = { przejdz(z) }, icon = { Icon(z.ikona, null) }, label = { Text(z.nazwa, maxLines = 1, softWrap = false) }) } } }) { m ->
+                Box(Modifier.padding(m).fillMaxSize()) {
+                    for ((z, a) in listOf(Zakladka.PRZEGLADARKA to PRZEGLADARKA, Zakladka.PODROZE to PODROZE)) if (z in otwarte) key(z) {
+                        Box(Modifier.fillMaxSize().then(if (z == zak) Modifier.statusBarsPadding().imePadding() else Modifier)) {
+                            if (strona != null) { if (z == zak) strona(a) }
+                            else EkranStrony(vm, a, z == zak && nad == Nad.NIC, if (a == PRZEGLADARKA) odswiezPrz else 0, { v, koniec -> film = if (v != null && koniec != null) v to koniec else null }, ustawienia)
+                        }
+                    }
+                    if (zak == Zakladka.DOGRAJ) { BackHandler { przejdz(Zakladka.PRZEGLADARKA) }
+                        EkranDograj(st, { vm.dograj() }, { vm.przerwijSkan() }, { vm.sledz() }, { odswiezPrz++; przejdz(Zakladka.PRZEGLADARKA) }, { nad = Nad.WYBOR }, vm::przerwijWysylanie) }
+                }
+            }
+        }
+        if (nad != Nad.NIC) { BackHandler { nad = Nad.NIC }
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { if (nad == Nad.WYBOR) EkranWyboru(st, vm) { nad = Nad.NIC } else EkranPolaczenia(st, vm) { nad = Nad.NIC } } }
+        OknoWersji(st, vm)
+        film?.let { (v, koniec) -> BackHandler { koniec(); film = null }; AndroidView({ v.apply { (parent as? android.view.ViewGroup)?.removeView(this) } }, Modifier.fillMaxSize().background(Color.Black)) }
+    }
+}
+
+/** [wroc] = null: pierwsze uruchomienie, zanim aplikacja pozna komputer. */
+@Composable
+fun EkranPolaczenia(st: Stan, vm: AppVM, wroc: (() -> Unit)?) {
+    var adres by rememberSaveable { mutableStateOf(st.adres.removePrefix("http://").trimEnd('/')) }; var adres2 by rememberSaveable { mutableStateOf(st.adres2.removePrefix("http://").trimEnd('/')) }; var pin by rememberSaveable { mutableStateOf(st.pin) }
+    Column(Modifier.fillMaxSize()) {
+        TopAppBar({ Text(if (wroc == null) "Katalogator" else "Połączenie i ustawienia", Modifier.semantics { heading() }) }, navigationIcon = { if (wroc != null) IconButton(wroc) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Wróć") } })
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(16.dp).widthIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (wroc == null) Text("Zdjęcia i podróże zostają na Twoim komputerze, a telefon łączy się z nim bezpośrednio. Na komputerze otwórz Ustawienia → Telefon, włącz udostępnianie i przepisz stamtąd adres oraz PIN.")
+            val uri = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false)
+            OutlinedTextField(adres, { adres = it }, Modifier.fillMaxWidth(), label = { Text("Adres komputera") }, singleLine = true, supportingText = { Text("Domowy 192.168… albo Tailscale 100.… Port 8765 dopisze się sam.") }, keyboardOptions = uri)
+            OutlinedTextField(adres2, { adres2 = it }, Modifier.fillMaxWidth(), label = { Text("Drugi adres (opcjonalnie)") }, singleLine = true, supportingText = { Text("Aplikacja sama wybierze ten, który działa: w domu albo przez Tailscale.") }, keyboardOptions = uri)
+            OutlinedTextField(pin, { pin = it }, Modifier.fillMaxWidth(), label = { Text("PIN z Katalogatora") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
+            st.trwa?.let { Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) { LinearWavyProgressIndicator(Modifier.fillMaxWidth()); Text(it, Modifier.padding(top = 6.dp)) } }
+            Button({ vm.polacz(adres, adres2, pin) }, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = adres.isNotBlank() && pin.isNotBlank() && st.trwa == null) { Text("Połącz", style = MaterialTheme.typography.titleMedium) }
+            if (st.polaczony) Text("Połączono" + st.droga?.let { ": $it" }.orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("Wersja ${BuildConfig.VERSION_NAME}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant); TextButton({ vm.sprawdzWersje() }) { Text("Sprawdź aktualizacje") } }
+            Spacer(Modifier.navigationBarsPadding())
+        }
+    }
+}
+
+@Composable
+private fun OknoWersji(st: Stan, vm: AppVM) {
+    @Composable fun Lista(z: List<String>) = z.forEach { Row(Modifier.padding(vertical = 3.dp)) { Text("•  "); Text(it) } }
+    val n = st.nowaWersja
+    if (st.coNowego.isNotEmpty()) AlertDialog(vm::zamknijCoNowego, { TextButton(vm::zamknijCoNowego) { Text("OK") } }, title = { Text("Co nowego") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) { st.coNowego.forEach { w -> Text("Wersja ${w.wersja}", Modifier.padding(top = 8.dp), fontWeight = FontWeight.Bold); Lista(w.zmiany) } } })
+    else if (n != null) AlertDialog(vm::pozniej, { Button({ vm.aktualizuj() }) { Text("Zaktualizuj") } }, dismissButton = { TextButton(vm::pozniej) { Text("Później") } }, title = { Text("Jest nowa wersja ${n.wersja}") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text("Masz wersję ${BuildConfig.VERSION_NAME}. Co się zmieniło:"); Spacer(Modifier.height(6.dp)); if (n.zmiany.isEmpty()) Text("Brak opisu zmian.") else Lista(n.zmiany) } })
+}

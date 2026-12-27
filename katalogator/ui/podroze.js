@@ -115,7 +115,7 @@ function sekcjaPodrozy(d, odswiez) {
   }))));
 
   s.append(...sekcjaSlady(d, zmien));
-  s.append(...sekcjaMadera(d, zmien));
+  s.append(...sekcjaTelefon(d, zmien), ...sekcjaMadera(d, zmien));
 
   const sl = d.slady || {pobieranie: {}};
   if ((imp.trwa || sl.pobieranie.trwa || (d.madera || {}).trwa) && !pod.odpytuje) {   // postęp importu i pobierania śladów: odświeżaj, aż się skończy
@@ -128,6 +128,16 @@ function sekcjaPodrozy(d, odswiez) {
     }, 900);
   }
   return s;
+}
+
+// 📱 Aplikacja „Katalogator” na telefon: zgoda na oglądanie Podróży (historia lokalizacji) poza komputerem.
+function sekcjaTelefon(d, zmien) {
+  const zgoda = el("input", {type: "checkbox", id: "podroze-telefon", checked: !!d.podroze_telefon});
+  zgoda.onchange = () => zmien({podroze_telefon: zgoda.checked}, zgoda.checked ? "Podróże są widoczne w aplikacji na telefonie." : "Wyłączono.");
+  return [el("h4", {textContent: "📱 Podróże na telefonie", style: "margin:10px 0 0"}),
+    el("div", {className: "info", innerHTML: "Aplikacja <b>Katalogator</b> na Androida pokaże wyprawy, mapy i zdjęcia — tylko do oglądania, po PIN-ie z <b>📱 Telefon</b>, w domu albo przez Tailscale. " +
+      "To historia Twoich lokalizacji, dlatego domyślnie jest wyłączone; przez most do domu (internet) nie jest wysyłana."}),
+    wiersz(el("label", {}, zgoda, " Pokazuj Podróże na telefonie"))];
 }
 
 // 🌴 Aplikacja „Madera” na telefon: zgoda na udostępnienie danych z Madery i wczytanie przewodnika PDF.

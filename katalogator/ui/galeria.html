@@ -372,7 +372,12 @@ header .znaczek{position:absolute;top:-6px;right:-6px;background:var(--akc);colo
 .menu .info{padding:2px 4px 4px}
 @media (max-width:1100px){header .t{display:none}}
 @media (max-width:600px){
-  header{gap:4px;flex-wrap:nowrap;padding:8px}
+  header{gap:4px;flex-wrap:wrap;padding:8px}   /* dwa rzędy: jeden rozpychał stronę ponad szerokość telefonu i zdjęcie uciekało poza ekran */
+  header .odstep{display:none}
+  header .seg.widoki{width:100%;justify-content:space-between}
+  #pelny img,#pelny video{max-width:100vw}
+  #pelny .narz{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;right:60px}
+  #pelny .narz>*{flex:none}
   header h1{display:none}
   header button{padding:6px 8px}
   #szukaj-btn{display:inline-block}
