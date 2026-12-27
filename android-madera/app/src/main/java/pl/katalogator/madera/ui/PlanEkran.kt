@@ -128,7 +128,7 @@ private fun KartaPlanu(x: PlanDnia, st: Stan, m: Modifier, rozwin: Boolean, otwo
                 Icon(if (otwarta) Icons.Default.ExpandLess else Icons.Default.ExpandMore, if (otwarta) "Zwiń" else "Rozwiń", tint = Color.White)
             }
             Text(x.tytul, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text("${Planer.godzina(p.wyjazd)}–${Planer.godzina(x.powrot)}  ·  " + (if (x.kosztOsoba == 0.0) "bez opłat za szlaki" else "${zl(x.kosztOsoba * p.osob)} za ${liczba(p.osob, "osobę", "osoby", "osób")}"), color = Color.White, fontWeight = FontWeight.Medium)
+            Text("${Planer.godzina(p.wyjazd)}–${Planer.godzina(x.powrot)}  ·  " + (if (x.kosztOsoba == 0.0) "bez opłat za szlaki" else "opłaty za szlaki: ${zl(x.kosztOsoba * p.osob)} (${liczba(p.osob, "osoba", "osoby", "osób")})"), color = Color.White, fontWeight = FontWeight.Medium)
             if (x.pogoda.isNotEmpty()) Text(x.pogoda.replaceFirstChar { it.uppercase() }, color = Color.White.copy(alpha = .9f), style = MaterialTheme.typography.bodySmall)
         }
         if (otwarta) Column(Modifier.padding(16.dp)) {

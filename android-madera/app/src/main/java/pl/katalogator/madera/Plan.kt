@@ -94,7 +94,7 @@ class Planer(private val st: Stan, private val pogoda: Map<String, Prognoza> = e
             val zach = najgorsza?.zachod ?: 0; val ost = etapy.last { it.szlak }
             if (zach > 0 && ost.przyjazd + ost.trwa > zach - 30) add("Ostatni szlak kończy się blisko zachodu słońca (${godzina(zach)}) – zabierz czołówkę albo wyjedź wcześniej.")
             if (najgorsza != null && najgorsza.ryzyko >= 6) add("Prognoza jest niekorzystna: ${najgorsza.opis()}. Sprawdź ją jeszcze raz rano.")
-            for (s in szl) if (wJednaStrone(s)) add("${s.ref} prowadzi w jedną stronę: na powrót do samochodu potrzebna jest taksówka albo drugie auto (doliczone szacunkowo).")
+            for (s in szl) if (wJednaStrone(s)) add("${s.ref} prowadzi w jedną stronę: na powrót do samochodu potrzebna jest taksówka albo drugie auto. Czas powrotu jest doliczony szacunkowo, a koszt taksówki nie jest wliczony.")
         }
         return PlanDnia(tytul, opis, etapy, wr, t, Cennik.dzien(szl), p, rady, ostrz, zrodlo, najgorsza?.opis().orEmpty())
     }
