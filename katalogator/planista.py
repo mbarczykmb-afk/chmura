@@ -223,7 +223,7 @@ def generuj(db: sqlite3.Connection, zrodla: list[dict], cel: str, postep=None, p
 
     media = [p for p in zrodlowe if p["id"] not in prowadzacy
              and (p["rodzaj"] == "zdjecie" or (p["rodzaj"] == "film" and _wlasne_nagranie(p)))]
-    etykiety, dom = _etykiety_miejsc(media, dom)
+    etykiety, dom = _etykiety_miejsc(media, dom, wyprawy)
     z_wypraw = _z_wypraw(media, wyprawy or [], dom)   # ✈ zdjęcia z dat wyprawy z Podróży → folder wyprawy
 
     folder: dict[int, str] = {}
@@ -385,15 +385,42 @@ def _wlasne_nagranie(p: dict) -> bool:
             or _rok_folderu(p) is not None)
 
 
-def _etykiety_miejsc(media: list[dict], dom_wymuszony: str | None = None
+_MADERA = "@Madera"
+
+
+def _etykieta(lat: float, lon: float) -> str:
+    """Jak miejsca.etykieta, ale Madera jest osobno, nie jako „w Portugalii”."""
+    e = miejsca.etykieta(lat, lon)
+    return _MADERA if e == "@PT" and 32.3 <= lat <= 33.2 and -17.4 <= lon <= -16.2 else e
+
+
+def _fraza(etyk: str) -> str:
+    return "na Maderze" if etyk == _MADERA else miejsca.fraza(etyk)
+
+
+def _wykryj_dom(z_gps: list[dict], wyprawy: list[tuple]) -> str | None:
+    """Dom = miejsce, w którym zdjęcia powstają przez najwięcej różnych tygodni. Liczba zdjęć myli: tydzień urlopu
+    potrafi dać ich więcej niż cały rok w domu (wtedy Madera była „w domu”, a Olkusz wyjazdem).
+    Dni wypraw z Podróży nie liczą się wcale."""
+    tygodnie, dni = defaultdict(set), defaultdict(set)
+    for p in z_gps:
+        d = p["_dt"].date()
+        if not any(od <= d <= do for od, do, *_ in wyprawy):
+            tygodnie[p["_m"]].add(d.isocalendar()[:2])
+            dni[p["_m"]].add(d)
+    if not tygodnie:
+        return _wykryj_dom(z_gps, []) if wyprawy and z_gps else None
+    return max(tygodnie, key=lambda m: (len(tygodnie[m]), len(dni[m])))
+
+
+def _etykiety_miejsc(media: list[dict], dom_wymuszony: str | None = None, wyprawy: list[tuple] | None = None
                     ) -> tuple[dict[int, tuple[str, str | None]], str | None]:
     """Dla każdego zdjęcia/filmu: (fraza miejsca, uwaga). Wykrywa dom i wyjazdy."""
     for p in media:
         p["_dt"] = _dt(p["data"]) or datetime.fromtimestamp(p["mtime"])
-        p["_m"] = miejsca.etykieta(p["lat"], p["lon"]) if p["lat"] is not None else None
+        p["_m"] = _etykieta(p["lat"], p["lon"]) if p["lat"] is not None else None
     z_gps = sorted((p for p in media if p["_m"]), key=lambda p: p["_dt"])
-    licz = Counter(p["_m"] for p in z_gps)
-    dom = (dom_wymuszony or "").strip() or (licz.most_common(1)[0][0] if licz else None)
+    dom = (dom_wymuszony or "").strip() or _wykryj_dom(z_gps, wyprawy or [])
 
     # wyjazdy: kolejne zdjęcia poza domem, bez przerwy dłuższej niż 48 h
     wyjazdy: list[dict] = []
@@ -432,7 +459,7 @@ def _etykiety_miejsc(media: list[dict], dom_wymuszony: str | None = None
         elif m == dom:
             fr = "w domu"
         else:
-            fr = miejsca.fraza(m)
+            fr = _fraza(m)
         wynik[p["id"]] = (fr, uw)
     return wynik, dom
 

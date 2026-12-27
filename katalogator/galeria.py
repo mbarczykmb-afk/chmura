@@ -2234,6 +2234,27 @@ class SerwerGalerii:
                     return None
                 return self._wyslij(None)
 
+            def _madera(self, g, u, q):
+                """🌴 Aplikacja „Madera”: wyprawy, zdjęcia i przewodnik — po PIN-ie, za zgodą na komputerze, nigdy przez most."""
+                from . import madera
+                if self._z_mostu():
+                    return self._wyslij({"blad": "Dane Madery nie są dostępne przez most — połącz się przez dom albo Tailscale."},
+                                        kod=HTTPStatus.FORBIDDEN)
+                stan = getattr(s.pilot, "stan", None)
+                if stan is None:
+                    return self._wyslij(None)
+                if not stan.podroze_ust().get("madera_telefon"):
+                    return self._wyslij({"blad": "Włącz na komputerze: ✈ Podróże → Dane i zdjęcia → 🌴 Aplikacja Madera → "
+                                                 "„Udostępnij dane Madery”."}, kod=HTTPStatus.FORBIDDEN)
+                _FILTR.okno, _FILTR.rodzaj, _FILTR.kolejnosc, _FILTR.aparat, _FILTR.pora = False, "", "", None, ""
+                try:
+                    w = madera.odpowiedz(stan.katalog, g, u.path, q)
+                except Exception as e:  # noqa: BLE001 — nie wywracamy serwera
+                    return self._wyslij({"blad": str(e)}, kod=HTTPStatus.INTERNAL_SERVER_ERROR)
+                if w is None:
+                    return self._wyslij(None)
+                return self._wyslij(w[0], w[1]) if w[1] else self._wyslij(w[0])
+
             def do_GET(self):
                 u = urlparse(self.path)
                 q = parse_qs(u.query)
@@ -2270,6 +2291,8 @@ class SerwerGalerii:
                 z = q.get("z", [""])[0]
                 if s.galerie is not None and z in s.ZAKRESY and not self._z_mostu():   # przez most: tylko ustawiony zakres
                     g = s.galerie(z)
+                if u.path.startswith("/api/g/madera/"):
+                    return self._madera(g, u, q)
                 try:
                     w = obsluz_api(g, u.path, q)
                 except Exception as e:  # pragma: no cover - nie wywracamy serwera

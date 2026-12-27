@@ -57,6 +57,7 @@ jobs:
           --add-data "katalogator/dane;katalogator/dane"
           --collect-all pillow_heif
           --collect-all rapidocr
+          --collect-all pypdfium2 --collect-all pypdfium2_raw
           --exclude-module imageio_ffmpeg
           uruchom.py
 
@@ -80,6 +81,7 @@ jobs:
           --add-data "katalogator/dane;katalogator/dane"
           --collect-all pillow_heif
           --collect-all rapidocr
+          --collect-all pypdfium2 --collect-all pypdfium2_raw
           --exclude-module imageio_ffmpeg
           uruchom.py
 

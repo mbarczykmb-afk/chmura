@@ -1,5 +1,6 @@
 pillow>=10
 pillow-heif>=0.16   # zdjęcia HEIC (opcjonalnie)
+pypdfium2>=4.30      # 🌴 przewodnik PDF dla aplikacji Madera
 mutagen>=1.47
 opencv-python-headless>=4.8,<5  # 👤 Osoby: wykrywanie i rozpoznawanie twarzy (YuNet + SFace; wyrównanie dla ArcFace)
 imageio-ffmpeg>=0.5  # ffmpeg: podgląd i miniatury starych filmów (AVI, MPG, 3GP, WMV…)

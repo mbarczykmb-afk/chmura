@@ -28,7 +28,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import (__version__, aktualizacje, analiza, duplikaty, dyski, filmy, galeria, indeks, kopia, logi, lokalizacja, most, naprawa, odzyskiwanie, pilot, planista, projekty, przegladarka,
                przychodzace, raport, kategorie, skaner, sprzatanie, stabilnosc, twarze, usuwanie, wykonawca, wysylanie)
-from . import bez_gps, podroze, slady, tresc, wyprawy
+from . import bez_gps, madera, podroze, slady, tresc, wyprawy
 from .logi import LOG
 
 UI = Path(__file__).parent / "ui"
@@ -145,7 +145,8 @@ class Stan:
         return wynik
 
     def podroze_info(self) -> dict:
-        return {**podroze.stan(self.katalog, self.podroze_ust(), self.podroze_korzenie()), "slady": slady.stan(self.katalog)}
+        return {**podroze.stan(self.katalog, self.podroze_ust(), self.podroze_korzenie()), "slady": slady.stan(self.katalog),
+                "madera": {**madera.stan(self.katalog), "telefon": bool(self.podroze_ust().get("madera_telefon"))}}
 
     def podroze_akcja(self, dane: dict) -> dict:
         """✈ Podróże: import danych z dotychczasowego folderu projektu, usunięcie danych, dodatkowe foldery ze zdjęciami."""
@@ -158,6 +159,8 @@ class Stan:
             if zle:
                 return {"blad": "Nie ma takiego folderu: " + zle[0]}
             ust["korzenie"] = nowe
+        if "madera_telefon" in dane:
+            ust["madera_telefon"] = bool(dane["madera_telefon"])
         if ust != self.podroze_ust():
             aktualizacje.zapisz_ustawienia(self.katalog, podroze=ust)
         sl = dane.get("slady")
@@ -176,6 +179,12 @@ class Stan:
                 return w
         elif akcja == "przerwij-generowanie":
             wyprawy.przerwij()
+        elif akcja == "przewodnik":   # 🌴 PDF z przewodnikiem po Maderze → miejsca dla aplikacji na telefon
+            w = madera.importuj(self.katalog, str(dane.get("plik") or ""))
+            if "blad" in w:
+                return w
+        elif akcja == "przerwij-przewodnik":
+            madera.przerwij()
         elif akcja == "usun-dane":
             w = podroze.usun_dane(self.katalog)
             if "blad" in w:

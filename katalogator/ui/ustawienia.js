@@ -274,7 +274,7 @@ function rysujUstProjekt() {
   const dom = el("input", {type: "text", value: p.dom || "", placeholder: "np. Olkusz — puste: program wykryje sam"});
   dom.onchange = () => zmienProjekt({dom: dom.value.trim()}, "Zapisano miejsce zamieszkania.");
   t.append(sekcja("🏠 Mieszkam w",
-    el("div", {className: "info", textContent: "Miejscowość zamieszkania — pomaga odróżnić zdjęcia z domu od wyjazdów przy nazywaniu folderów. Puste: najczęstsze miejsce na zdjęciach."}),
+    el("div", {className: "info", textContent: "Miejscowość zamieszkania — pomaga odróżnić zdjęcia z domu od wyjazdów przy nazywaniu folderów. Puste: miejsce, w którym robisz zdjęcia przez najwięcej tygodni."}),
     wiersz(dom)));
 
   const lista = p.przychodzace || [];

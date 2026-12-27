@@ -174,6 +174,8 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.65.0:** Drzewo: „dom” to teraz miejsce, w którym robisz zdjęcia przez najwięcej różnych tygodni, a nie to, w którym jest ich najwięcej. Wcześniej tydzień urlopu z dużą liczbą zdjęć mógł zamienić role: Madera trafiała do „Grudzień w domu”, a Olkusz był wyjazdem. Dni wypraw z Podróży nie liczą się do domu, a zdjęcia z Madery mają własną nazwę („Grudzień na Maderze”). Po aktualizacji utwórz propozycję drzewa od nowa. 🌴 Nowe w Podróżach (Dane i zdjęcia): źródło danych dla aplikacji „Moja Madera” na Androida — przebyte trasy, zdjęcia i miejsca z Twojego przewodnika PDF; tylko dane z Madery, po PIN-ie, za Twoją zgodą i nigdy przez most do domu.
+
 **1.64.6:** Podróże: miniatury zdjęć wyprawy znów się ładują. Każda miniatura otwierała bazę z przygotowaniem tabel, więc przy trwającym skanie dawała „database is locked” i pusty obrazek; teraz miniatura czyta tylko odczyt, a błąd bazy oznacza brak miniatury zamiast błędu serwera.
 
 **1.64.5:** Podróże: w dniu z kilkoma śladami Strava / Intervals na mapie pojawia się lista „Ślady tego dnia” — kliknięcie wybranego śladu (także linii na mapie) pokazuje właśnie jego trasę, a pozostałe przygasają. Naprawia to sytuację, w której kliknięcie drugiego śladu wciąż pokazywało pierwszą trasę.

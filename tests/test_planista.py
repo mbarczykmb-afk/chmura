@@ -447,3 +447,25 @@ def test_wyprawy_do_planu(tmp_path):
 
 
 from datetime import date as date_  # noqa: E402
+
+
+def test_dom_to_najwiecej_tygodni_nie_najwiecej_zdjec():
+    """Regresja: 1900 zdjęć z tygodnia na Maderze robiło z niej „dom”, a z Olkusza wyjazd."""
+    from datetime import date, datetime, timedelta
+    media = []
+
+    def dodaj(dzien, lat, lon, n):
+        for k in range(n):
+            media.append({"id": len(media) + 1, "data": (dzien + timedelta(minutes=k)).isoformat(), "mtime": 0, "lat": lat, "lon": lon, "wzgledna": ""})
+    for miesiac in range(1, 12):
+        for d in (3, 12, 21):
+            dodaj(datetime(2026, miesiac, d, 12), 50.281, 19.565, 5)
+    for d in range(19, 27):
+        dodaj(datetime(2026, 12, d, 12), 32.65, -16.92, 200)
+    e, dom = planista._etykiety_miejsc(media)
+    assert dom == "Olkusz" and e[1][0] == "w domu" and e[len(media)][0] == "na Maderze"
+    # mało zdjęć z domu: dni wypraw z Podróży nie liczą się do domu
+    kilka = media[:5] + media[-1600:]
+    assert planista._etykiety_miejsc(kilka, None, [(date(2026, 12, 19), date(2026, 12, 26), "Madera")])[1] == "Olkusz"
+    assert planista._etykiety_miejsc(media[-1600:], None, [(date(2026, 12, 19), date(2026, 12, 26), "Madera")])[1] == "@Madera"
+    assert planista._etykiety_miejsc(media, "Kraków")[1] == "Kraków"
