@@ -111,6 +111,13 @@ class LogikaTest {
         s.shutdown(); assertThrows(java.io.IOException::class.java) { k.pobierz("x") }
     }
 
+    @Test fun okresy_zdjec_takze_bez_wyprawy() {
+        fun z(d: String, n: Int) = List(n) { Zdjecie(it.toLong(), 32.7, -17.0, false, "${d}T12:00") }
+        val w = listOf(Wyprawa("a", od = "2025-12-14", `do` = "2025-12-20"))
+        val o = pl.katalogator.madera.ui.okresyZdjec(w, z("2025-12-20", 9) + z("2026-12-21", 7) + z("2024-03-03", 2))
+        assertEquals(listOf("Grudzień 2026", "Grudzień 2025"), o.map { it.second }); assertTrue("2026-12-31T23:59" in o[0].third && "2025-12-20T12:00" in o[1].third)
+    }
+
     @Test fun nowa_wersja_i_zmiany() {
         fun w(t: String, opis: String, plik: String = "a.apk") = "{\"tag_name\":\"$t\",\"html_url\":\"s\",\"body\":\"$opis\",\"assets\":[{\"name\":\"$plik\",\"browser_download_url\":\"https://x/$t\"}]}"
         val j = "[${w("v1.99.0", "- Windows")},${w("madera-v0.9.0", "- dziewiąta")},${w("madera-v0.10.0", "Zmiany:\\n- dziesiąta\\n* druga")},${w("madera-v2.0.0", "- bez pliku", "x.txt")},${w("madera-v0.1.0", "- stara")}]"

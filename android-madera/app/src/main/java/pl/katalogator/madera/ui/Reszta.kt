@@ -99,6 +99,13 @@ fun EkranPrzebyte(st: Stan, klient: Klient, otworz: (String) -> Unit, ustawienia
 }
 
 // ---------------------------------------------------------------- zdjęcia
+/** Filtry na mapie zdjęć: wyprawy z Podróży, a dla zdjęć spoza nich (np. świeży wyjazd bez osi czasu) — miesiące. Od najnowszych. */
+fun okresyZdjec(w: List<Wyprawa>, z: List<Zdjecie>): List<Triple<String, String, ClosedRange<String>>> {
+    fun nazwa(d: String) = MIES[d.substring(5, 7).toInt() - 1] + " " + d.take(4)
+    val poza = z.filter { x -> x.data.length >= 10 && w.none { x.data in it.od..it.`do` + "~" } }.groupBy { it.data.take(7) }.filterValues { it.size >= 5 }
+    return (w.map { it.od to Triple(it.id, nazwa(it.od), (it.od..it.`do` + "~") as ClosedRange<String>) } + poza.keys.map { it to Triple(it, nazwa(it), (it..it + "~") as ClosedRange<String>) }).sortedByDescending { it.first }.map { it.second }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EkranZdjecia(st: Stan, klient: Klient, zdjecie: (List<Zdjecie>, Int) -> Unit, filmy: (Boolean) -> Unit, wybierz: (String) -> Unit, ustawienia: () -> Unit) {
@@ -107,7 +114,7 @@ fun EkranZdjecia(st: Stan, klient: Klient, zdjecie: (List<Zdjecie>, Int) -> Unit
         Pusto(Icons.Default.PhotoLibrary, "Mapa Twoich zdjęć", if (st.polaczony) "Katalogator nie znalazł zdjęć z GPS na Maderze." else "Połącz aplikację z Katalogatorem, a zobaczysz tu wszystkie zdjęcia i filmy z Madery.", if (st.polaczony) null else "Połącz z Katalogatorem", ustawienia)
         return
     }
-    val okresy = remember(st) { st.wyprawy.wyprawy.map { Triple(it.id, MIES[it.od.substring(5, 7).toInt() - 1] + " " + it.od.take(4), it.od..it.`do` + "~") }.ifEmpty { st.zdjecia.map { it.data.take(4) }.distinct().map { Triple(it, it, it..it + "~") } } }
+    val okresy = remember(st.zdjecia, st.wyprawy) { okresyZdjec(st.wyprawy.wyprawy, st.zdjecia) }
     val okres = st.okres.takeIf { o -> okresy.any { it.first == o } }.orEmpty()
     val ileFilmow = remember(st.zdjecia) { st.zdjecia.count { it.film } }
     val lista = remember(st.zdjecia, st.filmy, okres) { okresy.find { it.first == okres }?.let { o -> st.widoczne.filter { it.data in o.third } } ?: st.widoczne }

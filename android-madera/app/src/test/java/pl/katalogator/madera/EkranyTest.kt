@@ -61,8 +61,8 @@ class EkranyTest {
         r.onNodeWithText("Zdjęcia").performClick(); r.waitForIdle(); zrzut("7-zdjecia")
         val v = vm.stan.value; org.junit.Assert.assertTrue(v.zdjecia.any { it.film } && v.widoczne.none { it.film })
         r.onNodeWithText("Filmy (", substring = true).performClick(); r.waitForIdle(); org.junit.Assert.assertEquals(v.zdjecia.size, vm.stan.value.widoczne.size); zrzut("7b-filmy")
-        r.onNodeWithText("Sierpień 2024").performClick(); r.onNodeWithText("Przebyte").performClick(); r.waitForIdle(); r.onNodeWithText("Zdjęcia").performClick(); r.waitForIdle()
-        r.onNodeWithText("Sierpień 2024").assertIsSelected()
+        r.onNodeWithText("Grudzień 2025").performClick(); r.onNodeWithText("Przebyte").performClick(); r.waitForIdle(); r.onNodeWithText("Zdjęcia").performClick(); r.waitForIdle()
+        r.onNodeWithText("Grudzień 2025").assertIsSelected()
         r.onNodeWithText("Przewodnik").performClick(); r.waitForIdle(); zrzut("8-przewodnik")
         r.onNodeWithText("Levada Przykładowa").performClick(); r.waitForIdle(); zrzut("9-miejsce")
     }

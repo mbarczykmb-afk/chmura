@@ -1,4 +1,8 @@
 [
+  {"wersja": "0.2.2", "data": "2026-12-27", "zmiany": [
+    "Zdjęcia z ostatniego wyjazdu mają swój filtr na mapie, nawet gdy nie ma go jeszcze w Podróżach",
+    "Przewodnik: miejscowość i poziom cen przy restauracjach, kawiarniach i barach (wymaga Katalogatora 1.65.4 i ponownego wczytania przewodnika)"
+  ]},
   {"wersja": "0.2.1", "data": "2026-12-27", "zmiany": [
     "Plan dnia: jasno opisany koszt. Kwota to opłaty za szlaki, bez taksówki; przy szlakach w jedną stronę doliczany jest tylko szacunkowy czas powrotu"
   ]},
