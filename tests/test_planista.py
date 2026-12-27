@@ -469,3 +469,40 @@ def test_dom_to_najwiecej_tygodni_nie_najwiecej_zdjec():
     assert planista._etykiety_miejsc(kilka, None, [(date(2026, 12, 19), date(2026, 12, 26), "Madera")])[1] == "Olkusz"
     assert planista._etykiety_miejsc(media[-1600:], None, [(date(2026, 12, 19), date(2026, 12, 26), "Madera")])[1] == "@Madera"
     assert planista._etykiety_miejsc(media, "Kraków")[1] == "Kraków"
+
+
+def test_cofniecie_przerwane_miedzy_plikiem_a_wpisem_i_nowy_skan(tmp_path):
+    """Plik wrócił, ale program zamknięto przed zapisem: ponowne cofnięcie to uznaje, a propozycja po skanie widzi wszystko."""
+    import os
+    from katalogator import wykonawca
+    k, c = tmp_path / "telefon", tmp_path / "bib"
+    k.mkdir(), c.mkdir()
+    for i in range(3):
+        _jpg_z_exif(k / f"{i}.jpg", data=f"2026:01:0{i + 1} 12:00:00")
+    db = skaner.otworz_baze(tmp_path / "k.db")
+    plan = lambda: planista.generuj(db, [{"sciezka": str(k), "tryb": "przenies"}], str(c), dom="Olkusz")
+    skaner.skanuj(str(k), db, wypisz=lambda *_: None)
+    plan()
+    wykonawca.wykonaj(db)
+    w = db.execute("SELECT zrodlo, cel FROM wykonanie ORDER BY id DESC LIMIT 1").fetchone()
+    os.makedirs(k, exist_ok=True)
+    os.rename(w["cel"], w["zrodlo"])
+    r = wykonawca.cofnij(db)
+    assert (r["cofniete"], r["bledy"]) == (3, []) and len(list(k.iterdir())) == 3 and not list(c.rglob("*.jpg"))
+    skaner.skanuj(str(k), db, wypisz=lambda *_: None, szybko=True)
+    assert plan()["przenies"] == 3
+    db.close()
+
+
+def test_po_cofnieciu_propozycja_najpierw_skanuje(tmp_path, monkeypatch):
+    from katalogator import aplikacja
+    s = aplikacja.Stan(tmp_path / "dane")
+    s.ustawienia["cel"] = str(tmp_path)
+    monkeypatch.setattr(s, "ma_wyniki", lambda: True)
+    monkeypatch.setattr(s, "_ostatni_skan", lambda: __import__("time").time())
+    skany = []
+    monkeypatch.setattr(s, "rozpocznij_skan", lambda szybko=False: skany.append(szybko))
+    monkeypatch.setattr(s, "uruchom", lambda n, f: "plan")
+    assert s.generuj_plan() == "plan" and not skany                      # świeży skan: od razu propozycja
+    s._po_cofnieciu = True
+    assert s.generuj_plan() is None and skany == [True] and s.generuj_plan() == "plan"

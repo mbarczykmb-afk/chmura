@@ -272,7 +272,8 @@ class Stan:
             pin = pin.strip()
             if pin and not (pin.isdigit() and 4 <= len(pin) <= 12):
                 return {"blad": "PIN to 4–12 cyfr."}
-            aktualizacje.zapisz_ustawienia(self.katalog, pin_telefonu=pin)
+            # nowy PIN = nowy sekret: stare tokeny (telefon, most) przestają działać, nawet gdyby sekret gdzieś wyciekł
+            aktualizacje.zapisz_ustawienia(self.katalog, pin_telefonu=pin, sekret_telefonu=secrets.token_hex(16))
         ust = aktualizacje._ustawienia(self.katalog)
         wlasny = ust.get("pin_telefonu") or None
         staly = None
@@ -293,6 +294,9 @@ class Stan:
                     s.pin = wlasny or galeria.losowy_pin()
                     s.staly_token = staly
                     s.tokeny.clear()  # nowy PIN — telefony logują się od nowa
+                    if ust.get("most_auto"):
+                        s.tokeny_most.clear()
+                        self._most_na_serwerze(s, True)
                 return self._tel_info(s, sterowanie, wlasny)
             if self.serwer_tel is not None:
                 self.serwer_tel.stop()
@@ -1388,13 +1392,14 @@ class Stan:
         if not self.ustawienia["cel"]:
             return "Najpierw wybierz miejsce docelowe („Dokąd?”)."
         kon = self._ostatni_skan() if self.ma_wyniki() else None
-        if odswiez and (kon is None or time.time() - kon > self.SKAN_SWIEZY_S):
+        if odswiez and (kon is None or time.time() - kon > self.SKAN_SWIEZY_S or getattr(self, "_po_cofnieciu", False)):
             # propozycja liczy się ze skanu, nie z dysku — stary skan nie zna nowych plików (np. z telefonu),
             # więc najpierw szybki skan zmian (czytane są tylko nowe/zmienione pliki), a po nim sama propozycja
             blad = self.rozpocznij_skan(szybko=kon is not None)   # ⚡ przy istniejącym skanie tylko zmienione foldery
             if blad:
                 return blad
             self._po_skanie = "plan"
+            self._po_cofnieciu = False
             return None
         if not self.ma_wyniki():
             return "Najpierw zeskanuj foldery."
@@ -1460,8 +1465,9 @@ class Stan:
 
         def f(db, postep, przerwij):
             with projekty.blokada_plikow(folder_proj):
+                self._po_cofnieciu = True   # przywróconych plików nie ma w ostatnim skanie (także po przerwaniu)
                 w = wykonawca.cofnij(db, postep=postep, przerwij=przerwij, partia=partia)
-            k = f"Cofnięto {w['cofniete']} plików. Przeskanuj foldery, żeby odświeżyć wyniki."
+            k = f"Cofnięto {w['cofniete']} plików. Nowa propozycja sama przeskanuje foldery."
             if w["bledy"]:
                 k += " Problemy: " + "; ".join(w["bledy"][:5])
             return k

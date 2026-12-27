@@ -580,9 +580,19 @@ def cofnij(db: sqlite3.Connection, postep=None, przerwij=None, partia: int | Non
         if przerwij is not None and przerwij.is_set():
             db.commit()
             raise Przerwano(w["cel"])
-        if postep and (i % 20 == 1 or i == len(wiersze)):
+        if postep:   # po każdym pliku: przy dysku sieciowym 20 plików to nawet minuta
             postep("cofanie", i - 1, len(wiersze), 0, plik=w["cel"])
         try:
+            if w["tryb"] != "juz_byl" and w["usuniete"] and not os.path.exists(w["cel"]) \
+                    and os.path.isfile(w["zrodlo"]) and os.path.getsize(w["zrodlo"]) == w["rozmiar"]:
+                # poprzednie cofanie przerwano między przeniesieniem pliku a zapisem — plik już wrócił, brakuje tylko wpisu
+                db.execute("UPDATE wykonanie SET cofniete=1 WHERE id=?", (w["id"],))
+                db.execute("DELETE FROM pliki WHERE sciezka=?", (w["cel"],))
+                db.execute("UPDATE plan SET wynik=NULL WHERE id=?", (w["plan_id"],))
+                foldery_celu.add(os.path.dirname(w["cel"]))
+                cofniete += 1
+                db.commit()
+                continue
             if not os.path.exists(w["cel"]):
                 raise OSError(f"nie ma już pliku {w['cel']}")
             if os.path.getsize(w["cel"]) != w["rozmiar"]:

@@ -119,3 +119,20 @@ def test_funnel_prosi_o_zgode(monkeypatch):
                                                                      "         https://login.tailscale.com/f/funnel?node=abc123\n"))
     w = most.wlacz(8765)
     assert w["link"] == "https://login.tailscale.com/f/funnel?node=abc123" and "zgod" in w["blad"]
+
+
+def test_nowy_pin_wymienia_sekret_i_wylogowuje(tmp_path):
+    from katalogator import aktualizacje
+    stan = aplikacja.Stan(tmp_path / "dane")
+    try:
+        stan.telefon(True, "wszystko", pin="1357")
+        s, a = stan.serwer_tel, aktualizacje._ustawienia(stan.katalog)["sekret_telefonu"]
+        aktualizacje.zapisz_ustawienia(stan.katalog, most_auto=True)
+        stan._most_na_serwerze(s, True)
+        tel, most_t = s.staly_token, s.staly_most
+        stan.telefon(True, "wszystko")                                   # bez zmiany PIN-u: telefony zostają zalogowane
+        assert (s.staly_token, s.staly_most) == (tel, most_t)
+        stan.telefon(True, "wszystko", pin="1357")                       # ten sam PIN ustawiony ponownie też wymienia sekret
+        assert aktualizacje._ustawienia(stan.katalog)["sekret_telefonu"] != a and s.staly_token != tel and s.staly_most != most_t
+    finally:
+        stan.serwer_tel.stop()
