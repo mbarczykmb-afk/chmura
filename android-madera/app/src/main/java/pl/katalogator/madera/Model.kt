@@ -57,7 +57,7 @@ data class Punkt(val lat: Double, val lon: Double)
 @Serializable data class Miejsce(
     val id: Int = 0, val nazwa: String, val url: String = "", val region: String = "", val dzial: String = "", val kategoria: String = "inne",
     val strony: List<Int> = emptyList(), val opis: String = "", val glowne: Boolean = false, val czas: String = "", val km: Double = 0.0,
-    val podejscie: Int = 0, val lat: Double? = null, val lon: Double? = null,
+    val podejscie: Int = 0, val ceny: Int = 0, val lat: Double? = null, val lon: Double? = null,
 ) { val punkt get() = if (lat != null && lon != null) Punkt(lat, lon) else null }
 @Serializable data class Przewodnik(val wersja: Int = 1, val czas: String = "", val miejsca: List<Miejsce> = emptyList())
 

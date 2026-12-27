@@ -79,14 +79,15 @@ def _pdf(tresc: bytes, linki) -> bytes:
     """Najmniejszy poprawny PDF: jedna strona, Helvetica, adnotacje z linkami."""
     adn = b" ".join(b"<</Type/Annot/Subtype/Link/Rect[%d %d %d %d]/A<</S/URI/URI(%s)>>>>" % (*r, u.encode()) for r, u in linki)
     ob = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
-          b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F 5 0 R>>>>/Annots[" + adn + b"]>>",
-          b"<</Length %d>>stream\n%s\nendstream" % (len(tresc), tresc), b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"]
+          b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F 5 0 R/N 6 0 R>>>>/Annots[" + adn + b"]>>",
+          b"<</Length %d>>stream\n%s\nendstream" % (len(tresc), tresc), b"<</Type/Font/Subtype/Type1/BaseFont/Times-Roman>>",
+          b"<</Type/Font/Subtype/Type1/BaseFont/Courier-Bold>>"]
     w, poz = b"%PDF-1.4\n", []
     for i, o in enumerate(ob, 1):
         poz.append(len(w))
         w += b"%d 0 obj" % i + o + b"endobj\n"
     x = len(w)
-    return w + b"xref\n0 6\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % p for p in poz) + b"trailer<</Size 6/Root 1 0 R>>startxref\n%d\n%%%%EOF" % x
+    return w + b"xref\n0 7\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % p for p in poz) + b"trailer<</Size 7/Root 1 0 R>>startxref\n%d\n%%%%EOF" % x
 
 
 def test_przewodnik_strona_tytulowa_i_link_w_tekscie(tmp_path):
@@ -138,11 +139,28 @@ def test_nazwa_miejsca_z_mapy_zamiast_zdania(tmp_path, monkeypatch):
     assert [x["nazwa"] for x in madera.miejsca(tmp_path)["miejsca"]] == ["Taberna A", "Levada Dobra", "Taberna C", "Taberna D"]
 
 
-def test_pinezka_przy_zdaniu_daje_opis(tmp_path):
+def _t(font, roz, x, y, t):
+    return b"BT /%s %d Tf %d %d Td (%s) Tj ET " % (font, roz, x, y, t.encode())
+
+
+def test_lokale_nazwa_obok_pinezki_opis_pod_nazwa(tmp_path):
+    """Układ stron z restauracjami i barami: każdy lokal dostaje własny opis, nie opis sąsiada."""
     pytest.importorskip("pypdfium2")
+    tekst = (_t(b"N", 28, 200, 776, "PONTA TESTOWA") + _t(b"N", 18, 92, 729, "Pierwszy Lokal") + _t(b"F", 12, 64, 690, "Opis pierwszego lokalu, ktory ma dwie linie")
+             + _t(b"F", 12, 64, 671, "i konczy sie tutaj.") + _t(b"N", 18, 92, 600, "drugi lokal") + _t(b"F", 12, 64, 560, "Opis drugiego lokalu, dziesiec euro.")
+             + _t(b"N", 18, 64, 500, "Bez Pinezki") + _t(b"F", 12, 64, 470, "Ten opis nie nalezy do drugiego lokalu.")
+             + _t(b"N", 18, 64, 400, "Bar Po Prawej") + _t(b"N", 11, 230, 400, "Funchal") + _t(b"F", 12, 64, 360, "Opis baru z pinezka po prawej stronie.")
+             + _t(b"F", 12, 64, 250, "Ramka z ciekawostka, juz nie o barze."))
     p = tmp_path / "p.pdf"
-    p.write_bytes(_pdf(b"BT /F 12 Tf 130 700 Td (10 euro. W menu jest duzo ryb) Tj ET BT /F 12 Tf 130 300 Td (Kawa kosztuje euro i jest dobra) Tj ET",
-                       [((76, 620, 116, 660), "https://goo.gl/maps/g"), ((76, 220, 116, 260), "https://goo.gl/maps/d")]))
+    p.write_bytes(_pdf(tekst, [((44, 575, 81, 612), "https://goo.gl/maps/2"), ((44, 705, 81, 742), "https://goo.gl/maps/1"), ((501, 376, 539, 413), "https://goo.gl/maps/3")]))
     m = {x["url"][-1]: x for x in madera.odczytaj(p)}
-    assert "10 euro" in m["g"]["opis"] and "Kawa" not in m["g"]["opis"] and "Kawa" in m["d"]["opis"]
-    assert all(madera._zdanie(x["nazwa"]) for x in m.values())
+    assert {k: x["nazwa"] for k, x in m.items()} == {"1": "Pierwszy Lokal", "2": "Drugi lokal", "3": "Bar Po Prawej"}
+    assert m["1"]["opis"] == "Opis pierwszego lokalu, ktory ma dwie linie i konczy sie tutaj."
+    assert m["2"]["opis"] == "Opis drugiego lokalu, dziesiec euro." and m["3"]["opis"] == "Opis baru z pinezka po prawej stronie."
+    assert (m["1"]["region"], m["2"]["region"], m["3"]["region"]) == ("Ponta Testowa", "Ponta Testowa", "Funchal")
+    assert not any(madera._nazwa_z_mapy(x) for x in m.values() if x["_pewna"])
+
+
+def test_restauracja_w_hotelu():
+    assert madera.kategoria("Boutique Hotel", "RESTAURACJE") == "restauracje" and madera.kategoria("Coffee X", "RESTAURACJE") == "kawiarnie"
+    assert madera.kategoria("Hotel X", "NOCLEGI") == "noclegi" and madera._nazwa_wlasna("MADALENA DO MAR") == "Madalena do Mar" and madera._nazwa_wlasna("BARY") == ""

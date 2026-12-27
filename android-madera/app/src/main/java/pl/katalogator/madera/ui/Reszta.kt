@@ -200,7 +200,7 @@ fun EkranPrzewodnik(st: Stan, otworz: (Int) -> Unit, ustawienia: () -> Unit) {
             items(lista, key = { it.id }) { x ->
                 val k = Kategoria.z(x.kategoria)
                 ListItem({ Text(x.nazwa, fontWeight = if (x.glowne) FontWeight.SemiBold else FontWeight.Normal, maxLines = 2, overflow = TextOverflow.Ellipsis) }, Modifier.clickable { otworz(x.id) },
-                    supportingContent = { Text(listOfNotNull(x.region.ifEmpty { null }, x.km.takeIf { it > 0 }?.let { km(it) }, x.czas.ifEmpty { null }).joinToString(" · ").ifEmpty { x.opis.take(80) }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    supportingContent = { Text(listOfNotNull(x.region.ifEmpty { null }, "€".repeat(x.ceny).ifEmpty { null }, x.km.takeIf { it > 0 }?.let { km(it) }, x.czas.ifEmpty { null }).joinToString(" · ").ifEmpty { x.opis.take(80) }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     leadingContent = { Box(Modifier.size(42.dp).clip(CircleShape).background(kolor(k)), Alignment.Center) { Icon(ikona(k), k.nazwa, tint = Color.White) } }, colors = ListItemDefaults.colors(Color.Transparent))
                 HorizontalDivider(Modifier.padding(start = 72.dp), color = MaterialTheme.colorScheme.outlineVariant)
             }
@@ -218,7 +218,7 @@ fun EkranMiejsca(st: Stan, id: Int, strona: (Int) -> Any?, wroc: () -> Unit) {
         LazyColumn(contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Text(m.nazwa, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text(listOfNotNull(m.region.ifEmpty { null }, m.km.takeIf { it > 0 }?.let { km(it) }, m.czas.ifEmpty { null }, m.podejscie.takeIf { it > 0 }?.let { "podejście $it m" }).joinToString("  ·  "), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(listOfNotNull(m.region.ifEmpty { null }, "€".repeat(m.ceny).ifEmpty { null }, m.km.takeIf { it > 0 }?.let { km(it) }, m.czas.ifEmpty { null }, m.podejscie.takeIf { it > 0 }?.let { "podejście $it m" }).joinToString("  ·  "), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             item { Button({ m.punkt?.let { nawiguj(ctx, it) } ?: otworz(ctx, m.url) }) { Icon(Icons.Default.Directions, null); Spacer(Modifier.width(6.dp)); Text(if (m.punkt != null) "Nawiguj" else "Otwórz w Google Maps") } }
             m.punkt?.let { p -> item { Mapa(Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(14.dp)), pinezki = listOf(Pinezka("m", p, kolor(k).toArgb())), obszar = listOf(p), kluczObszaru = id) } }

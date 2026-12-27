@@ -140,11 +140,16 @@ _KATEGORIE = [
 ]
 
 
+_JEDZENIE = ("restauracje", "kawiarnie")
+
+
 def kategoria(nazwa: str, dzial: str) -> str:
     """Najpierw nazwa miejsca (Levada…, Miradouro…), potem dział przewodnika."""
     for tekst in (nazwa, dzial):
         for k, wz in _KATEGORIE:
             if re.search(wz, tekst or "", re.I):
+                if tekst is nazwa and k not in _JEDZENIE and dzial and kategoria("", dzial) in _JEDZENIE:
+                    break       # restauracja w hotelu albo „przy lewadzie” to nadal restauracja
                 return k
     return "szlaki" if re.search("szlak", dzial or "", re.I) else "inne"
 
@@ -174,7 +179,7 @@ def _linki(raw, doc, strona) -> list[tuple[str, tuple]]:
     return wynik
 
 
-def _tytul(tp, prost, szer) -> str:
+def _tytul(tp, prost, wys) -> str:
     """Największy napis nad ikoną pinezki (strona tytułowa miejsca)."""
     linie: list[list] = []
     for i in range(tp.count_chars()):
@@ -184,19 +189,85 @@ def _tytul(tp, prost, szer) -> str:
                 linie[-1][3] += " "
             continue
         l, d, p, g = tp.get_charbox(i)
-        if d < prost[3] - 4 or d > prost[3] + 260:
+        if d < prost[3] - 4 or d > prost[3] + 260 or z in "✿€":
             continue
         if linie and abs(linie[-1][0] - d) < 9:
             linie[-1][3] += z
             linie[-1][1] = max(linie[-1][1], g - d)
         else:
             linie.append([d, g - d, l, z])
-    linie = [x for x in linie if len(x[3].strip()) > 2 and "Licencja" not in x[3]]
+    linie = [x for x in linie if len(x[3].strip()) > 2 and "Licencja" not in x[3] and x[0] < wys - 32]   # bez nagłówka strony
     if not linie:
         return ""
     maks = max(x[1] for x in linie)
     duze = sorted((x for x in linie if x[1] >= maks * .8), key=lambda x: -x[0])
     return re.sub(r"\s+", " ", " ".join(x[3] for x in duze)).strip(" •")[:120]
+
+
+def _znaki(raw, tp) -> list[tuple]:
+    """Znaki strony w kolejności tekstu: (znak, czcionka, lewo, dół, prawo, góra)."""
+    import ctypes
+    wynik, nazwa = [], ctypes.create_string_buffer(200)
+    for i in range(tp.count_chars()):
+        z = tp.get_text_range(i, 1)
+        nazwa.value = b""
+        raw.FPDFText_GetFontInfo(tp, i, nazwa, 200, ctypes.c_int())
+        wynik.append((z, nazwa.value.decode("utf-8", "replace"), *tp.get_charbox(i, loose=True)))
+    return wynik
+
+
+def _lista(znaki: list[tuple], ikony: list[tuple], szer: float) -> list[dict | None]:
+    """Strony z lokalami i atrakcjami: nazwa obok małej pinezki (w barach pinezka jest po prawej), opis pod nazwą, a nad grupą
+    pasek z miastem. Nazwy mają inną czcionkę niż opisy — po niej widać też, gdzie zaczyna się następne miejsce (także bez
+    pinezki). Dla ikony bez nazwy obok (strona tytułowa szlaku) zwraca None."""
+    widoczne = [z for z in znaki if z[0].strip()]
+    ile: dict[str, int] = {}
+    for z in widoczne:
+        ile[z[1]] = ile.get(z[1], 0) + 1
+    if not ile:
+        return [None] * len(ikony)
+    opisowa = max(ile, key=ile.get)
+    wynik: list[dict | None] = []
+    for _, r in ikony:
+        l, d, p, g = r
+        obok = [q for _, q in ikony if q is not r and abs(q[1] - d) < 6]
+        pas = [z for z in znaki if d - 2 <= (z[3] + z[5]) / 2 <= g + 6 and z[1] != opisowa]
+        if l > szer * .6 and not obok:
+            pas = [z for z in pas if z[4] <= l + 2]
+        else:
+            pas = [z for z in pas if z[2] >= p - 2 and z[2] < min([q[0] for q in obok if q[0] > l], default=szer)]
+        litery = [z for z in pas if z[0].isalnum()]
+        if p - l >= 42 or not litery:
+            wynik.append(None)
+            continue
+        duza = max(z[5] - z[3] for z in litery)
+        nazwa = re.sub(r"\s+", " ", "".join(z[0] for z in pas if z[0] not in "€✿" and (not z[0].strip() or z[5] - z[3] > duza * .8) and ord(z[0]) < 0x2600)).strip()
+        miejsce = re.sub(r"\s+", " ", "".join(z[0] for z in pas if z[5] - z[3] <= duza * .8 and z[0] not in "€✿")).strip()
+        if nazwa.startswith("[") and wynik and wynik[-1]:   # drugi lokal tej samej firmy: „A Confeitaria [Madalenas] … [Barreiros]”
+            nazwa = wynik[-1]["nazwa"].split(" (")[0] + " " + nazwa
+        nazwa = re.sub(r"\[([^\]]*)\]", lambda m: "(" + m[1].replace(".", " ") + ")", nazwa)
+        naglowki = [z for z in widoczne if z[1] != opisowa and z[0].isalpha() and duza * .8 < z[5] - z[3]]
+        miasta = [z for z in naglowki if z[5] - z[3] > 26.5 and z[3] > g - 4]       # pasek z miastem bywa tylko nad pierwszym lokalem
+        miasto = "".join(z[0] for z in znaki if miasta and z[1] != opisowa and z[5] - z[3] > 26.5 and abs(z[3] - min(m[3] for m in miasta)) < 4).strip()
+        dol = max((z[5] for z in naglowki if z[5] < d + 8), default=20)              # następne miejsce albo następne miasto
+        nazwowa, opis, wiersz, w_opisie, pop = litery[0][1], [], d, False, None
+        for z in znaki:
+            if not z[0].strip():
+                if w_opisie:
+                    opis.append(z[0])
+                continue
+            sr = (z[3] + z[5]) / 2
+            w_opisie = z[1] not in (nazwowa, "Helvetica") and "Dingbats" not in z[1] and dol - 6 < sr < d   # kursywa i pogrubienie to też opis
+            if w_opisie:
+                if wiersz - sr > 48:      # duża przerwa: ramka z ciekawostką, już nie opis tego miejsca
+                    break
+                wiersz = min(wiersz, sr)
+                if pop and opis[-1].strip() and abs(pop[3] - z[3]) < 3 and z[2] - pop[4] > 1.6:
+                    opis.append(" ")      # w tekście strony brakuje czasem spacji, widać ją po odstępie
+                opis.append(z[0])
+                pop = z
+        wynik.append({"nazwa": nazwa[:1].upper() + nazwa[1:120], "opis": _czysc("".join(opis))[:2500], "miejscowosc": miejsce, "miasto": miasto, "ceny": min(3, sum(z[0] == "€" for z in pas))})
+    return wynik
 
 
 def _liczby(t: str) -> dict:
@@ -215,7 +286,7 @@ def odczytaj(plik, postep=None, obrazy: Path | None = None) -> list[dict]:
     import pypdfium2
     import pypdfium2.raw as raw
     doc, wynik, wpis = pypdfium2.PdfDocument(str(plik)), [], None
-    region = dzial = ""
+    region = dzial = miasto = ""
     try:
         n = len(doc)
         for nr in range(n):
@@ -232,14 +303,23 @@ def odczytaj(plik, postep=None, obrazy: Path | None = None) -> list[dict]:
                 nowy = m[2].strip()
                 if nowy != dzial:
                     wpis = wpis if wpis and wpis["_nowy"] else None
-                region, dzial = (m[1] or region).strip().capitalize(), nowy
+                if nowy != dzial:
+                    miasto = ""
+                region, dzial = (m[1] or (region if nowy == dzial else "")).strip().capitalize(), nowy
                 if wpis and wpis["_nowy"]:
                     wpis.update(region=region, dzial=dzial, _nowy=False)
             linki = [(u, r) for u, r in _linki(raw, doc, strona) if _MAPY.match(u)]
             ikony = [(u, r) for u, r in linki if r[2] - r[0] >= 25 and r[3] - r[1] >= 25 and r[2] - r[0] < 1.8 * (r[3] - r[1])]
             nowe = []
-            for u, r in ikony:
-                nazwa = _tytul(tp, r, szer)
+            ikony.sort(key=lambda x: (-round(x[1][1] / 6), x[1][0]))        # od góry strony
+            lista = _lista(_znaki(raw, tp), ikony, szer) if ikony else []
+            for (u, r), z in zip(ikony, lista):
+                if z:
+                    miasto = _nazwa_wlasna(z["miasto"]) or miasto
+                    nowe.append({"nazwa": z["nazwa"], "url": u, "region": _nazwa_wlasna(z["miejscowosc"]) or miasto or region, "dzial": dzial, "strony": [nr + 1],
+                                 "opis": z["opis"], "glowne": True, "_nowy": False, "_pewna": True, **({"ceny": z["ceny"]} if z["ceny"] else {})})
+                    continue
+                nazwa = _tytul(tp, r, strona.get_height())
                 if nazwa:
                     opis = ""
                     if _zdanie(nazwa):   # przy pinezce nie ma tytułu, tylko opis lokalu: tekst nad tą ikoną (stamtąd wzięła się „nazwa”), do następnej wyżej
@@ -248,7 +328,7 @@ def odczytaj(plik, postep=None, obrazy: Path | None = None) -> list[dict]:
                     nowe.append({"nazwa": nazwa, "url": u, "region": region, "dzial": dzial, "strony": [nr + 1], "opis": opis,
                                  "glowne": True, "_nowy": True, **_liczby(surowy)})
             if nowe:
-                wpis = nowe[-1]
+                wpis = nowe[-1] if not nowe[-1].get("_pewna") else None      # opis lokalu mieści się na jego stronie
                 wynik += nowe
             elif wpis and len(wpis["strony"]) < 8:
                 wpis["strony"].append(nr + 1)
@@ -270,6 +350,10 @@ def odczytaj(plik, postep=None, obrazy: Path | None = None) -> list[dict]:
                 if len(nazwa) < 3 or nazwa.lower() in ("tutaj", "link", "mapa", "google maps", "klik", "kliknij"):
                     continue
                 gora, dol = rr[0][3] + 12, max(0, rr[-1][1] - 110)
+                lokal = next((n for n, (_, q) in reversed(list(zip(nowe, ikony))) if n.get("_pewna") and q[1] > rr[0][3]), None) if len(nowe) == len(ikony) else None
+                if lokal:    # link w opisie lokalu, np. kolejne kawiarnie tej samej sieci
+                    wynik.append({**lokal, "nazwa": f"{lokal['nazwa']} – {nazwa}", "url": u, "glowne": False})
+                    continue
                 wynik.append({"nazwa": nazwa[0].upper() + nazwa[1:], "url": u, "region": region, "dzial": dzial, "strony": [nr + 1],
                               "opis": _czysc(tp.get_text_bounded(0, dol, szer, gora))[:700], "glowne": False, "_nowy": False})
             if obrazy and (nowe or tekstowe or (wpis and wpis["strony"][-1] == nr + 1)):
@@ -319,18 +403,24 @@ def nazwa_z_adresu(url: str) -> str:
 _W_ZDANIU = re.compile(r"\w{3,}[.!?…]\s+\S|\b(?:jest|są|się|który|która|które|gdzie|warto|można|polecamy|znajdziecie|menu|euro)\b", re.I)
 
 
+def _nazwa_wlasna(t: str) -> str:
+    """„MADALENA DO MAR” → „Madalena do Mar”; działy („BARY”, „PUBY”) to nie miasta."""
+    if re.fullmatch(r"(?i)(?:bary?|puby?|kluby?|restauracje|kawiarnie|inne|pozosta\w+)(?: i \w+)?", t.strip()):
+        return ""
+    return re.sub(r"\b(D[aeo]s?|E)\b(?!^)", lambda m: m[1].lower(), " ".join(w.capitalize() for w in t.split()))
+
+
 def _zdanie(nazwa: str) -> bool:
     """Kawałek opisu, a nie nazwa miejsca („10 euro. W menu jest…”)."""
     return len(nazwa) > 90 or bool(_W_ZDANIU.search(nazwa)) or len(nazwa.split()) > 9 or nazwa[:1].islower() or nazwa.rstrip()[-1:] == ","
 
 
-_JEDZENIE = ("restauracje", "kawiarnie")
 _ADRES = re.compile(r"(?:Rua|R\.|Estrada|Estr\.|Caminho|Avenida|Av\.|Largo|Travessa|Beco|ER\s?\d|VE\s?\d)\b.*\d|\d{4}-\d{3}", re.I)
 
 
 def _nazwa_z_mapy(m: dict) -> bool:
     """Czy pytać Mapy Google o nazwę: zamiast nazwy jest zdanie albo to lokal (tam układ strony bywa różny)."""
-    return _zdanie(m["nazwa"]) or kategoria("", m["dzial"]) in _JEDZENIE
+    return _zdanie(m["nazwa"]) or (not m.get("_pewna") and kategoria("", m["dzial"]) in _JEDZENIE)
 
 
 def _dozwolony(host: str) -> bool:
@@ -409,7 +499,7 @@ def _praca(katalog, plik: Path) -> None:
             if _przerwij.is_set():
                 raise InterruptedError
             _stan.update(etap="Ustalanie położenia miejsc", zrobione=i, wszystkie=len(miejsca))
-            zla = _zdanie(m["nazwa"])
+            zla = not m.get("_pewna") and _zdanie(m["nazwa"])
             if m["url"] not in pamiec or (_nazwa_z_mapy(m) and m["url"] not in nazwy):
                 try:
                     zn: list = []
@@ -431,6 +521,7 @@ def _praca(katalog, plik: Path) -> None:
             if m["url"] in pamiec:
                 m["lat"], m["lon"] = pamiec[m["url"]]
             m["id"] = i + 1
+            m.pop("_pewna", None)
         plik_json.zapisz(f / "wspolrzedne.json", pamiec)
         plik_json.zapisz(f / "nazwy.json", nazwy)
         plik_json.zapisz(f / "miejsca.json", {"wersja": WERSJA, "czas": time.strftime("%Y-%m-%d %H:%M:%S"), "miejsca": miejsca})
