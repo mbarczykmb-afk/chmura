@@ -7,7 +7,7 @@ import org.junit.Test
 import java.io.File
 
 class LogikaTest {
-    private val dane = JSON.decodeFromString<Szlaki>(File("src/main/assets/szlaki.json").readText())
+    private val dane = JSON.decodeFromString<Szlaki>(File("src/madera/assets/szlaki.json").readText())
     private fun pr(r: String) = dane.pr.first { it.ref == r }
     private fun akt(p: List<Punkt>, data: String = "2024-08-08") = Aktywnosc(data, "x", "Hike", 1.0, slad = p.map { listOf(it.lat, it.lon) })
     private fun dop(s: Szlak, a: List<Aktywnosc> = emptyList(), z: List<Zdjecie> = emptyList(), w: List<Wyprawa> = emptyList(), r: Map<String, Boolean> = emptyMap()) =
@@ -124,7 +124,7 @@ class LogikaTest {
         val n = Aktualizacje.wybierz(j, "0.1.0")!!
         assertEquals("0.10.0", n.wersja); assertEquals(listOf("dziesiąta", "druga", "dziewiąta"), n.zmiany); assertEquals("https://x/madera-v0.10.0", n.apk)
         assertNull(Aktualizacje.wybierz(j, "0.10.0")); assertNull(Aktualizacje.wybierz("[]", "0.1.0"))
-        val z = JSON.decodeFromString<List<Zmiany>>(File("src/main/assets/zmiany.json").readText())
+        val z = JSON.decodeFromString<List<Zmiany>>(File("src/madera/assets/zmiany.json").readText())
         assertEquals("najnowszy wpis w zmiany.json = wersja aplikacji", BuildConfig.VERSION_NAME, z.first().wersja); assertTrue(z.all { it.zmiany.isNotEmpty() })
     }
 

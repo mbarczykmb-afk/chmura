@@ -25,6 +25,11 @@ data class Szlak(
     val parkingi: List<Parking> = emptyList(),       // przy początku, od najbliższego (OpenStreetMap)
     val parkingiMeta: List<Parking> = emptyList(),
     val dojscie: String = "",
+    val rodzaj: String = "",                         // „trail” albo „pieszy” (Majorka)
+    val petla: Boolean = false,
+    val przewyzszenie: Int = 0,
+    val oplata: String = "",                         // zasady wstępu i opłaty, gdy nie ma oficjalnego cennika
+    val przystanek: Przystan? = null,
     val warianty: Boolean = false,  // odcinki śladu to alternatywne drogi — wystarczy przejść jedną
 ) {
     val pr get() = ref.isNotEmpty()
@@ -33,6 +38,15 @@ data class Szlak(
     val kmRazem get() = if (tamIzPowrotem) km * 2 else km
     val portoSanto get() = ref.startsWith("PS")
 }
+
+/** Najbliższy przystanek autobusu. */
+@Serializable data class Przystan(val nazwa: String, val lat: Double, val lon: Double, val m: Int)
+
+/** Ciekawe miejsce z zakładki Odkryj. */
+@Serializable data class Ciekawe(val id: String, val nazwa: String, val kategoria: String, val lat: Double, val lon: Double, val opis: String) { val punkt get() = Punkt(lat, lon) }
+
+enum class Dzial(val klucz: String, val nazwa: String) { HISTORIA("historia", "Historia"), PRZYRODA("przyroda", "Przyroda"), CIEKAWOSTKI("ciekawostki", "Ciekawostki"), WIDOKI("widoki", "Widoki"), PLAZE("plaze", "Plaże"), MIASTECZKA("miasteczka", "Miasteczka");
+    companion object { fun z(k: String) = entries.find { it.klucz == k } ?: CIEKAWOSTKI } }
 
 /** Parking z OpenStreetMap; [m] — odległość w linii prostej od początku (albo końca) szlaku. */
 @Serializable data class Parking(val nazwa: String = "Parking", val droga: String = "", val miejscowosc: String = "", val lat: Double, val lon: Double, val m: Int = 0, val platny: Boolean = false, val miejsc: Int = 0) {

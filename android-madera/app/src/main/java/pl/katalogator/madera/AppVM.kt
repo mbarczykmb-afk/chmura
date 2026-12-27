@@ -35,7 +35,7 @@ class Aplikacja : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         Configuration.getInstance().apply {
-            userAgentValue = "MojaMadera/${BuildConfig.VERSION_NAME}"
+            userAgentValue = "${WYSPA.aplikacja.replace(" ", "")}/${BuildConfig.VERSION_NAME}"
             osmdroidBasePath = File(filesDir, "mapy"); osmdroidTileCache = File(filesDir, "mapy/kafelki")
             tileFileSystemCacheMaxBytes = 400L shl 20; tileFileSystemCacheTrimBytes = 350L shl 20
             expirationExtendedDuration = 90L * 24 * 3600 * 1000     // obejrzana mapa działa w górach bez zasięgu
@@ -50,6 +50,7 @@ class Aplikacja : Application(), ImageLoaderFactory {
 data class Stan(
     val pr: List<Szlak> = emptyList(),
     val inne: List<Szlak> = emptyList(),
+    val ciekawe: List<Ciekawe> = emptyList(),
     val statusZ: String = "",
     val wyprawy: Wyprawy = Wyprawy(),
     val zdjecia: List<Zdjecie> = emptyList(),
@@ -75,6 +76,7 @@ data class Stan(
     val planEtap: String? = null,
     val planBlad: String? = null,
     val maKluczAI: Boolean = false,
+    val zTapety: Boolean = false,
 ) {
     /** Zdjęcia do pokazania: filmy tylko na życzenie. */
     val widoczne: List<Zdjecie> by lazy { if (filmy) zdjecia else zdjecia.filter { !it.film } }
@@ -85,7 +87,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     private val ust = app.getSharedPreferences("ust", Context.MODE_PRIVATE)
     private val dane = File(app.filesDir, "dane").apply { mkdirs() }
     val klient = (app as? Aplikacja)?.klient ?: Klient()
-    private val _stan = MutableStateFlow(Stan(adres = klient.adres, adres2 = klient.zapasowy, filmy = ust.getBoolean("filmy", false), okres = ust.getString("okres", "")!!, maKluczAI = ust.getString("klucz_ai", "")!!.isNotEmpty(), pin = klient.pin, synchronizacja = ust.getString("sync", "")!!, polaczony = klient.token.isNotEmpty()))
+    private val _stan = MutableStateFlow(Stan(adres = klient.adres, adres2 = klient.zapasowy, filmy = ust.getBoolean("filmy", false), okres = ust.getString("okres", "")!!, maKluczAI = ust.getString("klucz_ai", "")!!.isNotEmpty(), zTapety = ust.getBoolean("tapeta", false), pin = klient.pin, synchronizacja = ust.getString("sync", "")!!, polaczony = klient.token.isNotEmpty()))
     val stan = _stan.asStateFlow()
     private var liczenie: Job? = null
 
@@ -103,11 +105,18 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         val s = JSON.decodeFromString<Szlaki>(getApplication<Application>().assets.open("szlaki.json").bufferedReader().readText())
         val st = plik<Statusy>("statusy.json")?.takeIf { it.pobrano.take(10) >= s.stan }
         _stan.update {
-            it.copy(pr = zeStatusem(s.pr, st), inne = s.inne, statusZ = st?.pobrano ?: s.stan, wyprawy = plik("wyprawy.json") ?: Wyprawy(),
-                przewodnik = plik("przewodnik.json") ?: Przewodnik(),
-                prefs = (plik<Preferencje>("prefs.json") ?: Preferencje()).let { p -> if (p.data >= dzis()) p else p.copy(data = jutro()) }, plany = plik("plany.json") ?: emptyList(),
-                zdjecia = runCatching { Klient.zdjecia(File(dane, "zdjecia.json").readText()) }.getOrDefault(emptyList()), gotowe = true)
+            it.copy(pr = zeStatusem(s.pr, st), inne = s.inne, ciekawe = JSON.decodeFromString<List<Ciekawe>>(getApplication<Application>().assets.open("miejsca.json").bufferedReader().readText()), statusZ = st?.pobrano ?: s.stan, wyprawy = naszaWyspa(plik<Wyprawy>("wyprawy.json") ?: Wyprawy()),
+                przewodnik = (plik<Przewodnik>("przewodnik.json") ?: Przewodnik()).let { x -> x.copy(miejsca = x.miejsca.filter { it.punkt?.let { q -> WYSPA.naWyspie(q.lat, q.lon) } ?: WYSPA.ifcn }) },
+                prefs = (plik<Preferencje>("prefs.json") ?: Preferencje()).let { p -> if (p.baza in WYSPA.bazy) p else p.copy(baza = WYSPA.bazy.keys.first()) }.let { p -> if (p.data >= dzis()) p else p.copy(data = jutro()) }, plany = plik("plany.json") ?: emptyList(),
+                zdjecia = runCatching { naszaWyspa(Klient.zdjecia(File(dane, "zdjecia.json").readText())) }.getOrDefault(emptyList()), gotowe = true)
         }
+    }
+
+    /** Starszy Katalogator nie zna parametru „wyspa” i odpowiada danymi z Madery — tu zostaje tylko to, co leży na naszej wyspie. */
+    private fun naszaWyspa(z: List<Zdjecie>) = z.filter { WYSPA.naWyspie(it.lat, it.lon) }
+    private fun naszaWyspa(w: Wyprawy): Wyprawy {
+        val a = w.aktywnosci.filter { x -> x.slad.any { WYSPA.naWyspie(it[0], it[1]) } }
+        return w.copy(aktywnosci = a, wyprawy = if (WYSPA.ifcn) w.wyprawy else w.wyprawy.filter { t -> a.any { it.data in t.od..t.`do` } || t.dni.any { d -> d.marsze.any { WYSPA.naWyspie(it.od[0], it.od[1]) } } })
     }
 
     private fun zeStatusem(l: List<Szlak>, s: Statusy?) = if (s == null) l else l.map { t -> s.szlaki[t.ref]?.let { t.copy(otwarty = it.otwarty, uwaga = it.uwaga) } ?: t }
@@ -132,6 +141,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     }
 
     fun odswiezStatus(cicho: Boolean = false) = viewModelScope.launch(Dispatchers.IO) {
+        if (!WYSPA.ifcn) return@launch      // Majorka nie ma jednego oficjalnego wykazu zamkniętych szlaków
         if (!cicho) _stan.update { it.copy(trwa = "Sprawdzam status szlaków…") }
         val blad = runCatching {
             klient.http.newCall(Request.Builder().url(StatusIfcn.ADRES).header("User-Agent", "Mozilla/5.0 (Android)").build()).execute().use { r ->
@@ -144,6 +154,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         _stan.update { it.copy(trwa = if (cicho) it.trwa else null, komunikat = if (cicho) it.komunikat else if (blad == null) "Status szlaków jest aktualny." else "Nie udało się pobrać statusu: ${opis(blad)}") }
     }
 
+    fun kolory(zTapety: Boolean) { ust.edit().putBoolean("tapeta", zTapety).apply(); _stan.update { it.copy(zTapety = zTapety) } }
     fun pokazFilmy(t: Boolean) { ust.edit().putBoolean("filmy", t).apply(); _stan.update { it.copy(filmy = t) } }
     fun wybierzOkres(o: String) { ust.edit().putString("okres", o).apply(); _stan.update { it.copy(okres = o) } }
 
@@ -159,18 +170,18 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         fun etap(t: String) = _stan.update { it.copy(trwa = t, komunikat = null) }
         val blad = runCatching {
             etap("Pobieram przebyte trasy…")
-            val w = klient.pobierz("api/g/madera/wyprawy"); val wyp = JSON.decodeFromString<Wyprawy>(w); zapisz("wyprawy.json", w)
+            val w = klient.pobierz("api/g/madera/wyprawy", "wyspa" to WYSPA.klucz); val wyp = naszaWyspa(JSON.decodeFromString<Wyprawy>(w)); zapisz("wyprawy.json", w)
             if (klient.zapasowy.isEmpty()) Klient.drugi(klient.adres, wyp.adresy).let { if (it.isNotEmpty()) { klient.zapasowy = Klient.normalizuj(it); ust.edit().putString("adres2", klient.zapasowy).apply() } }
             _stan.update { it.copy(wyprawy = wyp, polaczony = true, adres2 = klient.zapasowy, droga = klient.polaczenie()) }
             etap("Pobieram położenie zdjęć…")
             var zdj = emptyList<Zdjecie>(); var tekst = ""
-            for (z in listOf("przegladarka", "biblioteka", "wszystko")) {      // pierwszy zbiór, w którym są zdjęcia z Madery
-                tekst = klient.pobierz("api/g/madera/zdjecia", "z" to z); zdj = Klient.zdjecia(tekst)
+            for (z in listOf("przegladarka", "biblioteka", "wszystko")) {      // pierwszy zbiór, w którym są zdjęcia z wyspy
+                tekst = klient.pobierz("api/g/madera/zdjecia", "z" to z, "wyspa" to WYSPA.klucz); zdj = naszaWyspa(Klient.zdjecia(tekst))
                 if (zdj.isNotEmpty()) { klient.zakres = z; ust.edit().putString("zakres", z).apply(); break }
             }
             zapisz("zdjecia.json", tekst); _stan.update { it.copy(zdjecia = zdj) }
             etap("Pobieram przewodnik…")
-            val p = klient.pobierz("api/g/madera/przewodnik"); val prz = JSON.decodeFromString<Przewodnik>(p); zapisz("przewodnik.json", p)
+            val p = klient.pobierz("api/g/madera/przewodnik", "wyspa" to WYSPA.klucz); val prz = JSON.decodeFromString<Przewodnik>(p).let { x -> x.copy(miejsca = x.miejsca.filter { it.punkt?.let { q -> WYSPA.naWyspie(q.lat, q.lon) } ?: WYSPA.ifcn }) }; zapisz("przewodnik.json", p)
             val t = teraz(); ust.edit().putString("sync", t).apply()
             _stan.update { it.copy(przewodnik = prz, synchronizacja = t, komunikat = "Pobrano: ${wyp.wyprawy.size} wyjazdów, ${zdj.size} zdjęć, ${prz.miejsca.size} miejsc z przewodnika.") }
         }.exceptionOrNull()

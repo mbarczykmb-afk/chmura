@@ -34,13 +34,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import pl.katalogator.madera.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun belka() = TopAppBarDefaults.topAppBarColors(containerColor = Zielen, titleContentColor = Color.White, navigationIconContentColor = Color.White, actionIconContentColor = Color.White)
+fun belka() = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
 
 // ---------------------------------------------------------------- przebyte
 @Composable
@@ -48,8 +50,8 @@ fun EkranPrzebyte(st: Stan, klient: Klient, otworz: (String) -> Unit, ustawienia
     var mapa by rememberSaveable { mutableStateOf(false) }
     val przebyte = remember(st) { (st.pr + st.inne).mapNotNull { s -> st.przejscia[s.id]?.takeIf { it.dowod != Dowod.BRAK }?.let { s to it } } }
     if (przebyte.isEmpty() && st.wyprawy.aktywnosci.isEmpty()) {
-        Pusto(Icons.AutoMirrored.Filled.DirectionsWalk, "Tu pojawią się Twoje szlaki", if (st.polaczony) "Katalogator nie ma śladów GPS z Madery. W zakładce Podróże na komputerze pobierz ślady ze Stravy lub Intervals.icu. Szlaki możesz też oznaczać sam."
-            else "Połącz aplikację z Katalogatorem. Weźmie z zakładki Podróże Twoje ślady i zaznaczy przebyte szlaki.", if (st.polaczony) null else "Połącz z Katalogatorem", ustawienia)
+        Pusto(Icons.AutoMirrored.Filled.DirectionsWalk, "Tu pojawią się Twoje szlaki", if (st.polaczony) "Katalogator nie ma śladów GPS z ${WYSPA.dopelniacz}. W zakładce Podróże na komputerze pobierz ślady ze Stravy lub Intervals.icu. Szlaki możesz też oznaczać sam."
+            else WYSPA.pierwszaWizyta.ifEmpty { "Połącz aplikację z Katalogatorem. Weźmie z zakładki Podróże Twoje ślady i zaznaczy przebyte szlaki." }, if (st.polaczony) null else "Połącz z Katalogatorem", ustawienia)
         return
     }
     val pewne = przebyte.filter { it.second.zaliczony }; val prOtw = st.pr.filter { !it.portoSanto }
@@ -58,7 +60,7 @@ fun EkranPrzebyte(st: Stan, klient: Klient, otworz: (String) -> Unit, ustawienia
             Row(Modifier.fillMaxWidth().padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Pierscien(pewne.count { it.first.pr && !it.first.portoSanto }, prOtw.size, 76.dp); Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("${pewne.count { it.first.pr && !it.first.portoSanto }} z ${prOtw.size} szlaków PR na Maderze", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text("${pewne.count { it.first.pr && !it.first.portoSanto }} z ${prOtw.size} ${if (WYSPA.ifcn) "szlaków PR ${WYSPA.naWyspie}" else "opisanych tras"}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Text("${liczba(st.wyprawy.wyprawy.size, "wyjazd", "wyjazdy", "wyjazdów")} · ${km(Math.round(st.wyprawy.aktywnosci.sumOf { it.km } * 10) / 10.0)} ze śladem GPS", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
                 IconButton({ mapa = !mapa }) { Icon(if (mapa) Icons.AutoMirrored.Filled.List else Icons.Default.Map, if (mapa) "Lista" else "Mapa", tint = MaterialTheme.colorScheme.onPrimaryContainer) }
@@ -83,8 +85,8 @@ fun EkranPrzebyte(st: Stan, klient: Klient, otworz: (String) -> Unit, ustawienia
                 }
             }
             val wg = compareByDescending<Pair<Szlak, Przejscie>> { it.second.daty.firstOrNull() ?: "" }
-            sekcja("Przebyte szlaki PR", pewne.filter { it.first.pr }.sortedWith(wg))
-            sekcja("Przebyte lewady i ścieżki bez numeru", pewne.filter { !it.first.pr }.sortedWith(wg))
+            sekcja(if (WYSPA.ifcn) "Przebyte szlaki PR" else "Przebyte trasy", pewne.filter { it.first.pr }.sortedWith(wg))
+            sekcja(if (WYSPA.ifcn) "Przebyte lewady i ścieżki bez numeru" else "Inne przebyte szlaki", pewne.filter { !it.first.pr }.sortedWith(wg))
             sekcja("Prawdopodobnie przebyte", przebyte.filter { it.second.prawdopodobny }.sortedWith(wg))
             sekcja("Przebyte częściowo", przebyte.filter { it.second.dowod == Dowod.CZESCIOWO }.sortedByDescending { it.second.pokrycie })
             for (w in st.wyprawy.wyprawy) {
@@ -111,7 +113,7 @@ fun okresyZdjec(w: List<Wyprawa>, z: List<Zdjecie>): List<Triple<String, String,
 fun EkranZdjecia(st: Stan, klient: Klient, zdjecie: (List<Zdjecie>, Int) -> Unit, filmy: (Boolean) -> Unit, wybierz: (String) -> Unit, ustawienia: () -> Unit) {
     var grupa by remember { mutableStateOf<List<Zdjecie>?>(null) }
     if (st.zdjecia.isEmpty()) {
-        Pusto(Icons.Default.PhotoLibrary, "Mapa Twoich zdjęć", if (st.polaczony) "Katalogator nie znalazł zdjęć z GPS na Maderze." else "Połącz aplikację z Katalogatorem, a zobaczysz tu wszystkie zdjęcia i filmy z Madery.", if (st.polaczony) null else "Połącz z Katalogatorem", ustawienia)
+        Pusto(Icons.Default.PhotoLibrary, "Mapa Twoich zdjęć", if (st.polaczony) "Katalogator nie znalazł jeszcze zdjęć z GPS ${WYSPA.naWyspie}." else "Połącz aplikację z Katalogatorem, a zobaczysz tu wszystkie zdjęcia i filmy z ${WYSPA.dopelniacz}.", if (st.polaczony) null else "Połącz z Katalogatorem", ustawienia)
         return
     }
     val okresy = remember(st.zdjecia, st.wyprawy) { okresyZdjec(st.wyprawy.wyprawy, st.zdjecia) }
@@ -120,12 +122,12 @@ fun EkranZdjecia(st: Stan, klient: Klient, zdjecie: (List<Zdjecie>, Int) -> Unit
     val lista = remember(st.zdjecia, st.filmy, okres) { okresy.find { it.first == okres }?.let { o -> st.widoczne.filter { it.data in o.third } } ?: st.widoczne }
     Column(Modifier.fillMaxSize()) {
         LazyRow(contentPadding = PaddingValues(16.dp, 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { FilterChip(okres.isEmpty(), { wybierz("") }, { Text("Wszystkie (${st.widoczne.size})") }) }
-            if (ileFilmow > 0) item { FilterChip(st.filmy, { filmy(!st.filmy) }, { Text("Filmy ($ileFilmow)") }, leadingIcon = { Icon(if (st.filmy) Icons.Default.Videocam else Icons.Default.VideocamOff, null, Modifier.size(18.dp)) }) }
-            items(okresy) { o -> FilterChip(okres == o.first, { wybierz(o.first) }, { Text(o.second) }) }
+            item { Filtrujacy(okres.isEmpty(), { wybierz("") }, "Wszystkie (${st.widoczne.size})") }
+            if (ileFilmow > 0) item { Filtrujacy(st.filmy, { filmy(!st.filmy) }, "Filmy ($ileFilmow)", Icons.Default.VideocamOff) }
+            items(okresy) { o -> Filtrujacy(okres == o.first, { wybierz(o.first) }, o.second) }
         }
         Mapa(Modifier.fillMaxSize(), zdjecia = lista, miniatura = { klient.miniatura(it.id) }, naZdjecia = { if (it.size == 1) zdjecie(it, 0) else grupa = it },
-            obszar = remember(lista) { lista.map { Punkt(it.lat, it.lon) }.ifEmpty { MADERA } }, kluczObszaru = okres)
+            obszar = remember(lista) { lista.map { Punkt(it.lat, it.lon) }.ifEmpty { CALA_WYSPA } }, kluczObszaru = okres)
     }
     grupa?.let { g ->
         ModalBottomSheet({ grupa = null }) {
@@ -177,7 +179,7 @@ fun EkranPrzewodnik(st: Stan, otworz: (Int) -> Unit, ustawienia: () -> Unit) {
     var mapa by rememberSaveable { mutableStateOf(false) }
     val m = st.przewodnik.miejsca
     if (m.isEmpty()) {
-        Pusto(Icons.AutoMirrored.Filled.MenuBook, "Twój przewodnik Couple Away", if (st.polaczony) "Na komputerze otwórz Katalogator → Podróże → Dane i zdjęcia → Aplikacja Madera, wczytaj plik PDF przewodnika i zsynchronizuj aplikację."
+        Pusto(Icons.AutoMirrored.Filled.MenuBook, if (WYSPA.ifcn) "Twój przewodnik Couple Away" else "Twój przewodnik PDF", if (!WYSPA.ifcn) "Masz przewodnik po Majorce w PDF z linkami do Google Maps? Katalogator w kolejnej wersji wczyta go tutaj tak samo jak przewodnik po Maderze. Na razie zajrzyj do ciekawych miejsc obok." else if (st.polaczony) "Na komputerze otwórz Katalogator → Podróże → Dane i zdjęcia → Aplikacja Madera, wczytaj plik PDF przewodnika i zsynchronizuj aplikację."
             else "Połącz aplikację z Katalogatorem. Miejsca, opisy i strony weźmie z Twojego pliku PDF.", if (st.polaczony) "Synchronizuj" else "Połącz z Katalogatorem", ustawienia)
         return
     }
@@ -188,8 +190,8 @@ fun EkranPrzewodnik(st: Stan, otworz: (Int) -> Unit, ustawienia: () -> Unit) {
         OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(16.dp, 8.dp), placeholder = { Text("Szukaj w przewodniku") }, singleLine = true, leadingIcon = { Icon(Icons.Default.Search, null) },
             trailingIcon = { if (q.isNotEmpty()) IconButton({ q = "" }) { Icon(Icons.Default.Close, "Wyczyść") } }, shape = RoundedCornerShape(28.dp))
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { FilterChip(kat == null, { kat = null }, { Text("Wszystko") }) }
-            items(Kategoria.entries.filter { it in ile }) { k -> FilterChip(kat == k.klucz, { kat = if (kat == k.klucz) null else k.klucz }, { Text("${k.nazwa} (${ile[k]})") }, leadingIcon = { Icon(ikona(k), null, Modifier.size(18.dp), kolor(k)) }) }
+            item { Filtrujacy(kat == null, { kat = null }, "Wszystko") }
+            items(Kategoria.entries.filter { it in ile }) { k -> Filtrujacy(kat == k.klucz, { kat = if (kat == k.klucz) null else k.klucz }, "${k.nazwa} (${ile[k]})", ikona(k)) }
         }
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(liczba(lista.size, "miejsce", "miejsca", "miejsc"), style = MaterialTheme.typography.titleSmall); Spacer(Modifier.weight(1f))
@@ -248,14 +250,14 @@ fun EkranMiejsca(st: Stan, id: Int, strona: (Int) -> Any?, wroc: () -> Unit) {
 // ---------------------------------------------------------------- połączenie
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EkranPolaczenia(st: Stan, polacz: (String, String, String) -> Unit, synchronizuj: () -> Unit, strony: () -> Unit, wersja: () -> Unit, wroc: () -> Unit) {
+fun EkranPolaczenia(st: Stan, polacz: (String, String, String) -> Unit, synchronizuj: () -> Unit, strony: () -> Unit, wersja: () -> Unit, kolory: (Boolean) -> Unit, wroc: () -> Unit) {
     var adres by rememberSaveable { mutableStateOf(st.adres.removePrefix("http://").trimEnd('/')) }
     var adres2 by rememberSaveable(st.adres2) { mutableStateOf(st.adres2.removePrefix("http://").trimEnd('/')) }
     var pin by rememberSaveable { mutableStateOf(st.pin) }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        TopAppBar({ Text("Katalogator") }, navigationIcon = { IconButton(wroc) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Wróć") } }, colors = belka())
+        TopAppBar({ Text("Połączenie i ustawienia", Modifier.semantics { heading() }) }, navigationIcon = { IconButton(wroc) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Wróć") } }, colors = belka())
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Katalogator na komputerze jest źródłem Twoich tras, zdjęć i przewodnika. Lista szlaków PR działa także bez niego.")
+            Text("Katalogator na komputerze jest źródłem Twoich tras, zdjęć i przewodnika. Szlaki, plan dnia i zakładka Odkryj działają także bez niego.")
             OutlinedTextField(adres, { adres = it }, Modifier.fillMaxWidth(), label = { Text("Adres komputera") }, placeholder = { Text("100.64.0.1") }, singleLine = true,
                 supportingText = { Text("Adres domowy 192.168… albo Tailscale 100.… Port 8765 dopisze się sam.") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
             OutlinedTextField(adres2, { adres2 = it }, Modifier.fillMaxWidth(), label = { Text("Drugi adres (opcjonalnie)") }, placeholder = { Text("100.64.0.1") }, singleLine = true,
@@ -267,10 +269,11 @@ fun EkranPolaczenia(st: Stan, polacz: (String, String, String) -> Unit, synchron
                 if (st.przewodnik.miejsca.isNotEmpty()) OutlinedButton(strony, Modifier.fillMaxWidth(), enabled = st.trwa == null) { Icon(Icons.Default.Download, null); Spacer(Modifier.width(6.dp)); Text("Zapisz strony przewodnika w telefonie") }
             }
             if (st.synchronizacja.isNotEmpty()) Text("Ostatnia synchronizacja: ${st.synchronizacja}${st.droga?.let { " ($it)" }.orEmpty()}\nWyjazdy: ${st.wyprawy.wyprawy.size} · ślady: ${st.wyprawy.aktywnosci.size} · zdjęcia: ${st.zdjecia.size} · miejsca z przewodnika: ${st.przewodnik.miejsca.size}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            HorizontalDivider()
+            if (android.os.Build.VERSION.SDK_INT >= 31) SegmentedListItem(checked = st.zTapety, onCheckedChange = kolory, shapes = ListItemDefaults.segmentedShapes(0, 1), colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                supportingContent = { Text("Zamiast barw ${WYSPA.dopelniacz}") }, trailingContent = { Switch(st.zTapety, null) }) { Text("Kolory z tapety telefonu") }
             Text("Pierwsze połączenie", style = MaterialTheme.typography.titleMedium)
             Text("1. Na komputerze: ⚙ Ustawienia → Telefon → Włącz i ustaw swój PIN.\n2. ✈ Podróże → Dane i zdjęcia → Aplikacja Madera → zaznacz „Udostępnij dane Madery”.\n3. Tam też wczytaj plik PDF przewodnika.\n4. Wpisz tu adres i PIN.")
-            Text("Mapa: © autorzy OpenStreetMap, OpenTopoMap (CC-BY-SA). Status szlaków: IFCN. Obejrzane fragmenty mapy zostają w telefonie, więc przed wyjściem w góry przybliż trasę, mając zasięg.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("${WYSPA.zrodlo}. Mapa: OpenTopoMap (CC-BY-SA).${if (WYSPA.ifcn) " Status szlaków: IFCN." else ""} Obejrzane fragmenty mapy zostają w telefonie, więc przed wyjściem w góry przybliż trasę, mając zasięg.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Wersja ${BuildConfig.VERSION_NAME}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(wersja) { Text("Sprawdź aktualizacje") }

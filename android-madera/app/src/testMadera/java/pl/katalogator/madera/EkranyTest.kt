@@ -20,7 +20,7 @@ import pl.katalogator.madera.ui.MotywMadery
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
 class EkranyTest {
     @get:Rule val r = createAndroidComposeRule<ComponentActivity>()
-    private fun zrzut(n: String) = r.onRoot().captureRoboImage("build/ekrany/$n.png")
+    private fun zrzut(n: String) = r.onRoot().captureRoboImage("build/ekrany/${WYSPA.klucz}-$n.png")
 
     private fun start(dane: Boolean, ciemny: Boolean = false): AppVM {
         val vm = AppVM(RuntimeEnvironment.getApplication() as Application)
@@ -50,7 +50,7 @@ class EkranyTest {
         r.onNodeWithText("Vereda da Ponta de S. Lourenço").performClick(); r.waitForIdle(); zrzut("3-szlak")
         r.onNodeWithText("Dojazd na parking").performScrollTo(); r.onNodeWithText("Zarezerwuj w SIMplifica").performScrollTo(); r.waitForIdle(); zrzut("3b-parking-oplata"); r.onNodeWithText("Twoje przejścia").performScrollTo(); r.waitForIdle(); zrzut("4-szlak-dol")
         r.onNodeWithText("Przebyty: 8 sie 2024", substring = true).assertExists()
-        r.onNodeWithContentDescription("Wróć").performClick(); r.waitForIdle(); r.onNodeWithText("Szlaki Madery").assertExists()
+        r.onNodeWithContentDescription("Wróć").performClick(); r.waitForIdle(); r.onNodeWithText("lourenco").assertExists()
     }
 
     @Test fun przebyte_zdjecia_przewodnik() {
@@ -63,7 +63,7 @@ class EkranyTest {
         r.onNodeWithText("Filmy (", substring = true).performClick(); r.waitForIdle(); org.junit.Assert.assertEquals(v.zdjecia.size, vm.stan.value.widoczne.size); zrzut("7b-filmy")
         r.onNodeWithText("Grudzień 2025").performClick(); r.onNodeWithText("Przebyte").performClick(); r.waitForIdle(); r.onNodeWithText("Zdjęcia").performClick(); r.waitForIdle()
         r.onNodeWithText("Grudzień 2025").assertIsSelected()
-        r.onNodeWithText("Przewodnik").performClick(); r.waitForIdle(); zrzut("8-przewodnik")
+        r.onNodeWithText("Odkryj").performClick(); r.waitForIdle(); zrzut("17-odkryj"); r.onNodeWithText("Couple Away").performClick(); r.waitForIdle(); zrzut("8-przewodnik")
         r.onNodeWithText("Levada Przykładowa").performClick(); r.waitForIdle(); zrzut("9-miejsce")
     }
 
@@ -86,7 +86,7 @@ class EkranyTest {
     @Test fun okna_nowej_wersji() {
         val vm = start(true)
         vm.podstaw(vm.stan.value.copy(nowaWersja = NowaWersja("0.2.0", listOf("Przykładowa zmiana", "Druga zmiana"), "", ""))); r.waitForIdle()
-        r.onNodeWithText("Jest nowa wersja 0.2.0").assertExists(); r.onNodeWithText("Druga zmiana").assertExists(); r.onAllNodes(isRoot()).onLast().captureRoboImage("build/ekrany/13-nowa-wersja.png")
+        r.onNodeWithText("Jest nowa wersja 0.2.0").assertExists(); r.onNodeWithText("Druga zmiana").assertExists(); r.onAllNodes(isRoot()).onLast().captureRoboImage("build/ekrany/${WYSPA.klucz}-13-nowa-wersja.png")
         r.onNodeWithText("Później").performClick(); r.waitForIdle(); r.onNodeWithText("Jest nowa wersja 0.2.0").assertDoesNotExist()
         vm.podstaw(vm.stan.value.copy(coNowego = listOf(Zmiany("0.2.0", "", listOf("Przykład"))))); r.waitForIdle()
         r.onNodeWithText("Co nowego").assertExists(); r.onNodeWithText("OK").performClick(); r.waitForIdle(); r.onNodeWithText("Co nowego").assertDoesNotExist()
@@ -95,7 +95,7 @@ class EkranyTest {
     @Test fun pierwsze_uruchomienie_bez_katalogatora() {
         start(false, ciemny = true)
         zrzut("10-szlaki-ciemny")
-        for (z in listOf("Przebyte", "Zdjęcia", "Przewodnik")) { r.onAllNodesWithText(z).onLast().performClick(); r.waitForIdle(); r.onNodeWithText("Połącz z Katalogatorem").assertExists() }
+        for (z in listOf("Przebyte", "Zdjęcia")) { r.onAllNodesWithText(z).onLast().performClick(); r.waitForIdle(); r.onNodeWithText("Połącz z Katalogatorem").assertExists() }
         zrzut("11-przewodnik-pusty")
         r.onNodeWithText("Połącz z Katalogatorem").performClick(); r.waitForIdle(); zrzut("12-polaczenie")
     }

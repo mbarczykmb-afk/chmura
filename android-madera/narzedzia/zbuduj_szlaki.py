@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Buduje app/src/main/assets/szlaki.json: ślady z OpenStreetMap (waymarkedtrails.org, licencja ODbL), status z IFCN,
+"""Buduje app/src/madera/assets/szlaki.json: ślady z OpenStreetMap (waymarkedtrails.org, licencja ODbL), status z IFCN,
 opisy własne z opisy.json. Potem uruchom parkingi.py (dopisuje parkingi). Użycie: zbuduj_szlaki.py <folder z pobranymi danymi> (dane/ids.json, dane/r/*.json, ifcn.html)."""
 import html, json, math, re, sys
 from datetime import date
@@ -116,7 +116,7 @@ for ref, o in OPISY.items():
         "trudnosc": o["trud"], "start": o["z"], "meta": o["do"], "opis": o["opis"], "rady": o["rady"], "otwarty": s["otwarty"], "uwaga": s["uwaga"],
         "platny": s["zarzadca"] == "IFCN", "zarzadca": s["zarzadca"], "slad": [koduj(x) for x in odc], "profil": prof, "osm": rid, **({"warianty": True} if ref == "PS PR 2" else {})})
 inne.sort(key=lambda t: t["nazwa"])
-plik = TU.parent / "app/src/main/assets/szlaki.json"
+plik = TU.parent / "app/src/madera/assets/szlaki.json"
 plik.write_text(json.dumps({"stan": date.today().isoformat(), "pr": wynik, "inne": inne}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 print(len(wynik), "PR,", len(inne), "innych,", plik.stat().st_size // 1024, "KB; otwarte:", sum(t["otwarty"] for t in wynik))
 for t in wynik:

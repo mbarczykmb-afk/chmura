@@ -1,4 +1,11 @@
 [
+  {"wersja": "0.3.0", "data": "2026-12-27", "zmiany": [
+    "Nowy wygląd: czytelniejsze karty i kolory, własny krój pisma, płynniejsze przejścia, układ na tablet",
+    "Nowa zakładka Odkryj: 33 ciekawe miejsca (historia, przyroda, ciekawostki, widoki), a obok przewodnik Couple Away",
+    "Plan dnia proponuje też ciekawe miejsca po drodze",
+    "Kolory z tapety telefonu do włączenia w ustawieniach",
+    "Mniejszy plik instalacyjny"
+  ]},
   {"wersja": "0.2.2", "data": "2026-12-27", "zmiany": [
     "Zdjęcia z ostatniego wyjazdu mają swój filtr na mapie, nawet gdy nie ma go jeszcze w Podróżach",
     "Przewodnik: miejscowość i poziom cen przy restauracjach, kawiarniach i barach (wymaga Katalogatora 1.65.4 i ponownego wczytania przewodnika)"

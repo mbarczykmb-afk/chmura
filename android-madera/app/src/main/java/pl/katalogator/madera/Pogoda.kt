@@ -6,7 +6,7 @@ import okhttp3.Request
 import java.io.IOException
 import java.util.Locale
 
-/** Prognoza na jeden dzień dla początku szlaku (godziny w minutach od północy, czas Madery). */
+/** Prognoza na jeden dzień dla początku szlaku (godziny w minutach od północy, czas lokalny). */
 data class Prognoza(val kod: Int, val tMin: Int, val tMax: Int, val opadProc: Int, val opadMm: Double, val porywy: Int, val wschod: Int = 0, val zachod: Int = 0) {
     /** 0 = świetnie, 10 = nie wychodź. */
     val ryzyko: Int get() = ((if (kod >= 95) 5 else 0) + (when { opadMm >= 15 -> 6; opadMm >= 6 -> 4; opadMm >= 2 -> 2; opadProc >= 60 -> 1; else -> 0 }) +
@@ -26,7 +26,7 @@ object Pogoda {
         if (grupy.isEmpty()) return emptyMap()
         fun wsp(f: (Punkt) -> Double) = grupy.joinToString(",") { String.format(Locale.US, "%.3f", f(it[0].punkty[0][0])) }
         val u = "$adres?latitude=${wsp { it.lat }}&longitude=${wsp { it.lon }}&daily=weather_code,temperature_2m_min,temperature_2m_max,precipitation_probability_max,precipitation_sum,wind_gusts_10m_max,sunrise,sunset" +
-            "&timezone=Atlantic%2FMadeira&start_date=$data&end_date=$data"
+            "&timezone=${WYSPA.strefa.replace("/", "%2F")}&start_date=$data&end_date=$data"
         return http.newCall(Request.Builder().url(u).build()).execute().use { r ->
             if (!r.isSuccessful) throw IOException("Serwis pogody odpowiedział błędem ${r.code}")
             val p = odczytaj(r.body!!.string()); if (p.size != grupy.size) throw IOException("Niepełna prognoza")

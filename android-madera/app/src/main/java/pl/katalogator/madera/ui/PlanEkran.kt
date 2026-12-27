@@ -39,37 +39,38 @@ fun EkranPlan(st: Stan, zmien: (Preferencje) -> Unit, planuj: (Boolean) -> Unit,
     LazyColumn(Modifier.fillMaxSize(), lista, contentPadding = PaddingValues(bottom = 28.dp)) {
         item {
             LazyRow(contentPadding = PaddingValues(16.dp, 10.dp, 16.dp, 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items((0..9).map { dzis.plusDays(it.toLong()) }) { d -> FilterChip(p.data == "$d", { zmien(p.copy(data = "$d")) }, { Text(dzien(d, dzis)) }) }
+                items((0..9).map { dzis.plusDays(it.toLong()) }) { d -> Filtrujacy(p.data == "$d", { zmien(p.copy(data = "$d")) }, dzien(d, dzis)) }
             }
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { Text("Nocleg:", Modifier.padding(top = 14.dp), style = MaterialTheme.typography.labelLarge) }
-                items(Planer.BAZY.keys.toList()) { b -> FilterChip(p.baza == b, { zmien(p.copy(baza = b)) }, { Text(b) }) }
+                items(Planer.BAZY.keys.toList()) { b -> Filtrujacy(p.baza == b, { zmien(p.copy(baza = b)) }, b) }
             }
             Column(Modifier.padding(horizontal = 16.dp)) {
                 Suwak("Wyjazd", Planer.godzina(p.wyjazd), p.wyjazd / 30f, 10f..26f, 15) { zmien(p.copy(wyjazd = it.roundToInt() * 30)) }
                 Suwak("Czas na wycieczkę", "${p.godzin} h", p.godzin.toFloat(), 3f..13f, 9) { zmien(p.copy(godzin = it.roundToInt())) }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Trudność:", style = MaterialTheme.typography.labelLarge)
-                    listOf(1 to "Łatwe", 2 to "Do średnich", 3 to "Wszystkie").forEach { (t, n) -> FilterChip(p.trudnosc == t, { zmien(p.copy(trudnosc = t)) }, { Text(n) }) }
+                if (WYSPA.rodzaje) Przelacznik(listOf("" to "Wszystko", "pieszy" to "Pieszo", "trail" to "Trail"), p.rodzaj, Modifier.fillMaxWidth().padding(vertical = 8.dp)) { zmien(p.copy(rodzaj = it)) }
+                Text("Trudność", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(1 to "Łatwe", 2 to "Do średnich", 3 to "Wszystkie").forEach { (t, n) -> Filtrujacy(p.trudnosc == t, { zmien(p.copy(trudnosc = t)) }, n) }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(p.tylkoNowe, { zmien(p.copy(tylkoNowe = !p.tylkoNowe)) }, { Text("Tylko nieprzebyte") }, leadingIcon = znak(p.tylkoNowe))
-                    FilterChip(p.bezplatne, { zmien(p.copy(bezplatne = !p.bezplatne)) }, { Text("Tylko bezpłatne") }, leadingIcon = znak(p.bezplatne))
-                    FilterChip(p.przystanki, { zmien(p.copy(przystanki = !p.przystanki)) }, { Text("Widoki i jedzenie") }, leadingIcon = znak(p.przystanki))
+                    Filtrujacy(p.tylkoNowe, { zmien(p.copy(tylkoNowe = !p.tylkoNowe)) }, "Tylko nieprzebyte")
+                    Filtrujacy(p.bezplatne, { zmien(p.copy(bezplatne = !p.bezplatne)) }, "Tylko bezpłatne")
+                    Filtrujacy(p.przystanki, { zmien(p.copy(przystanki = !p.przystanki)) }, "Widoki i jedzenie")
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                if (WYSPA.ifcn) Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Osoby powyżej 12 lat (spoza Madery)", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     IconButton({ zmien(p.copy(osob = (p.osob - 1).coerceAtLeast(1))) }) { Icon(Icons.Default.RemoveCircleOutline, "Mniej osób") }
                     Text("${p.osob}", fontWeight = FontWeight.Bold); IconButton({ zmien(p.copy(osob = (p.osob + 1).coerceAtMost(12))) }) { Icon(Icons.Default.AddCircleOutline, "Więcej osób") }
                 }
                 var z by rememberSaveable { mutableStateOf(p.zyczenia) }
-                OutlinedTextField(z, { z = it.take(500); zmien(p.copy(zyczenia = z)) }, Modifier.fillMaxWidth(), placeholder = { Text("Życzenia dla AI, np. wodospady, bez tuneli, kawa z widokiem") }, minLines = 1, maxLines = 3, shape = RoundedCornerShape(16.dp))
+                OutlinedTextField(z, { z = it.take(500); zmien(p.copy(zyczenia = z)) }, Modifier.fillMaxWidth(), placeholder = { Text("Życzenia dla AI, np. ${if (WYSPA.ifcn) "wodospady, bez tuneli" else "plaża po trasie, bez stromych zejść"}, kawa z widokiem") }, minLines = 1, maxLines = 3, shape = RoundedCornerShape(16.dp))
                 Spacer(Modifier.height(12.dp))
                 Button({ if (st.maKluczAI) planuj(true) else kluczOkno = true }, Modifier.fillMaxWidth().height(54.dp), enabled = !st.planTrwa, shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant), contentPadding = PaddingValues()) {
-                    Box(Modifier.fillMaxSize().then(if (st.planTrwa) Modifier else Modifier.background(Brush.horizontalGradient(listOf(Zielen, Color(0xFF16808A), Color(0xFF6A4FB3))))), Alignment.Center) {
+                    Box(Modifier.fillMaxSize().then(if (st.planTrwa) Modifier else Modifier.background(Brush.horizontalGradient(listOf(Zielen, Blekit)))), Alignment.Center) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (st.planTrwa) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.5.dp) else Icon(Icons.Default.AutoAwesome, null, tint = Color.White)
+                            if (st.planTrwa) LoadingIndicator(Modifier.size(32.dp)) else Icon(Icons.Default.AutoAwesome, null, tint = Color.White)
                             Spacer(Modifier.width(10.dp)); Text(st.planEtap ?: "Zaplanuj z AI", color = if (st.planTrwa) MaterialTheme.colorScheme.onSurfaceVariant else Color.White, fontWeight = FontWeight.Bold)
                         }
                     }
@@ -82,17 +83,16 @@ fun EkranPlan(st: Stan, zmien: (Preferencje) -> Unit, planuj: (Boolean) -> Unit,
                 st.planBlad?.let { Surface(Modifier.fillMaxWidth(), RoundedCornerShape(12.dp), MaterialTheme.colorScheme.errorContainer) { Text(it, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onErrorContainer) } }
             }
         }
-        if (st.plany.isEmpty() && !st.planTrwa) item { Text("Wybierz dzień i nocleg, a aplikacja ułoży trasę z dojazdami, parkingami, prognozą i kosztem. Bez AI też działa.", Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (st.plany.isEmpty() && !st.planTrwa) item { Text("Wybierz dzień i nocleg, a aplikacja ułoży trasę z dojazdami, parkingami, prognozą i ciekawymi miejscami po drodze. Bez AI też działa.", Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         itemsIndexed(st.plany, key = { i, x -> "$i${x.tytul}${x.zrodlo}" }) { i, x -> KartaPlanu(x, st, Modifier.padding(16.dp, 10.dp).wjazd(i), i == 0, otworz) }
         if (st.plany.isNotEmpty()) item {
             TextButton({ wiecej = !wiecej }, Modifier.padding(horizontal = 8.dp)) { Text("Skąd te dane?") }
-            AnimatedVisibility(wiecej) { Text("Dojazdy to szacunek z odległości, bez korków; sprawdź je w nawigacji. Czasy marszu są orientacyjne. Prognoza: Open-Meteo (CC BY 4.0). Ceny: taksy IFCN ${Cennik.ROK}, stan z ${data(Cennik.STAN)}. " +
+            AnimatedVisibility(wiecej) { Text("Dojazdy to szacunek z odległości, bez korków; sprawdź je w nawigacji. Czasy marszu są orientacyjne. Prognoza: Open-Meteo (CC BY 4.0). ${if (WYSPA.ifcn) "Ceny: taksy IFCN ${Cennik.ROK}, stan z ${data(Cennik.STAN)}. " else ""}" +
                 "AI wybiera tylko z listy otwartych szlaków i miejsc z Twojego przewodnika, a godziny i koszty liczy aplikacja.", Modifier.padding(20.dp, 0.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }
 
-private fun znak(t: Boolean): (@Composable () -> Unit)? = if (t) ({ Icon(Icons.Default.Check, null, Modifier.size(18.dp)) }) else null
 
 @Composable
 private fun Suwak(n: String, w: String, v: Float, zakres: ClosedFloatingPointRange<Float>, kroki: Int, zmiana: (Float) -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
@@ -120,27 +120,27 @@ private fun PanelKlucza(jest: Boolean, zamknij: () -> Unit, zapisz: (String) -> 
 @Composable
 private fun KartaPlanu(x: PlanDnia, st: Stan, m: Modifier, rozwin: Boolean, otworz: (Etap) -> Unit) {
     var otwarta by rememberSaveable { mutableStateOf(rozwin) }; val ctx = LocalContext.current; val p = x.prefs
-    Card(m.fillMaxWidth().animateContentSize(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer), elevation = CardDefaults.cardElevation(3.dp)) {
-        Column(Modifier.fillMaxWidth().clickable { otwarta = !otwarta }.background(Brush.linearGradient(if (x.zrodlo.startsWith("AI")) listOf(Color(0xFF17614A), Color(0xFF17747E), Color(0xFF5B479C)) else listOf(Color(0xFF1C5E3D), Color(0xFF3C8A60)))).padding(16.dp)) {
+    Card(m.fillMaxWidth().animateContentSize(), shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Column(Modifier.fillMaxWidth().clickable { otwarta = !otwarta }.background(Brush.linearGradient(if (x.zrodlo.startsWith("AI")) listOf(Ciemna, Blekit) else listOf(Ciemna, Zielen))).padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (x.zrodlo.startsWith("AI")) Icons.Default.AutoAwesome else Icons.Default.Route, null, Modifier.size(16.dp), Color.White); Spacer(Modifier.width(6.dp))
                 Text(x.zrodlo + if (p.data.isNotEmpty()) " · ${data(p.data)}" else "", Modifier.weight(1f), color = Color.White.copy(alpha = .85f), style = MaterialTheme.typography.labelMedium)
                 Icon(if (otwarta) Icons.Default.ExpandLess else Icons.Default.ExpandMore, if (otwarta) "Zwiń" else "Rozwiń", tint = Color.White)
             }
-            Text(x.tytul, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text("${Planer.godzina(p.wyjazd)}–${Planer.godzina(x.powrot)}  ·  " + (if (x.kosztOsoba == 0.0) "bez opłat za szlaki" else "opłaty za szlaki: ${zl(x.kosztOsoba * p.osob)} (${liczba(p.osob, "osoba", "osoby", "osób")})"), color = Color.White, fontWeight = FontWeight.Medium)
+            Text(x.tytul, color = Color.White, style = MaterialTheme.typography.headlineSmall)
+            Text("${Planer.godzina(p.wyjazd)}–${Planer.godzina(x.powrot)}  ·  " + (if (!WYSPA.ifcn) "szczegóły wstępu przy trasach" else if (x.kosztOsoba == 0.0) "bez opłat za szlaki" else "opłaty za szlaki: ${zl(x.kosztOsoba * p.osob)} (${liczba(p.osob, "osoba", "osoby", "osób")})"), color = Color.White, fontWeight = FontWeight.Medium)
             if (x.pogoda.isNotEmpty()) Text(x.pogoda.replaceFirstChar { it.uppercase() }, color = Color.White.copy(alpha = .9f), style = MaterialTheme.typography.bodySmall)
         }
         if (otwarta) Column(Modifier.padding(16.dp)) {
             if (x.opis.isNotEmpty()) Text(x.opis, Modifier.padding(bottom = 10.dp))
-            for (o in x.ostrzezenia) Row(Modifier.padding(bottom = 8.dp)) { Icon(Icons.Default.Warning, null, Modifier.size(18.dp), Bursztyn); Spacer(Modifier.width(8.dp)); Text(o, style = MaterialTheme.typography.bodyMedium) }
+            for (o in x.ostrzezenia) Row(Modifier.padding(bottom = 8.dp)) { Icon(Icons.Default.Warning, null, Modifier.size(18.dp), MaterialTheme.colorScheme.tertiary); Spacer(Modifier.width(8.dp)); Text(o, style = MaterialTheme.typography.bodyMedium) }
             Os(Icons.Default.Hotel, Zielen, "${Planer.godzina(p.wyjazd)}  ${p.baza}", "Wyjazd", false)
             for (e in x.etapy) {
                 if (e.dojazdMin > 0) Dojazd(e.dojazdMin, e.dojazdKm)
-                val s = if (e.szlak) st.szlak(e.id) else null; val k = if (s == null) Kategoria.z(st.przewodnik.miejsca.find { "${it.id}" == e.id }?.kategoria ?: "") else null
+                val s = if (e.szlak) st.szlak(e.id) else null; val cie = st.ciekawe.find { it.id == e.id }; val k = if (s == null && cie == null) Kategoria.z(st.przewodnik.miejsca.find { "${it.id}" == e.id }?.kategoria ?: "") else null
                 val park = s?.parkingi?.firstOrNull()
-                Os(if (k == null) Icons.Default.Hiking else ikona(k), if (k == null) Zielen else kolor(k), "${Planer.godzina(e.przyjazd)}  ${s?.ref?.plus(" ").orEmpty()}${e.nazwa}",
-                    listOfNotNull(czas(e.trwa) + if (e.szlak) " z przygotowaniem" else "", s?.let { km(it.kmRazem) }, s?.let { if (it.platny) zl(Cennik.cena(it)) else "bezpłatny" }, if (e.powrotNaStart > 0) "potem ok. ${czas(e.powrotNaStart)} na powrót do auta" else null).joinToString(" · "), true,
+                Os(if (cie != null) ikona(Dzial.z(cie.kategoria)) else if (k == null) Icons.Default.Hiking else ikona(k), if (cie != null) Bursztyn else if (k == null) Zielen else kolor(k), "${Planer.godzina(e.przyjazd)}  ${s?.ref?.plus(" ").orEmpty()}${e.nazwa}",
+                    listOfNotNull(czas(e.trwa) + if (e.szlak) " z przygotowaniem" else "", s?.let { km(it.kmRazem) }, s?.takeIf { WYSPA.ifcn }?.let { if (it.platny) zl(Cennik.cena(it)) else "bezpłatny" }, if (e.powrotNaStart > 0) "potem ok. ${czas(e.powrotNaStart)} na powrót do auta" else null).joinToString(" · "), true,
                     { otworz(e) }, { nawiguj(ctx, e.punkt) }) {
                     if (park != null) Text("Parking: ${park.adres.ifEmpty { kodPlus(park.punkt) }}", style = MaterialTheme.typography.bodySmall)
                     if (e.uwaga.isNotEmpty()) Text(e.uwaga, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

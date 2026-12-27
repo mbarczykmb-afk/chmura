@@ -1,4 +1,4 @@
-name: Moja Madera (Android)
+name: Aplikacje na telefon (Android)
 
 on:
   push:
@@ -14,6 +14,13 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # Dwie osobne aplikacje ze wspólnym kodem: błąd jednej nie zatrzymuje drugiej
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { wyspa: madera, duza: Madera, nazwa: "Moja Madera" }
+          - { wyspa: majorka, duza: Majorka, nazwa: "Moja Majorka" }
     defaults: { run: { working-directory: android-madera } }
     env:
       KLUCZ_B64: ${{ secrets.MADERA_KLUCZ_B64 }}
@@ -23,18 +30,20 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: "8.14.3" }
+        with: { gradle-version: "9.9.4" }
+      - name: Android SDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" > /dev/null || true
       - name: Testy
-        run: gradle --console=plain :app:testDebugUnitTest
+        run: gradle --console=plain :app:test${{ matrix.duza }}DebugUnitTest
       - name: Wersja i opis zmian
         id: w
         run: |
           python3 - <<'PY'
           import json, os, re
-          w = re.search(r'versionName = "([^"]+)"', open("app/build.gradle.kts").read())[1]
-          z = json.load(open("app/src/main/assets/zmiany.json"))[0]
+          w = re.search(r'create\("${{ matrix.wyspa }}"\).*?versionName = "([^"]+)"', open("app/build.gradle.kts").read())[1]
+          z = json.load(open("app/src/${{ matrix.wyspa }}/assets/zmiany.json"))[0]
           assert z["wersja"] == w, "Pierwszy wpis w zmiany.json musi opisywać bieżącą wersję"
-          open("opis.md", "w").write("Moja Madera na Androida — pobierz plik APK i otwórz go na telefonie.\n\n" + "\n".join("- " + x for x in z["zmiany"]) + "\n")
+          open("opis.md", "w").write("${{ matrix.nazwa }} na Androida — pobierz plik APK i otwórz go na telefonie.\n\n" + "\n".join("- " + x for x in z["zmiany"]) + "\n")
           print("wersja=" + w, file=open(os.environ["GITHUB_OUTPUT"], "a"))
           PY
       # Bez stałego klucza telefon nie przyjąłby aktualizacji, więc bez niego nic nie publikujemy.
@@ -42,21 +51,21 @@ jobs:
         if: env.KLUCZ_B64 != ''
         run: |
           echo "$KLUCZ_B64" | base64 -d > "$RUNNER_TEMP/madera.jks"
-          MADERA_KLUCZ="$RUNNER_TEMP/madera.jks" gradle --console=plain :app:assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk "MojaMadera-${{ steps.w.outputs.wersja }}.apk"
+          MADERA_KLUCZ="$RUNNER_TEMP/madera.jks" gradle --console=plain :app:assemble${{ matrix.duza }}Release
+          cp app/build/outputs/apk/${{ matrix.wyspa }}/release/app-${{ matrix.wyspa }}-release.apk "Moja${{ matrix.duza }}-${{ steps.w.outputs.wersja }}.apk"
       - name: Czy ta wersja jest już wydana
         if: env.KLUCZ_B64 != ''
         id: jest
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release view "madera-v${{ steps.w.outputs.wersja }}" --repo "${{ github.repository }}" > /dev/null 2>&1 && echo "tak=1" >> "$GITHUB_OUTPUT" || true
+        run: gh release view "${{ matrix.wyspa }}-v${{ steps.w.outputs.wersja }}" --repo "${{ github.repository }}" > /dev/null 2>&1 && echo "tak=1" >> "$GITHUB_OUTPUT" || true
       # prerelease: Katalogator na Windows bierze „latest” z tego repozytorium — nie może trafić na aplikację na telefon
       - name: Wydanie
         if: env.KLUCZ_B64 != '' && steps.jest.outputs.tak != '1'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: madera-v${{ steps.w.outputs.wersja }}
-          name: Moja Madera ${{ steps.w.outputs.wersja }}
+          tag_name: ${{ matrix.wyspa }}-v${{ steps.w.outputs.wersja }}
+          name: ${{ matrix.nazwa }} ${{ steps.w.outputs.wersja }}
           body_path: android-madera/opis.md
           prerelease: true
           make_latest: "false"
-          files: android-madera/MojaMadera-*.apk
+          files: android-madera/Moja${{ matrix.duza }}-*.apk

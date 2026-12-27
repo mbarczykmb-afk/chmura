@@ -19,16 +19,16 @@ class Gemini(http: OkHttpClient, private val klucz: String, private val adres: S
         val k = planer.kandydaci(p).ifEmpty { throw IOException("Żaden otwarty szlak nie pasuje do tych ustawień.") }
         val m = if (p.przystanki) planer.miejscaDlaAI(k) else emptyList()
         val (model, tekst) = zapytaj(polecenie(planer, st, p, k, m))
-        return odczytaj(tekst, planer, p, k, m, model)
+        return odczytaj(tekst, planer, p, k, m, model, if (p.przystanki) planer.ciekaweDlaAI(k) else emptyList())
     }
 
-    fun odczytaj(tekst: String, planer: Planer, p: Preferencje, k: List<Szlak>, m: List<Miejsce>, model: String): PlanDnia {
+    fun odczytaj(tekst: String, planer: Planer, p: Preferencje, k: List<Szlak>, m: List<Miejsce>, model: String, c: List<Ciekawe> = emptyList()): PlanDnia {
         val o = runCatching { Json.parseToJsonElement(tekst.trim().removePrefix("```json").removeSuffix("```")).jsonObject }.getOrNull() ?: throw IOException("AI odpowiedziało w nieczytelny sposób. Spróbuj ponownie.")
         fun t(j: JsonObject, n: String) = (j[n] as? JsonPrimitive)?.contentOrNull.orEmpty().trim()
         val znane = k.map { it.id }.toSet(); val miejsca = m.map { "${it.id}" }.toSet()
         val przyst = (o["etapy"] as? JsonArray).orEmpty().mapNotNull { e ->
             val j = e as? JsonObject ?: return@mapNotNull null; val id = t(j, "id")
-            when { id in znane -> Przystanek("szlak", id, t(j, "uwaga").take(300)); id.removePrefix("m") in miejsca && id.startsWith("m") -> Przystanek("miejsce", id.removePrefix("m"), t(j, "uwaga").take(300)); else -> null }
+            when { c.any { it.id == id } -> Przystanek("miejsce", id, t(j, "uwaga").take(300)); id in znane -> Przystanek("szlak", id, t(j, "uwaga").take(300)); id.removePrefix("m") in miejsca && id.startsWith("m") -> Przystanek("miejsce", id.removePrefix("m"), t(j, "uwaga").take(300)); else -> null }
         }.take(8)
         val rady = (o["rady"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.take(300) }.filter { it.isNotEmpty() }.take(5)
         return planer.rozpisz(t(o, "tytul").take(80).ifEmpty { "Plan dnia" }, przyst, p, t(o, "uzasadnienie").take(900), rady, "AI ($model)")
@@ -36,19 +36,22 @@ class Gemini(http: OkHttpClient, private val klucz: String, private val adres: S
     }
 
     fun polecenie(planer: Planer, st: Stan, p: Preferencje, k: List<Szlak>, m: List<Miejsce>): String = buildString {
-        appendLine("Ułóż po polsku plan jednodniowej wycieczki samochodem i pieszo po Maderze. Wybieraj WYŁĄCZNIE punkty z list poniżej i podawaj ich dokładne id.")
+        appendLine("Ułóż po polsku plan jednodniowej wycieczki ${if (p.rodzaj == "trail") "samochodem i trailowo (biegi górskie)" else "samochodem i pieszo"} ${WYSPA.naWyspie}. Wybieraj WYŁĄCZNIE punkty z list poniżej i podawaj ich dokładne id.")
         appendLine("Data: ${p.data}. Nocleg i powrót: ${p.baza}. Wyjazd: ${Planer.godzina(p.wyjazd)}. Czas na cały dzień z dojazdami: ${p.godzin} h. Najwyższa trudność: ${p.trudnosc} z 3. Osób: ${p.osob}.")
         if (p.zyczenia.isNotBlank()) appendLine("Życzenia: ${p.zyczenia.take(500)}")
-        appendLine("Zasady: zwykle 1–3 szlaki, w kolejności jazdy, blisko siebie; suma marszu i dojazdów ma się zmieścić w czasie. Unikaj szlaków ze złą prognozą. Szlaki w jedną stronę wymagają taksówki na powrót. " +
+        appendLine("Zasady: zwykle 1–3 szlaki, w kolejności jazdy, blisko siebie; suma marszu i dojazdów ma się zmieścić w czasie. ${if (WYSPA.rodzaje) "Bieg trailowy wybieraj najwyżej jeden i bez drugiej trasy. " else ""}Unikaj szlaków ze złą prognozą. Szlaki w jedną stronę wymagają taksówki na powrót. " +
             "Nie podawaj godzin, cen, numerów telefonów ani informacji, których nie ma na listach – godziny i koszty policzy aplikacja. Uwaga do etapu: jedno krótkie zdanie, dlaczego warto albo o czym pamiętać.")
         appendLine("SZLAKI (id | nazwa | start | km razem | minuty marszu | trudność | jazda z noclegu min | uwagi | prognoza):")
         val dom = Planer.BAZY[p.baza] ?: Planer.BAZY.values.first()
         for (s in k) appendLine(listOf(s.id, "${s.ref} ${s.nazwa}", s.start, s.kmRazem, s.czasMin, s.trudnosc, Planer.jazda(dom, planer.start(s)!!).first,
-            listOfNotNull(if (planer.wJednaStrone(s)) "w jedną stronę do: ${s.meta}" else null, if (st.przejscia[s.id]?.zaliczony == true) "już przebyty" else null, if (s.uwaga.isNotEmpty()) "są uwagi zarządcy" else null).joinToString("; "),
+            listOfNotNull(if (s.rodzaj == "trail") "bieg trailowy" else null, if (planer.wJednaStrone(s)) "w jedną stronę do: ${s.meta}" else null, if (st.przejscia[s.id]?.zaliczony == true) "już przebyty" else null, if (s.uwaga.isNotEmpty()) "są uwagi zarządcy" else null).joinToString("; "),
             planer.prognoza(s)?.opis() ?: "brak").joinToString(" | "))
+        if (p.przystanki) { appendLine("CIEKAWE MIEJSCA (id | nazwa | rodzaj):"); appendLine(ciekawe(planer, k)) }
         if (m.isNotEmpty()) { appendLine("MIEJSCA na przystanek (id | nazwa | rodzaj | najbliższy szlak):")
             for (x in m) appendLine("m${x.id} | ${x.nazwa.take(60)} | ${x.kategoria} | ${k.minByOrNull { odleglosc(planer.start(it)!!, x.punkt!!) }!!.id}") }
     }
+
+    private fun ciekawe(planer: Planer, k: List<Szlak>) = planer.ciekaweDlaAI(k).joinToString("\n") { "${it.id} | ${it.nazwa} | ${Dzial.z(it.kategoria).nazwa}" }
 
     private val SCHEMAT = buildJsonObject {
         fun s(n: String) = buildJsonObject { put("type", n) }

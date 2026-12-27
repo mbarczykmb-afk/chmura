@@ -13,10 +13,10 @@ import java.io.IOException
 @Serializable data class Zmiany(val wersja: String, val data: String = "", val zmiany: List<String> = emptyList())
 data class NowaWersja(val wersja: String, val zmiany: List<String>, val apk: String, val strona: String)
 
-/** Wydania aplikacji leżą w repozytorium Katalogatora pod tagami „madera-v…” (osobno od wydań programu na Windows). */
+/** Wydania aplikacji leżą w repozytorium Katalogatora pod tagami „madera-v…” i „majorka-v…” (osobno od wydań programu na Windows). */
 object Aktualizacje {
     const val ADRES = "https://api.github.com/repos/mbarczykmb-afk/chmura/releases?per_page=50"
-    private const val TAG = "madera-v"
+    private val TAG = WYSPA.tag
 
     @Serializable private data class Plik(val name: String, @SerialName("browser_download_url") val url: String)
     @Serializable private data class Wydanie(@SerialName("tag_name") val tag: String, val draft: Boolean = false, val body: String? = null, @SerialName("html_url") val strona: String = "", val assets: List<Plik> = emptyList())
@@ -43,7 +43,7 @@ object Aktualizacje {
 
     /** Pobiera APK i otwiera systemowy instalator; Android sam sprawdza, czy podpis jest ten sam co w zainstalowanej wersji. */
     fun pobierzIZainstaluj(ctx: Context, http: OkHttpClient, w: NowaWersja, postep: (Int) -> Unit) {
-        val f = File(ctx.cacheDir, "aktualizacja").apply { deleteRecursively(); mkdirs() }; val cel = File(f, "MojaMadera-${w.wersja}.apk")
+        val f = File(ctx.cacheDir, "aktualizacja").apply { deleteRecursively(); mkdirs() }; val cel = File(f, "${WYSPA.aplikacja.replace(" ", "")}-${w.wersja}.apk")
         http.newCall(Request.Builder().url(w.apk).build()).execute().use { r ->
             if (!r.isSuccessful) throw IOException("Pobieranie nie powiodło się (${r.code})")
             val b = r.body!!; val razem = b.contentLength(); var n = 0L; var ost = -1

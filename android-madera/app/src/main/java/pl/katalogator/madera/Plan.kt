@@ -16,7 +16,7 @@ object Cennik {
     const val JEDEN = 4.5; const val PR1 = 10.5; const val DZIEN = 9.0; const val TRZY_DNI = 22.5; const val TYDZIEN = 52.5
     private val W_CENIE_PR1 = setOf("PR 1", "PR 1.1", "PR 1.2", "PR 1.3")
 
-    fun cena(s: Szlak): Double = when { !s.platny -> 0.0; s.ref == "PR 1" -> PR1; else -> JEDEN }
+    fun cena(s: Szlak): Double = when { !WYSPA.ifcn -> 0.0; !s.platny -> 0.0; s.ref == "PR 1" -> PR1; else -> JEDEN }
 
     /** Koszt dnia na osobę: bilet PR 1 obejmuje PR 1.1–1.3, a dwa lub więcej innych szlaków to taksa dzienna. */
     fun dzien(szlaki: List<Szlak>): Double {
@@ -35,8 +35,8 @@ fun kodPlus(p: Punkt): String {
 }
 
 @Serializable data class Preferencje(
-    val data: String = "", val baza: String = "Funchal", val wyjazd: Int = 8 * 60, val godzin: Int = 8, val trudnosc: Int = 2,
-    val tylkoNowe: Boolean = true, val bezplatne: Boolean = false, val przystanki: Boolean = true, val osob: Int = 2, val zyczenia: String = "",
+    val data: String = "", val baza: String = "", val wyjazd: Int = 8 * 60, val godzin: Int = 8, val trudnosc: Int = 2,
+    val tylkoNowe: Boolean = true, val bezplatne: Boolean = false, val przystanki: Boolean = true, val osob: Int = 2, val rodzaj: String = "", val zyczenia: String = "",
 )
 @Serializable data class Etap(
     val rodzaj: String, val id: String, val nazwa: String, val lat: Double, val lon: Double, val dojazdMin: Int = 0, val dojazdKm: Int = 0,
@@ -52,28 +52,27 @@ data class Przystanek(val rodzaj: String, val id: String, val uwaga: String = ""
 /** Układa dzień: dobiera szlaki do czasu, kondycji i pogody, a godziny, dojazdy i koszty zawsze liczy sam (także dla planu od AI). */
 class Planer(private val st: Stan, private val pogoda: Map<String, Prognoza> = emptyMap()) {
     companion object {
-        val BAZY = linkedMapOf("Funchal" to Punkt(32.6500, -16.9086), "Caniço" to Punkt(32.6512, -16.8470), "Santa Cruz" to Punkt(32.6880, -16.7920), "Machico" to Punkt(32.7190, -16.7670),
-            "Santana" to Punkt(32.8050, -16.8810), "São Vicente" to Punkt(32.8030, -17.0430), "Porto Moniz" to Punkt(32.8670, -17.1700), "Calheta" to Punkt(32.7200, -17.1800), "Ribeira Brava" to Punkt(32.6730, -17.0640))
+        val BAZY get() = WYSPA.bazy
         /** Szacunek jazdy samochodem: drogi są kręte, więc dłuższe od linii prostej, a średnia prędkość niewielka. */
         fun jazda(a: Punkt, b: Punkt): Pair<Int, Int> {
             val prosta = odleglosc(a, b) / 1000; if (prosta < .25) return 0 to 0
             val km = prosta * 1.5; return ((km / 42 * 60 + 4) / 5).roundToInt().coerceAtLeast(1) * 5 to km.roundToInt().coerceAtLeast(1)
         }
         fun godzina(m: Int) = "%d:%02d".format(m / 60 % 24, m % 60)
-        private val CZAS_MIEJSCA = mapOf("miradouro" to 25, "kawiarnie" to 40, "restauracje" to 70, "plaze" to 90, "wodospady" to 30, "atrakcje" to 60)
+        private val CZAS_MIEJSCA = mapOf("historia" to 60, "przyroda" to 45, "ciekawostki" to 40, "widoki" to 25, "miasteczka" to 60, "miradouro" to 25, "kawiarnie" to 40, "restauracje" to 70, "plaze" to 90, "wodospady" to 30, "atrakcje" to 60)
         private const val PRZERWA = 15       // parkowanie, buty, zdjęcia
     }
 
     fun start(s: Szlak): Punkt? = s.parkingi.firstOrNull()?.punkt ?: s.punkty.firstOrNull()?.firstOrNull()
     private fun koniec(s: Szlak) = s.punkty.lastOrNull()?.lastOrNull()
-    fun wJednaStrone(s: Szlak): Boolean { val a = s.punkty.firstOrNull()?.firstOrNull() ?: return false; return !s.tamIzPowrotem && koniec(s)?.let { odleglosc(a, it) > 500 } == true }
+    fun wJednaStrone(s: Szlak): Boolean { val a = s.punkty.firstOrNull()?.firstOrNull() ?: return false; return !s.tamIzPowrotem && !s.petla && koniec(s)?.let { odleglosc(a, it) > 500 } == true }
     /** Czas na szlaku razem z dotarciem z końca do samochodu (taksówka), gdy szlak prowadzi w jedną stronę. */
     private fun powrotNaStart(s: Szlak) = if (wJednaStrone(s)) jazda(koniec(s)!!, start(s)!!).first + 20 else 0
     fun prognoza(s: Szlak) = pogoda[s.id]
 
     fun kandydaci(p: Preferencje): List<Szlak> = st.pr.filter { s ->
-        s.otwarty && !s.portoSanto && s.trudnosc in 1..p.trudnosc && s.czasMin > 0 && start(s) != null && s.dojscie.isEmpty() &&
-            (!p.tylkoNowe || st.przejscia[s.id]?.zaliczony != true) && (!p.bezplatne || Cennik.cena(s) == 0.0) && s.czasMin + 60 <= p.godzin * 60
+        s.otwarty && !s.portoSanto && s.trudnosc in 1..p.trudnosc && s.czasMin > 0 && start(s) != null && s.dojscie.isEmpty() && (p.rodzaj.isEmpty() || s.rodzaj == p.rodzaj) &&
+            (!p.tylkoNowe || st.przejscia[s.id]?.zaliczony != true) && (!p.bezplatne || (Cennik.cena(s) == 0.0 && s.oplata.isEmpty())) && s.czasMin + 60 <= p.godzin * 60
     }
 
     fun rozpisz(tytul: String, przystanki: List<Przystanek>, p: Preferencje, opis: String = "", rady: List<String> = emptyList(), zrodlo: String = "bez AI"): PlanDnia? {
@@ -81,7 +80,7 @@ class Planer(private val st: Stan, private val pogoda: Map<String, Prognoza> = e
         val etapy = przystanki.distinctBy { it.rodzaj + it.id }.mapNotNull { x ->
             val nazwa: String; val gdzie: Punkt; val trwa: Int; var naStart = 0
             if (x.rodzaj == "szlak") { val s = st.szlak(x.id) ?: return@mapNotNull null; nazwa = s.nazwa; gdzie = start(s) ?: return@mapNotNull null; naStart = powrotNaStart(s); trwa = s.czasMin + PRZERWA }
-            else { val m = st.przewodnik.miejsca.find { "${it.id}" == x.id } ?: return@mapNotNull null; nazwa = m.nazwa; gdzie = m.punkt ?: return@mapNotNull null; trwa = CZAS_MIEJSCA[m.kategoria] ?: 45 }
+            else { val c = st.ciekawe.find { it.id == x.id }; val m = st.przewodnik.miejsca.find { "${it.id}" == x.id }; nazwa = c?.nazwa ?: m?.nazwa ?: return@mapNotNull null; gdzie = c?.punkt ?: m?.punkt ?: return@mapNotNull null; trwa = CZAS_MIEJSCA[c?.kategoria ?: m?.kategoria] ?: 45 }
             val (min, km) = jazda(tu, gdzie); t += min; val e = Etap(x.rodzaj, x.id, nazwa, gdzie.lat, gdzie.lon, min, km, t, trwa, x.uwaga, naStart)
             t += trwa + naStart; tu = gdzie; e
         }
@@ -89,8 +88,9 @@ class Planer(private val st: Stan, private val pogoda: Map<String, Prognoza> = e
         val szl = etapy.filter { it.szlak }.mapNotNull { st.szlak(it.id) }; val wr = jazda(tu, dom).first; t += wr
         val najgorsza = szl.mapNotNull { prognoza(it) }.maxByOrNull { it.ryzyko }
         val ostrz = buildList {
-            for (s in szl) if (!s.otwarty) add("${s.ref} ${s.nazwa} jest teraz zamknięty.") else if (s.uwaga.isNotEmpty()) add("${s.ref}: IFCN podaje uwagi – przeczytaj je w opisie szlaku.")
+            for (s in szl) if (!s.otwarty) add("${s.ref} ${s.nazwa} jest teraz zamknięty.") else if (s.uwaga.isNotEmpty()) add("${s.ref}: IFCN podaje uwagi – przeczytaj je w opisie szlaku.") else if (s.oplata.isNotEmpty()) add("${s.nazwa}: ${s.oplata}")
             if (t - p.wyjazd > p.godzin * 60 + 20) add("Plan trwa ${(t - p.wyjazd) / 60} h ${(t - p.wyjazd) % 60} min, czyli dłużej niż wybrane ${p.godzin} h.")
+            if (szl.size > 1 && szl.any { it.rodzaj == "trail" }) add("Bieg i druga trasa jednego dnia to duży wysiłek: razem ${pl.katalogator.madera.ui.km((szl.sumOf { it.kmRazem } * 10).roundToInt() / 10.0)}.")
             val zach = najgorsza?.zachod ?: 0; val ost = etapy.last { it.szlak }
             if (zach > 0 && ost.przyjazd + ost.trwa > zach - 30) add("Ostatni szlak kończy się blisko zachodu słońca (${godzina(zach)}) – zabierz czołówkę albo wyjedź wcześniej.")
             if (najgorsza != null && najgorsza.ryzyko >= 6) add("Prognoza jest niekorzystna: ${najgorsza.opis()}. Sprawdź ją jeszcze raz rano.")
@@ -100,19 +100,22 @@ class Planer(private val st: Stan, private val pogoda: Map<String, Prognoza> = e
     }
 
     private fun wartosc(s: Szlak): Double = 12 + s.czasMin / 60.0 * 3 + (if (st.przejscia[s.id]?.zaliczony == true) -6 else 0) - (prognoza(s)?.ryzyko ?: 0) * 2.2 -
-        (if (wJednaStrone(s)) 6 else 0) - (if (s.uwaga.isNotEmpty()) 2 else 0) + (if (s.ref in listOf("PR 8", "PR 6", "PR 9", "PR 11", "PR 13", "PR 1")) 4 else 0)
+        (if (wJednaStrone(s)) 6 else 0) - (if (s.uwaga.isNotEmpty()) 2 else 0) + (if (s.ref in WYSPA.hity) 4 else 0)
 
     /** Do [ile] różnych propozycji bez internetu i bez AI. */
     fun zaproponuj(p: Preferencje, ile: Int = 3): List<PlanDnia> {
         val k = kandydaci(p).sortedByDescending { wartosc(it) }.take(24); val zestawy = ArrayList<List<Szlak>>()
         k.forEach { zestawy += listOf(it) }
-        for (a in k) for (b in k) if (a.id != b.id && a.meta != b.meta) { zestawy += listOf(a, b)
-            if (a.czasMin + b.czasMin <= 240) for (c in k) if (c.id != a.id && c.id != b.id && c.czasMin <= 90 && c.meta != a.meta && c.meta != b.meta) zestawy += listOf(a, b, c) }
+        // bieg trailowy to cały wysiłek dnia: nie łączymy go z drugą trasą
+        val piesze = k.filter { it.rodzaj != "trail" }
+        for (a in piesze) for (b in piesze) if (a.id != b.id && a.meta != b.meta) { zestawy += listOf(a, b)
+            if (a.czasMin + b.czasMin <= 240) for (c in piesze) if (c.id != a.id && c.id != b.id && c.czasMin <= 90 && c.meta != a.meta && c.meta != b.meta) zestawy += listOf(a, b, c) }
+        val zapas = if (p.przystanki) 110 else 45   // czas na widok, posiłek albo ciekawe miejsce
         val oceny = zestawy.mapNotNull { z ->
             val pl = rozpisz("", z.map { Przystanek("szlak", it.id) }, p) ?: return@mapNotNull null
             val dl = pl.powrot - p.wyjazd; val zostaje = p.godzin * 60 - dl; if (zostaje < 0) return@mapNotNull null
             val jazda = pl.etapy.sumOf { it.dojazdMin } + pl.powrotDojazd
-            Triple(z, pl, z.sumOf { wartosc(it) } - jazda / 7.0 - abs(zostaje - 45) / 14.0)
+            Triple(z, pl, z.sumOf { wartosc(it) } - jazda / 7.0 - abs(zostaje - zapas) / 14.0)
         }.sortedByDescending { it.third }
         val uzyte = HashSet<String>(); val wynik = ArrayList<PlanDnia>()
         for ((z, _, _) in oceny) {
@@ -128,7 +131,7 @@ class Planer(private val st: Stan, private val pogoda: Map<String, Prognoza> = e
     }
 
     private fun opis(z: List<Szlak>) = buildString {
-        append("${pl.katalogator.madera.ui.km((z.sumOf { it.kmRazem } * 10).roundToInt() / 10.0)} pieszo, ")
+        append("${pl.katalogator.madera.ui.km((z.sumOf { it.kmRazem } * 10).roundToInt() / 10.0)} ${if (z.any { it.rodzaj == "trail" }) "biegu" else "pieszo"}, ")
         append(if (z.maxOf { it.trudnosc } == 1) "łatwo" else if (z.maxOf { it.trudnosc } == 2) "umiarkowanie trudno" else "wymagająco")
         if (z.size > 1 && z.zipWithNext().all { (a, b) -> jazda(start(a)!!, start(b)!!).first <= 15 }) append(". Szlaki leżą blisko siebie, więc mało czasu spędzisz w samochodzie")
         append(".")
@@ -144,9 +147,17 @@ class Planer(private val st: Stan, private val pogoda: Map<String, Prognoza> = e
             val pl = rozpisz("", nowe, p) ?: continue
             if (pl.powrot - p.wyjazd <= p.godzin * 60) { l.clear(); l += nowe }
         }
+        // jedno ciekawe miejsce po drodze powrotnej
+        val dom = BAZY[p.baza] ?: BAZY.values.first(); val kon = start(z.last()) ?: return
+        st.ciekawe.filter { it.kategoria != "plaze" }.minByOrNull { odleglosc(it.punkt, kon) + odleglosc(it.punkt, dom) * .35 }?.takeIf { odleglosc(it.punkt, kon) < 12_000 }?.let { c ->
+            val nowe = l + Przystanek("miejsce", c.id); val pl = rozpisz("", nowe, p) ?: return@let
+            if (pl.powrot - p.wyjazd <= p.godzin * 60) { l.clear(); l += nowe }
+        }
     }
 
     /** Miejsca z przewodnika w pobliżu szlaków-kandydatów — tylko nazwy idą do AI, nigdy opisy. */
+    fun ciekaweDlaAI(k: List<Szlak>): List<Ciekawe> { val s = k.mapNotNull { start(it) }; return st.ciekawe.map { c -> c to (s.minOfOrNull { odleglosc(it, c.punkt) } ?: 1e9) }.filter { it.second < 12_000 }.sortedBy { it.second }.take(30).map { it.first } }
+
     fun miejscaDlaAI(k: List<Szlak>, ile: Int = 45): List<Miejsce> {
         val s = k.mapNotNull { start(it) }
         return st.przewodnik.miejsca.filter { it.punkt != null && it.kategoria in CZAS_MIEJSCA }.map { m -> m to (s.minOfOrNull { odleglosc(it, m.punkt!!) } ?: 1e9) }

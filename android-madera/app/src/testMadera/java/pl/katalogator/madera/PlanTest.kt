@@ -9,7 +9,7 @@ import java.io.File
 import java.io.IOException
 
 class PlanTest {
-    private val dane = JSON.decodeFromString<Szlaki>(File("src/main/assets/szlaki.json").readText())
+    private val dane = JSON.decodeFromString<Szlaki>(File("src/madera/assets/szlaki.json").readText())
     private fun pr(r: String) = dane.pr.first { it.ref == r }
     private val miejsca = listOf(Miejsce(1, "Kawiarnia X", kategoria = "kawiarnie", lat = 32.7360, lon = -16.8860, opis = "TAJNY OPIS"), Miejsce(2, "Miradouro Y", kategoria = "miradouro", lat = 32.7400, lon = -16.8900), Miejsce(3, "Bez położenia", kategoria = "kawiarnie"))
     private val st = Stan(pr = dane.pr.map { it.copy(otwarty = it.ref != "PR 9") }, inne = dane.inne, przewodnik = Przewodnik(miejsca = miejsca))

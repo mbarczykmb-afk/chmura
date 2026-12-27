@@ -41,6 +41,7 @@ import org.osmdroid.views.overlay.Overlay
 import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
 import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
 import pl.katalogator.madera.Punkt
+import pl.katalogator.madera.WYSPA
 import pl.katalogator.madera.Zdjecie
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -48,7 +49,7 @@ import kotlin.math.hypot
 data class Linia(val id: String, val odcinki: List<List<Punkt>>, val kolor: Int, val grubosc: Float = 5f, val przerywana: Boolean = false)
 data class Pinezka(val id: String, val punkt: Punkt, val kolor: Int, val znak: String = "", val opis: String = "")
 
-val MADERA = listOf(Punkt(32.62, -17.27), Punkt(32.88, -16.65))
+val CALA_WYSPA get() = WYSPA.obszar
 
 /** Jedna mapa dla całej aplikacji: linie szlaków, pinezki i grupowane zdjęcia. Obejrzane kafelki zostają w telefonie. */
 @Composable
@@ -58,7 +59,7 @@ fun Mapa(
     pinezki: List<Pinezka> = emptyList(),
     zdjecia: List<Zdjecie> = emptyList(),
     miniatura: (Zdjecie) -> String? = { null },
-    obszar: List<Punkt> = MADERA,
+    obszar: List<Punkt> = CALA_WYSPA,
     kluczObszaru: Any = Unit,
     rysujLinie: Boolean = false,
     naLinie: (String) -> Unit = {},
@@ -96,7 +97,7 @@ fun Mapa(
         cykl.addObserver(o); onDispose { cykl.removeObserver(o); mojePolozenie.disableMyLocation(); mapa.onDetach() }
     }
     val dopasuj = {
-        val p = obszar.ifEmpty { MADERA }
+        val p = obszar.ifEmpty { CALA_WYSPA }
         val b = BoundingBox(p.maxOf { it.lat }, p.maxOf { it.lon }, p.minOf { it.lat }, p.minOf { it.lon })
         if (p.size == 1) { mapa.controller.setZoom(15.5); mapa.controller.setCenter(GeoPoint(p[0].lat, p[0].lon)) }
         else mapa.zoomToBoundingBox(b.increaseByScale(1.15f), false, 40)

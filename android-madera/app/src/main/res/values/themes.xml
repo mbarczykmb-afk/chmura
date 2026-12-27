@@ -1,7 +1,6 @@
 <resources>
-    <color name="zielen">#1F6B45</color>
-    <style name="Motyw" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@color/zielen</item>
+        <style name="Motyw" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/tlo_ikony</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
