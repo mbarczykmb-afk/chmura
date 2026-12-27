@@ -28,7 +28,9 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17"; freeCompilerArgs += "-opt-in=androidx.compose.foundation.ExperimentalFoundationApi" }
     buildFeatures { compose = true; buildConfig = true }
-    testOptions.unitTests { isIncludeAndroidResources = true; all { it.maxHeapSize = "2g"; it.systemProperty("robolectric.pixelCopyRenderMode", "hardware") } }
+    testOptions.unitTests { isIncludeAndroidResources = true; all { it.maxHeapSize = "2g"; it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+        // oficjalne lustro Maven Central: główny serwer ogranicza liczbę pobrań (429) i testy ekranów nie ruszały
+        it.systemProperty("robolectric.dependency.repo.id", "lustro"); it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2") } }
 }
 
 dependencies {
