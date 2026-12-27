@@ -206,7 +206,7 @@ class Stan:
         elif akcja == "przerwij-generowanie":
             wyprawy.przerwij()
         elif akcja == "przewodnik":   # 🌴 PDF z przewodnikiem po Maderze → miejsca dla aplikacji na telefon
-            w = madera.importuj(self.katalog, str(dane.get("plik") or ""))
+            w = madera.importuj(self.katalog, str(dane.get("plik") or ""), str(dane.get("wyspa") or "madera"))
             if "blad" in w:
                 return w
         elif akcja == "przerwij-przewodnik":

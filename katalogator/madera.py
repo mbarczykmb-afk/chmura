@@ -1,6 +1,6 @@
-"""🌴 Dane dla aplikacji „Madera” na Androida: wyprawy i ślady z Podróży, zdjęcia z GPS i miejsca z przewodnika PDF.
+"""🌴 Dane dla aplikacji „Moja Madera” i „Moja Majorka” na Androida: wyprawy i ślady z Podróży, zdjęcia z GPS i miejsca z przewodnika PDF.
 
-Telefon dostaje wyłącznie to, co leży na Maderze i Porto Santo (OBSZAR), po PIN-ie i dopiero po włączeniu przełącznika
+Telefon dostaje wyłącznie to, co leży na wybranej wyspie (OBSZARY), po PIN-ie i dopiero po włączeniu przełącznika
 na komputerze. Przez most do domu (internet) dane wypraw i przewodnik nie wychodzą — patrz galeria.py.
 Przewodnik (np. kupiony e-book Couple Away) czytany jest z pliku użytkownika i zostaje na jego komputerze; w kodzie
 programu nie ma żadnej jego treści.
@@ -21,7 +21,7 @@ from pathlib import Path
 from . import plik_json, podroze
 
 LOG = logging.getLogger("katalogator.madera")
-OBSZAR = (32.38, 33.15, -17.32, -16.22)   # lat od–do, lon od–do: Madera i Porto Santo
+OBSZARY = {"madera": (32.38, 33.15, -17.32, -16.22), "majorka": (39.10, 40.00, 2.28, 3.52)}   # lat od–do, lon od–do; Madera z Porto Santo
 WERSJA = 1
 
 _stan = {"trwa": False, "etap": "", "zrobione": 0, "wszystkie": 0, "komunikat": "", "blad": ""}
@@ -29,15 +29,16 @@ _blokada = threading.Lock()
 _przerwij = threading.Event()
 
 
-def na_maderze(lat, lon) -> bool:
+def na_wyspie(lat, lon, wyspa: str = "madera") -> bool:
+    o = OBSZARY[wyspa]
     try:
-        return OBSZAR[0] <= float(lat) <= OBSZAR[1] and OBSZAR[2] <= float(lon) <= OBSZAR[3]
+        return o[0] <= float(lat) <= o[1] and o[2] <= float(lon) <= o[3]
     except (TypeError, ValueError):
         return False
 
 
-def folder(katalog) -> Path:
-    return Path(katalog) / "podroze" / "przewodnik"
+def folder(katalog, wyspa: str = "madera") -> Path:
+    return Path(katalog) / "podroze" / ("przewodnik" if wyspa == "madera" else f"przewodnik-{wyspa}")
 
 
 # --- wyprawy i ślady ------------------------------------------------------------------------------------------------------
@@ -47,8 +48,8 @@ def _pkt(p):
     return (p[0], p[1]) if isinstance(p, (list, tuple)) and len(p) >= 2 else (None, None)
 
 
-def _slad(punkty) -> list[list[float]]:
-    return [[round(float(a), 5), round(float(b), 5)] for a, b in map(_pkt, punkty or []) if na_maderze(a, b)]
+def _slad(punkty, wyspa: str) -> list[list[float]]:
+    return [[round(float(a), 5), round(float(b), 5)] for a, b in map(_pkt, punkty or []) if na_wyspie(a, b, wyspa)]
 
 
 def _km(v) -> float:
@@ -58,8 +59,8 @@ def _km(v) -> float:
         return 0.0
 
 
-def wyprawy(katalog) -> dict:
-    """Wyprawy na Maderę z zakładki Podróże: dni (km pieszo, marsze) i zapisane aktywności ze śladem."""
+def wyprawy(katalog, wyspa: str = "madera") -> dict:
+    """Wyprawy na wyspę z zakładki Podróże: dni (km pieszo, marsze) i zapisane aktywności ze śladem."""
     from . import slady
     try:
         dane = json.loads((podroze.folder_danych(katalog) / "sample-trips.json").read_text(encoding="utf-8"))
@@ -81,16 +82,16 @@ def wyprawy(katalog) -> dict:
         for d in t.get("days") or []:
             data, marsze = str(d.get("date") or "")[:10], []
             for e in d.get("events") or []:
-                if na_maderze(e.get("lat"), e.get("lon")):
+                if na_wyspie(e.get("lat"), e.get("lon"), wyspa):
                     tu = True
                 typ = str(e.get("activityType") or "")
                 if "WALK" in typ or "HIK" in typ or "RUN" in typ:
-                    a, b = _slad([e.get("startCoords")]), _slad([e.get("endCoords")])
+                    a, b = _slad([e.get("startCoords")], wyspa), _slad([e.get("endCoords")], wyspa)
                     if a or b:
                         tu = True
                         marsze.append({"km": round(_km(e.get("distanceMeters")) / 1000, 2), "od": (a or b)[0], "do": (b or a)[0]})
             for m in d.get("mountainTracks") or []:
-                s = _slad(m.get("polyline"))
+                s = _slad(m.get("polyline"), wyspa)
                 if s:
                     tu = True
                     dodaj(data, m.get("name"), "Hike", _km(m.get("distanceKm")), int(_km(m.get("durationMin"))), "podróże", s)
@@ -100,7 +101,7 @@ def wyprawy(katalog) -> dict:
         except (OSError, ValueError):
             pobrane = {}
         for a in (pobrane.get("aktywnosci") or []) if isinstance(pobrane, dict) else []:
-            s = _slad(a.get("pts"))
+            s = _slad(a.get("pts"), wyspa)
             if s:
                 tu = True
                 dodaj(str(a.get("start") or "")[:10], a.get("nazwa"), a.get("typ"), _km(a.get("km")), 0, a.get("zrodlo") or "", s)
@@ -111,14 +112,14 @@ def wyprawy(katalog) -> dict:
     return {"wersja": WERSJA, "wyprawy": sorted(wynik, key=lambda t: t["od"], reverse=True), "aktywnosci": akt}
 
 
-def zdjecia(g) -> dict:
-    """Zdjęcia i filmy z GPS na Maderze: [id, lat, lon, 1 = film, data]. Ukryte albumy pomija ten sam warunek co na mapie."""
+def zdjecia(g, wyspa: str = "madera") -> dict:
+    """Zdjęcia i filmy z GPS na wyspie: [id, lat, lon, 1 = film, data]. Ukryte albumy pomija ten sam warunek co na mapie."""
     w, arg = g._warunek()
     db = g._db()
     try:
         return {"punkty": [[r[0], round(r[1], 5), round(r[2], 5), 1 if r[3] == "film" else 0, (r[4] or "")[:16]] for r in db.execute(
             f"""SELECT rowid, lat, lon, rodzaj, data FROM pliki WHERE rodzaj IN ('zdjecie','film')
-                AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? {w} ORDER BY data DESC""", [*OBSZAR] + arg)]}
+                AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? {w} ORDER BY data DESC""", [*OBSZARY[wyspa]] + arg)]}
     finally:
         db.close()
 
@@ -386,7 +387,7 @@ def wsp_z_adresu(url: str) -> tuple[float, float] | None:
     for wz in (r"!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)", r"[?&](?:q|query|destination|ll|daddr)=(?:loc:)?(-?\d+\.\d+),\s*\+?(-?\d+\.\d+)",
                r"/(?:place|search|dir/)/?(-?\d+\.\d+),\+?(-?\d+\.\d+)", r"@(-?\d+\.\d+),(-?\d+\.\d+)"):
         for m in reversed(re.findall(wz, u)):
-            if na_maderze(*m):
+            if any(na_wyspie(*m, w) for w in OBSZARY):
                 return round(float(m[0]), 6), round(float(m[1]), 6)
     return None
 
@@ -412,9 +413,12 @@ def _nazwa_wlasna(t: str) -> str:
 
 def _zdanie(nazwa: str) -> bool:
     """Kawałek opisu, a nie nazwa miejsca („10 euro. W menu jest…”)."""
-    return len(nazwa) > 90 or bool(_W_ZDANIU.search(nazwa)) or len(nazwa.split()) > 9 or nazwa[:1].islower() or nazwa.rstrip()[-1:] == ","
+    return len(nazwa) > 90 or bool(_W_ZDANIU.search(nazwa)) or len(nazwa.split()) > 9 or nazwa[:1].islower() or nazwa.rstrip().endswith((",", "!")) \
+        or bool(re.match(r"(?:W tym miejscu|Sprawdź|Tutaj|Stąd|Drugie miejsce)\b", nazwa))
 
 
+_RODZAJE = {"levady": "Lewada", "veredy": "Szlak", "miradouro": "Punkt widokowy", "wodospady": "Wodospad", "plaze": "Plaża", "kawiarnie": "Kawiarnia",
+            "restauracje": "Restauracja", "atrakcje": "Atrakcja", "noclegi": "Nocleg", "szlaki": "Szlak"}
 _ADRES = re.compile(r"(?:Rua|R\.|Estrada|Estr\.|Caminho|Avenida|Av\.|Largo|Travessa|Beco|ER\s?\d|VE\s?\d)\b.*\d|\d{4}-\d{3}", re.I)
 
 
@@ -457,7 +461,7 @@ def wspolrzedne(url: str, pobierz=_naglowek_przekierowania, nazwy: list | None =
         dalej, tresc = pobierz(url)
         if not dalej:
             for m in re.findall(r"(3[23]\.\d{4,})(?:,|%2C)\s*(-1[67]\.\d{4,})", tresc):
-                if na_maderze(*m):
+                if any(na_wyspie(*m, w) for w in OBSZARY):
                     return round(float(m[0]), 6), round(float(m[1]), 6)
             return None
         url = dalej
@@ -480,8 +484,8 @@ def podpowiedz() -> str:
     return ""
 
 
-def _praca(katalog, plik: Path) -> None:
-    f = folder(katalog)
+def _praca(katalog, plik: Path, wyspa: str = "madera") -> None:
+    f = folder(katalog, wyspa)
     try:
         def postep(i, n):
             _stan.update(etap="Czytanie przewodnika", zrobione=i, wszystkie=n)
@@ -516,8 +520,8 @@ def _praca(katalog, plik: Path) -> None:
             if z_mapy and _nazwa_z_mapy(m) and (zla or not _ADRES.match(z_mapy)):
                 m["nazwa"] = z_mapy
                 m["kategoria"] = kategoria(m["nazwa"], m["dzial"])
-            elif zla:   # bez nazwy z mapy: początek zdania zamiast całego akapitu
-                m["nazwa"] = m["nazwa"][:60].rsplit(" ", 1)[0].rstrip(" ,.;:") + "…" if len(m["nazwa"]) > 60 else m["nazwa"]
+            elif zla:   # Mapy też nie znają nazwy (sam punkt): rodzaj miejsca i strona zamiast urwanego zdania
+                m["nazwa"] = _RODZAJE.get(m["kategoria"], "Miejsce") + (f" (str. {m['strony'][0]})" if m.get("strony") else "")
             if m["url"] in pamiec:
                 m["lat"], m["lon"] = pamiec[m["url"]]
             m["id"] = i + 1
@@ -537,8 +541,10 @@ def _praca(katalog, plik: Path) -> None:
         _stan.update(trwa=False, etap="")
 
 
-def importuj(katalog, plik: str) -> dict:
+def importuj(katalog, plik: str, wyspa: str = "madera") -> dict:
     p = Path(str(plik or "").strip().strip('"'))
+    if wyspa not in OBSZARY:
+        return {"blad": "Nieznana wyspa."}
     if p.suffix.lower() != ".pdf" or not p.is_file():
         return {"blad": "Wskaż plik PDF z przewodnikiem."}
     try:
@@ -550,7 +556,7 @@ def importuj(katalog, plik: str) -> dict:
             return {"blad": "Przewodnik jest właśnie wczytywany."}
         _stan.update(trwa=True, etap="Start", zrobione=0, wszystkie=0, komunikat="", blad="")
         _przerwij.clear()
-    threading.Thread(target=_praca, args=(katalog, p), daemon=True).start()
+    threading.Thread(target=_praca, args=(katalog, p, wyspa), daemon=True).start()
     return {"ok": True}
 
 
@@ -558,32 +564,38 @@ def przerwij() -> None:
     _przerwij.set()
 
 
-def miejsca(katalog) -> dict:
-    return plik_json.czytaj(folder(katalog) / "miejsca.json") or {"wersja": WERSJA, "czas": "", "miejsca": []}
+def miejsca(katalog, wyspa: str = "madera") -> dict:
+    return plik_json.czytaj(folder(katalog, wyspa) / "miejsca.json") or {"wersja": WERSJA, "czas": "", "miejsca": []}
 
 
 def stan(katalog) -> dict:
     m = miejsca(katalog)
     return {**_stan, "miejsca": len(m["miejsca"]), "na_mapie": sum("lat" in x for x in m["miejsca"]), "czas": m["czas"],
-            "plik": (plik_json.czytaj(folder(katalog) / "zrodlo.json") or {}).get("plik", ""), "podpowiedz": podpowiedz()}
+            "plik": (plik_json.czytaj(folder(katalog) / "zrodlo.json") or {}).get("plik", ""), "podpowiedz": podpowiedz(),
+            "wyspy": {w: {"miejsca": len(x["miejsca"]), "na_mapie": sum("lat" in y for y in x["miejsca"]), "czas": x["czas"],
+                          "plik": (plik_json.czytaj(folder(katalog, w) / "zrodlo.json") or {}).get("plik", "")}
+                      for w in OBSZARY for x in [miejsca(katalog, w)]}}
 
 
 # --- odpowiedzi dla telefonu ----------------------------------------------------------------------------------------------
 def odpowiedz(katalog, g, sciezka: str, q: dict):
     """/api/g/madera/… → (treść, typ) albo None."""
     co = sciezka.rsplit("/", 1)[1]
+    wyspa = (q.get("wyspa") or ["madera"])[0]   # starsza Moja Madera nie podaje wyspy
+    if wyspa not in OBSZARY:
+        return None
     if co == "wyprawy":
-        return wyprawy(katalog), None
+        return wyprawy(katalog, wyspa), None
     if co == "zdjecia":
-        return zdjecia(g), None
+        return zdjecia(g, wyspa), None
     if co == "przewodnik":
-        return miejsca(katalog), None
+        return miejsca(katalog, wyspa), None
     if co == "strona":
         nr = (q.get("nr") or [""])[0]
         if not re.fullmatch(r"\d{1,4}", nr):
             return None
         try:
-            return (folder(katalog) / "strony" / f"{int(nr)}.jpg").read_bytes(), "image/jpeg"
+            return (folder(katalog, wyspa) / "strony" / f"{int(nr)}.jpg").read_bytes(), "image/jpeg"
         except OSError:
             return None
     return None

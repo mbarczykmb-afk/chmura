@@ -174,6 +174,8 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.66.0:** 📱 Aplikacja **Katalogator** na telefon: Przeglądarka, Podróże i Dograj. Podróże na telefonie włącza się na komputerze (✈ Podróże → Dane i zdjęcia → „Pokazuj Podróże na telefonie”); są tylko do oglądania, po PIN-ie, nigdy przez most. Przeglądarka na telefonie mieści się na ekranie (wcześniej otwarte zdjęcie wychodziło poza krawędź). Podróże: właściwe miniatury zdjęć z biblioteki. 🌴 Dane i przewodnik PDF także dla aplikacji Moja Majorka. „Usuń foldery źródłowe” przy porządkowaniu jest domyślnie wyłączone.
+
 **1.65.4:** 🌴 Moja Madera: restauracje, kawiarnie i bary z przewodnika mają własne opisy (wcześniej opis bywał przesunięty o jeden lokal), a do tego miejscowość i poziom cen (€–€€€). Wczytaj przewodnik ponownie.
 
 **1.65.3:** 🌴 Moja Madera: nazwy z Map Google dostają też miejsca oznaczone w przewodniku ikoną pinezki (restauracje i kawiarnie miały zamiast nazwy fragment opisu), a opis lokalu trafia na swoje miejsce. Wczytaj przewodnik ponownie; położenia miejsc zostają zapamiętane.

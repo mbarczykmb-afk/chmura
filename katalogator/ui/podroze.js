@@ -143,19 +143,22 @@ function sekcjaTelefon(d, zmien) {
 // 🌴 Aplikacja „Madera” na telefon: zgoda na udostępnienie danych z Madery i wczytanie przewodnika PDF.
 function sekcjaMadera(d, zmien) {
   const m = d.madera; if (!m) return [];
-  const w = [el("h4", {textContent: "🌴 Aplikacja Madera (telefon)", style: "margin:10px 0 0"}),
-    el("div", {className: "info", innerHTML: "Aplikacja na Androida bierze stąd przebyte szlaki, zdjęcia i miejsca z przewodnika. Łączy się po PIN-ie z <b>📱 Telefon</b>, w domu albo przez Tailscale. " +
-      "Dostaje <b>tylko dane z Madery i Porto Santo</b>; przez most do domu (internet) nie są wysyłane."})];
+  const w = [el("h4", {textContent: "🌴 Aplikacje Moja Madera i Moja Majorka (telefon)", style: "margin:10px 0 0"}),
+    el("div", {className: "info", innerHTML: "Aplikacje na Androida biorą stąd przebyte szlaki, zdjęcia i miejsca z przewodnika. Łączą się po PIN-ie z <b>📱 Telefon</b>, w domu albo przez Tailscale. " +
+      "Każda dostaje <b>tylko dane ze swojej wyspy</b>; przez most do domu (internet) nie są wysyłane."})];
   const zgoda = el("input", {type: "checkbox", id: "madera-telefon", checked: !!m.telefon});
-  zgoda.onchange = () => zmien({madera_telefon: zgoda.checked}, zgoda.checked ? "Udostępniono dane Madery aplikacji na telefonie." : "Wyłączono.");
-  w.push(wiersz(el("label", {}, zgoda, " Udostępnij dane Madery aplikacji na telefonie")));
-  const plik = el("input", {type: "text", id: "madera-pdf", value: pod.przewodnik || m.plik || m.podpowiedz || "", placeholder: "C:\\…\\przewodnik.pdf"});
-  plik.onchange = () => { pod.przewodnik = plik.value.trim(); };
-  w.push(wiersz(etyk("Przewodnik PDF"), plik));
-  w.push(wiersz(m.trwa ? przyc("Przerwij", () => zmien({akcja: "przerwij-przewodnik"}))
-      : przyc(m.miejsca ? "↻ Wczytaj ponownie" : "📖 Wczytaj przewodnik", () => { pod.przewodnik = plik.value.trim(); zmien({akcja: "przewodnik", plik: pod.przewodnik}); }, m.miejsca ? "" : "glowny",
-              "Odczytuje miejsca, opisy i strony; położenie bierze z linków do Google Maps w przewodniku"),
-    el("span", {className: "info", textContent: m.trwa ? `⏳ ${m.etap} (${m.zrobione} z ${m.wszystkie})` : m.miejsca ? `✓ ${m.miejsca} miejsc, ${m.na_mapie} na mapie · ${m.czas}` : "Plik i jego treść zostają na tym komputerze i Twoim telefonie."})));
+  zgoda.onchange = () => zmien({madera_telefon: zgoda.checked}, zgoda.checked ? "Udostępniono dane aplikacjom na telefonie." : "Wyłączono.");
+  w.push(wiersz(el("label", {}, zgoda, " Udostępnij dane Madery i Majorki aplikacjom na telefonie")));
+  for (const [wyspa, nazwa] of [["madera", "Madera"], ["majorka", "Majorka"]]) {
+    const x = (m.wyspy || {})[wyspa] || {}, klucz = "przewodnik-" + wyspa;
+    const plik = el("input", {type: "text", id: wyspa + "-pdf", value: pod[klucz] || x.plik || (wyspa === "madera" ? m.podpowiedz : "") || "", placeholder: "C:\\…\\przewodnik.pdf"});
+    plik.onchange = () => { pod[klucz] = plik.value.trim(); };
+    w.push(wiersz(etyk("Przewodnik PDF: " + nazwa), plik));
+    w.push(wiersz(m.trwa ? przyc("Przerwij", () => zmien({akcja: "przerwij-przewodnik"}))
+        : przyc(x.miejsca ? "↻ Wczytaj ponownie" : "📖 Wczytaj przewodnik", () => { pod[klucz] = plik.value.trim(); zmien({akcja: "przewodnik", plik: pod[klucz], wyspa}); }, x.miejsca || wyspa !== "madera" ? "" : "glowny",
+                "Odczytuje miejsca, opisy i strony; położenie bierze z linków do Google Maps w przewodniku"),
+      el("span", {className: "info", textContent: m.trwa ? `⏳ ${m.etap} (${m.zrobione} z ${m.wszystkie})` : x.miejsca ? `✓ ${x.miejsca} miejsc, ${x.na_mapie} na mapie · ${x.czas}` : "Plik i jego treść zostają na tym komputerze i Twoim telefonie."})));
+  }
   if (m.blad) w.push(el("div", {className: "zle", textContent: m.blad}));
   else if (!m.trwa && m.komunikat) w.push(el("div", {className: "ok", textContent: m.komunikat}));
   return w;

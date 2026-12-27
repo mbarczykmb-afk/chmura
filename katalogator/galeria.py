@@ -2236,14 +2236,14 @@ class SerwerGalerii:
                 """🌴 Aplikacja „Madera”: wyprawy, zdjęcia i przewodnik — po PIN-ie, za zgodą na komputerze, nigdy przez most."""
                 from . import madera
                 if self._z_mostu():
-                    return self._wyslij({"blad": "Dane Madery nie są dostępne przez most — połącz się przez dom albo Tailscale."},
+                    return self._wyslij({"blad": "Te dane nie są dostępne przez most — połącz się przez dom albo Tailscale."},
                                         kod=HTTPStatus.FORBIDDEN)
                 stan = getattr(s.pilot, "stan", None)
                 if stan is None:
                     return self._wyslij(None)
                 if not stan.podroze_ust().get("madera_telefon"):
-                    return self._wyslij({"blad": "Włącz na komputerze: ✈ Podróże → Dane i zdjęcia → 🌴 Aplikacja Madera → "
-                                                 "„Udostępnij dane Madery”."}, kod=HTTPStatus.FORBIDDEN)
+                    return self._wyslij({"blad": "Włącz na komputerze: ✈ Podróże → Dane i zdjęcia → 🌴 Aplikacje Moja Madera i Moja Majorka → "
+                                                 "„Udostępnij dane Madery i Majorki”."}, kod=HTTPStatus.FORBIDDEN)
                 _FILTR.okno, _FILTR.rodzaj, _FILTR.kolejnosc, _FILTR.aparat, _FILTR.pora = False, "", "", None, ""
                 try:
                     w = madera.odpowiedz(stan.katalog, g, u.path, q)

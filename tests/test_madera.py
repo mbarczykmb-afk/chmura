@@ -43,7 +43,7 @@ def test_wyprawy_tylko_z_madery(stan):
     w = madera.wyprawy(stan.katalog)
     assert [t["id"] for t in w["wyprawy"]] == ["t1"] and w["wyprawy"][0]["dni"][0]["km"] == 18.3
     assert {a["nazwa"] for a in w["aktywnosci"]} == {"Levada", "Hike"}   # ani Rysów, ani biegu w Krakowie
-    assert all(madera.na_maderze(*p) for a in w["aktywnosci"] for p in a["slad"])
+    assert all(madera.na_wyspie(*p) for a in w["aktywnosci"] for p in a["slad"])
     assert madera.wyprawy(stan.katalog.parent / "nie-ma") == {"wersja": 1, "wyprawy": [], "aktywnosci": []}
 
 
@@ -164,3 +164,30 @@ def test_lokale_nazwa_obok_pinezki_opis_pod_nazwa(tmp_path):
 def test_restauracja_w_hotelu():
     assert madera.kategoria("Boutique Hotel", "RESTAURACJE") == "restauracje" and madera.kategoria("Coffee X", "RESTAURACJE") == "kawiarnie"
     assert madera.kategoria("Hotel X", "NOCLEGI") == "noclegi" and madera._nazwa_wlasna("MADALENA DO MAR") == "Madalena do Mar" and madera._nazwa_wlasna("BARY") == ""
+
+
+def test_majorka_osobno(stan):
+    """Każda aplikacja dostaje tylko swoją wyspę i swój przewodnik; stare zapytania bez „wyspa” to Madera."""
+    d = podroze.folder_danych(stan.katalog) / "sample-trips.json"
+    t = json.loads(d.read_text(encoding="utf-8"))
+    t.append({"id": "t3", "title": "Majorka", "startDate": "2027-03-01", "endDate": "2027-03-07", "days": [{"date": "2027-03-02", "events": [], "mountainTracks": [
+        {"name": "Sa Trapa", "distanceKm": 8, "polyline": [{"lat": 39.58, "lon": 2.36}, {"lat": 39.59, "lon": 2.37}]}]}]})
+    d.write_text(json.dumps(t), encoding="utf-8")
+
+    def odp(co, **q):
+        w = madera.odpowiedz(stan.katalog, stan.galeria("biblioteka"), "/api/g/madera/" + co, {k: [v] for k, v in q.items()})
+        return w and w[0]
+    assert [x["id"] for x in odp("wyprawy", wyspa="majorka")["wyprawy"]] == ["t3"] and [x["id"] for x in odp("wyprawy")["wyprawy"]] == ["t1"]
+    assert odp("zdjecia", wyspa="majorka")["punkty"] == [] and len(odp("zdjecia")["punkty"]) == 1
+    assert odp("wyprawy", wyspa="../x") is None and "blad" in madera.importuj(stan.katalog, "x.pdf", "kreta")
+    f = madera.folder(stan.katalog, "majorka")
+    f.mkdir(parents=True)
+    (f / "miejsca.json").write_text(json.dumps({"wersja": 1, "czas": "c", "miejsca": [{"id": 1, "nazwa": "Bellver", "lat": 39.5, "lon": 2.6}]}), encoding="utf-8")
+    assert len(odp("przewodnik", wyspa="majorka")["miejsca"]) == 1 and odp("przewodnik")["miejsca"] == []
+    s = madera.stan(stan.katalog)
+    assert s["miejsca"] == 0 and s["wyspy"]["majorka"]["miejsca"] == 1
+
+
+@pytest.mark.parametrize("n,zdanie", [("Sprawdź trasę!", True), ("W tym miejscu", True), ("Drugie miejsce to parking", True), ("Steak & Sun", False), ("Rei da Poncha", False), ("Miradouro do Guindaste", False)])
+def test_urwane_zdania_to_nie_nazwy(n, zdanie):
+    assert madera._zdanie(n) is zdanie

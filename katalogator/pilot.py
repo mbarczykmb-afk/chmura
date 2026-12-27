@@ -166,7 +166,7 @@ class Pilot:
         if nazwa == "plan":
             return s.generuj_plan()
         if nazwa == "wykonanie":
-            return s.wykonaj(usun_puste=True, usun_oryginaly=True)
+            return s.wykonaj(usun_puste=False, usun_oryginaly=True)
         if nazwa == "usuwanie":
             return s.usun_odlozone(None, True)
         return "Nieznany krok."
