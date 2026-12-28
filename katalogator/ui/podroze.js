@@ -72,11 +72,47 @@ window.addEventListener("message", e => {
   if (e.origin !== location.origin || e.source !== $("podroze-ramka").contentWindow || !e.data) return;
   if (e.data.typ === "podroze-liczba" && pod.d && pod.d.wyprawy !== +e.data.n) { pod.d.wyprawy = +e.data.n; odswiezPodroze().then(() => { if (!$("podroze-ramka").hidden) pokazRamkePodrozy(); }).catch(() => {}); }   // aplikacja wczytała nowsze dane
   if (e.data.typ === "podroze-brakujace") brakujaceWyprawy();
+  if (e.data.typ === "podroze-slady") pobierzSladyWypraw();
+  if (e.data.typ === "podroze-plik" && e.data.plik instanceof Blob) wyslijOsCzasu(e.data.plik);
   if (e.data.typ === "podroze-usun") oknoTak(`Usunąć wyprawę „${e.data.tytul}”?\n\nZdjęcia i ślady GPS zostają. Automat nie doda jej drugi raz.`, {ok: "Usuń"}).then(async t => { if (!t) return;
     try { pod.d = await api("/api/podroze", {akcja: "usun-wyprawe", id: e.data.id}); pod.zaladowana = false; pokazRamkePodrozy(); toast("Usunięto wyprawę."); } catch (x) { toast(x.message); } });
   if (e.data.typ === "podroze-nazwa") api("/api/podroze", {akcja: "nazwa-wyprawy", id: e.data.id, tytul: e.data.tytul}).then(() => toast("Zapisano nazwę."), x => toast(x.message));
   if (e.data.typ === "podroze-koszty") api("/api/podroze", {koszty: e.data.koszty}).catch(x => toast(x.message));
 });
+// 🥾 „Pobierz ślady GPS” na mapie wyprawy
+async function pobierzSladyWypraw() {
+  try {
+    await odswiezPodroze(); const k = (pod.d.slady || {}).klucze || {};
+    if (!k.strava && !k.intervals) {
+      if (await oknoTak("Ślady pobieram ze Stravy albo Intervals.icu, ale na tym komputerze nie ma jeszcze zapisanych kluczy.\n\nOtworzyć ustawienia śladów?", {ok: "Otwórz"})) { pokazKonfiguracjePodrozy(); const h = [...document.querySelectorAll("#podroze-konfig h4")].find(x => /Ślady GPS/.test(x.textContent)); if (h) h.scrollIntoView(); }
+      return;
+    }
+    if (!pod.d.slady.pobieranie.trwa) pod.d = await api("/api/podroze", {slady: {akcja: "pobierz"}});
+    toast("Pobieram ślady GPS…");
+    for (;;) {
+      await new Promise(r => setTimeout(r, 2500)); await odswiezPodroze(); const p = pod.d.slady.pobieranie;
+      if (p.trwa) { toast(`${p.komunikat} (${p.zrobione} z ${p.wszystkie})`); continue; }
+      $("podroze-ramka").contentWindow.postMessage({typ: "podroze-slady-gotowe"}, location.origin);
+      if (p.blad) await oknoInfo(p.blad); else toast(p.komunikat);
+      return;
+    }
+  } catch (e) { toast(e.message); }
+}
+// 🕒 Plik osi czasu wybrany w oknie: zostaje w danych programu, a nowe wyprawy dopisują się same.
+async function wyslijOsCzasu(plik) {
+  toast("Czytam oś czasu. Duży plik może potrwać minutę…");
+  try {
+    const r = await fetch("/api/os-czasu", {method: "POST", headers: {"X-Token": TOKEN}, body: plik}), w = await r.json();
+    if (!r.ok || w.blad) throw new Error(w.blad || r.statusText);
+    await odswiezPodroze(); if (w.dodano) pod.zaladowana = false;
+    if (pod.d.ma_dane && !$("podroze-nakladka").hidden) pokazRamkePodrozy();
+    await oknoInfo(w.dodano ? `Dopisano wyprawy: ${w.dodano}.\n\n${w.tytuly.join("\n")}\n\n${w.uwagi.join("\n")}` : `W tym pliku nie ma nowych, zakończonych wypraw.\n\n${w.uwagi.join("\n")}`);
+    return w;
+  } catch (e) { await oknoInfo("Nie udało się wczytać osi czasu.\n\n" + e.message); return null; }
+}
+function wybierzOsCzasu(po) {
+  const i = el("input", {type: "file", accept: ".json,.zip"}); i.onchange = async () => { if (i.files[0]) { const w = await wyslijOsCzasu(i.files[0]); if (po) po(w); } }; i.click();
+}
 async function brakujaceWyprawy() {
   if (document.getElementById("brak-okno")) return;
   const okno = el("dialog", {id: "brak-okno", className: "okno-brak"}), lista = el("div"), plik = el("input", {type: "text", placeholder: "C:\\…\\Timeline.json (opcjonalnie)", id: "brak-plik"});
@@ -89,15 +125,16 @@ async function brakujaceWyprawy() {
     lista.replaceChildren(el("div", {className: "info", textContent: "⏳ Przeglądam zdjęcia i ślady…"})); dodaj.hidden = true;
     try {
       const w = await api("/api/podroze", {akcja: "brakujace", plik: plik.value.trim()});
-      lista.replaceChildren(...w.brakujace.map(b => el("label", {className: "brak-poz"}, el("input", {type: "checkbox", value: b.id, checked: true}), el("span", {}, el("b", {textContent: `${b.ikona} ${b.tytul}`}),
-        el("small", {className: "info", textContent: `${b.od} – ${b.do} · ${b.dni === 1 ? "1 dzień" : b.dni + " dni"} · ${b.zrodlo === "zdjecia" ? `ze zdjęć i śladów GPS (${b.zdjec} zdjęć)` : "z osi czasu Google"}`})))),
+      const poz = (b, zazn) => el("label", {className: "brak-poz"}, el("input", {type: "checkbox", value: b.id, checked: zazn}), el("span", {}, el("b", {textContent: `${b.ikona} ${b.tytul}`}),
+        el("small", {className: "info", textContent: `${b.od} – ${b.do} · ${b.dni === 1 ? "1 dzień" : b.dni + " dni"} · ${b.zrodlo === "zdjecia" ? `ze zdjęć i śladów GPS (${b.zdjec} zdjęć)` : "z osi czasu Google"}${b.uzupelnia ? " · dłuższa wersja tej, którą już masz" : ""}`})));
+      lista.replaceChildren(...w.brakujace.map(b => poz(b, true)), ...(w.usuniete.length ? [el("b", {textContent: "Usunięte wcześniej przez Ciebie"}), ...w.usuniete.map(b => poz(b, false))] : []),
         w.brakujace.length ? "" : el("div", {className: "ok", textContent: "Nie brakuje żadnej wyprawy, którą da się rozpoznać z tych danych."}), ...w.uwagi.map(u => el("div", {className: "info", textContent: u})));
-      dodaj.hidden = !w.brakujace.length;
+      dodaj.hidden = !w.brakujace.length && !w.usuniete.length;
     } catch (e) { lista.replaceChildren(el("div", {className: "zle", textContent: e.message})); }
   };
   okno.append(el("h3", {textContent: "🧩 Brakujące wyprawy"}), el("div", {className: "info", textContent: "Wyprawa to pobyt dalej niż 100 km od domu. Dotychczasowe wyprawy zostają bez zmian, a poprzedni plik jest zapisywany jako kopia. " +
       "Jeśli wyjazdu nie ma na liście, dograj jego zdjęcia w Przeglądarce (muszą mieć lokalizację) albo podaj nowy eksport osi czasu: Mapy Google w telefonie → Ustawienia → Twoja oś czasu → Eksportuj."}),
-    lista, wiersz(etyk("Oś czasu"), plik, przyc("Szukaj ponownie", szukaj)), wiersz(dodaj, przyc("Zamknij", zamknij)));
+    lista, wiersz(etyk("Oś czasu"), plik, przyc("Wybierz plik…", () => wybierzOsCzasu(async () => { if (pod.d && pod.d.os_czasu) plik.value = pod.d.os_czasu; await szukaj(); })), przyc("Szukaj ponownie", szukaj)), wiersz(dodaj, przyc("Zamknij", zamknij)));
   okno.addEventListener("cancel", e => { e.preventDefault(); zamknij(); }); document.body.append(okno); okno.showModal();
   if (pod.d && pod.d.os_czasu) plik.value = pod.d.os_czasu;
   await szukaj();
@@ -147,7 +184,7 @@ function sekcjaPodrozy(d, odswiez) {
   plikOsi.onchange = () => { pod.plikOsi = plikOsi.value.trim(); };
   const osm = el("input", {type: "checkbox", id: "podroze-osm", checked: !!pod.osm});
   osm.onchange = () => { pod.osm = osm.checked; };
-  s.append(wiersz(etyk("Plik osi czasu"), plikOsi));
+  s.append(wiersz(etyk("Plik osi czasu"), plikOsi, przyc("Wybierz plik i dopisz wyprawy…", () => wybierzOsCzasu(odswiez), "glowny", "Dopisuje nowe wyprawy, a dotychczasowe zostawia")));
   s.append(wiersz(el("label", {className: "info"}, osm, " Nazwy miejsc z OpenStreetMap (hotele, szczyty, restauracje) — do serwisu trafiają tylko współrzędne odwiedzonych miejsc; ok. 1 miejsce na sekundę, wyniki są zapamiętywane")));
   s.append(wiersz(imp.trwa ? przyc("Przerwij", () => zmien({akcja: "przerwij-generowanie"}))
     : przyc("🧭 Wygeneruj wyprawy", async () => {

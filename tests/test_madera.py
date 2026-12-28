@@ -31,7 +31,7 @@ def stan(tmp_path, monkeypatch):
         {"id": "t2", "title": "Tatry", "startDate": "2024-09-01", "endDate": "2024-09-02", "days": [{
             "date": "2024-09-01", "mountainTracks": [{"name": "Rysy", "distanceKm": 20, "polyline": [{"lat": 49.2, "lon": 20.1}, {"lat": 49.21, "lon": 20.1}]}]}]}]),
         encoding="utf-8")
-    f = slady.folder_sladow(s.katalog)
+    f = podroze.folder_danych(s.katalog) / "slady"
     f.mkdir(parents=True)
     (f / "t1.json").write_text(json.dumps({"aktywnosci": [
         {"nazwa": "Hike", "typ": "Hike", "km": 4.2, "start": "2024-08-09T10:00:00", "zrodlo": "strava", "pts": [[32.7, -17.0, 100, 0], [32.71, -17.01, 120, 900]]},

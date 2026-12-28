@@ -29,7 +29,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import (__version__, aktualizacje, analiza, duplikaty, dyski, filmy, galeria, indeks, kopia, logi, lokalizacja, most, naprawa, odzyskiwanie, pilot, planista, projekty, przegladarka,
                przychodzace, raport, kategorie, skaner, sprzatanie, stabilnosc, twarze, usuwanie, wykonawca, wysylanie)
-from . import bez_gps, dodatki, madera, odzyskane, podroze, reguly, serwis, slady, tresc, wyprawy, wyspa
+from . import bez_gps, dodatki, madera, odzyskane, podroze, reguly, serwis, slady, tresc, wyprawy, wyspa, zdjecia_wypraw
 from .logi import LOG
 
 UI = Path(__file__).parent / "ui"
@@ -51,6 +51,7 @@ class Stan:
         self.przerwij = threading.Event()
         self.ostatni_ping = time.time()
         self.wersja_danych = 0          # rośnie po każdej zmianie danych
+        self._samo, self._samo_znak = threading.Lock(), None   # ✈ automatyczne dopisywanie wypraw
         self._raport_blok = threading.Lock()  # raport HTML — liczony raz na wersję danych
         self._podsumowania = (-1, {})   # (wersja, dane) — okno pyta o stan co sekundę
         self._licze_podsumowania = threading.Lock()
@@ -66,6 +67,7 @@ class Stan:
         tresc.KATALOG_MODELI = Path(katalog) / "modele"  # 🧠 wyszukiwanie po treści (CLIP)
         twarze.SILNIK = aktualizacje._ustawienia(katalog).get("twarze_silnik") or "sface"
         dodatki.KATALOG = odzyskane.KATALOG = Path(katalog)
+        slady.PO_POBRANIU = self.podroze_samo
         dodatki.PO_ZMIANIE = self._po_dodatkach
         self.serwer_tel = None
         self.wzorce_pamiec: dict = {}  # marka ftyp → wzorce, które zadziałały przy naprawie filmów
@@ -123,31 +125,12 @@ class Stan:
             pam = self._podroze_nazwy = (teraz, slownik)
         return pam[1].get(nazwa.lower())
 
-    def podroze_zdjecia(self, od: str, do: str) -> list[dict]:
-        """Zdjęcia z biblioteki Przeglądarki z podanego zakresu dat (RRRR-MM-DD), z GPS i datą — dla wyprawy w Podróżach."""
-        try:
-            d0 = datetime.date.fromisoformat((od or "")[:10])
-            d1 = datetime.date.fromisoformat((do or "")[:10])
-        except ValueError:
-            return []
-        if d1 < d0 or (d1 - d0).days > 120:
-            return []
-        db = self.przegladarka.galeria._db()
-        try:
-            wiersze = db.execute("SELECT rowid, sciezka, wzgledna, data, lat, lon FROM pliki WHERE rodzaj = 'zdjecie' AND data >= ? AND data < ? "
-                                 "ORDER BY data LIMIT 3000",
-                                 (d0.isoformat(), (d1 + datetime.timedelta(days=1)).isoformat())).fetchall()
-        finally:
-            db.close()
-        wynik = []
-        for rid, sciezka, wzgl, data, lat, lon in wiersze:
-            nazwa = os.path.basename(wzgl or sciezka)
-            gps = lat is not None and lon is not None
-            wynik.append({"id": f"lib{rid}", "name": nazwa, "filename": nazwa, "filePath": sciezka, "timestamp": data,
-                          "url": f"api/library-mini?id={rid}", "fullUrl": "api/photo?path=" + quote(sciezka),
-                          "lat": lat if gps else None, "lon": lon if gps else None, "hasGps": gps,
-                          "geotagSource": "exif_camera" if gps else "", "fromLibrary": True})
-        return wynik
+    def podroze_zdjecia(self, od: str, do: str, wyprawa: str = "") -> list[dict]:
+        """Zdjęcia z Przeglądarki i bibliotek projektów z podanych dni (RRRR-MM-DD) — dla wyprawy w Podróżach."""
+        return zdjecia_wypraw.lista(self, od, do, wyprawa)
+
+    def podroze_liczniki(self, ukryte=()) -> dict:
+        return zdjecia_wypraw.liczniki(self, ukryte)
 
     def _po_dodatkach(self, usuniete: list[str]) -> None:
         """🎬 / 🗜 Nowy albo zmniejszony film: pozostałe bazy i widoki."""
@@ -162,11 +145,33 @@ class Stan:
         """✈ Zakończone wyjazdy ze świeżo dogranych zdjęć trafiają do Podróży same (można wyłączyć w ustawieniach Podróży)."""
         if self.podroze_ust().get("auto_wyprawy", True) and po and po.get("nowe"):
             try:
-                n = wyprawy.dodaj_samo(self.katalog, self.zdjecia_z_gps())
+                n = wyprawy.dodaj_samo(self.katalog, self.zdjecia_z_gps(), wyprawy.najnowsza_os(self.katalog))
                 if n:
                     LOG.info("Podróże: dopisano wyprawy po dograniu zdjęć: %s", n)
             except Exception:  # noqa: BLE001 — dodatek po skanie nie może go zepsuć
                 LOG.exception("Podróże: automatyczne wyprawy")
+
+    def podroze_samo(self) -> None:
+        """✈ Otwarcie Podróży: w tle dopisuje zakończone wyjazdy ze zdjęć i najnowszego pliku osi czasu, gdy coś się zmieniło."""
+        if not self.podroze_ust().get("auto_wyprawy", True) or not self._samo.acquire(blocking=False):
+            return
+
+        def praca() -> None:
+            try:
+                plik, z = wyprawy.najnowsza_os(self.katalog), self.zdjecia_z_gps()
+                znak = (plik, os.path.getmtime(plik) if plik else 0, len(z), max((x[0] for x in z), default=""), slady.stan(self.katalog)["ze_sladem"], time.strftime("%Y-%m-%d"))
+                if znak != self._samo_znak:
+                    wyprawy.popraw_tytuly(self.katalog)
+                    n = wyprawy.dodaj_samo(self.katalog, z, plik)
+                    self._samo_znak = znak
+                    if n:
+                        LOG.info("Podróże: dopisano wyprawy: %s", n)
+                slady.pobierz_samo(self.katalog)
+            except Exception:  # noqa: BLE001 — dodatek w tle
+                LOG.exception("Podróże: automatyczne wyprawy")
+            finally:
+                self._samo.release()
+        threading.Thread(target=praca, daemon=True, name="podroze-samo").start()
 
     def zdjecia_z_gps(self) -> list[tuple]:
         """(data, lat, lon) zdjęć i filmów z Przeglądarki, z których powstają brakujące wyprawy."""
@@ -177,14 +182,10 @@ class Stan:
         finally:
             db.close()
 
-    def podroze_miniatura(self, id_: int) -> bytes | None:
-        """Miniatura zdjęcia wyprawy: numery z podroze_zdjecia pochodzą z bazy Przeglądarki, nie z bazy projektu."""
-        db = skaner.otworz_baze(self.przegladarka.baza)   # tylko odczyt — patrz _wiersz_zdjecia
-        try:
-            r = db.execute("SELECT sciezka, rozmiar, mtime FROM pliki WHERE rowid=? AND rodzaj='zdjecie'", (id_,)).fetchone()
-        finally:
-            db.close()
-        return self.miniatura(("p", id_), wiersz=r) if r else None
+    def podroze_miniatura(self, id_: int, baza: str = "", duza: bool = False) -> bytes | None:
+        """Miniatura zdjęcia wyprawy: numer pochodzi z bazy Przeglądarki (baza = "") albo projektu o podanym id."""
+        r = zdjecia_wypraw.wiersz(self, id_, baza)
+        return self.miniatura(("p", baza, id_), duza, wiersz=r) if r else None
 
     def podroze_ukryte(self) -> set[str]:
         """Ścieżki zdjęć z 🙈 ukrytych albumów — na telefonie nie pokazują się także w Podróżach."""
@@ -202,7 +203,7 @@ class Stan:
 
     def podroze_info(self) -> dict:
         return {**podroze.stan(self.katalog, self.podroze_ust(), self.podroze_korzenie()), "slady": slady.stan(self.katalog),
-                "os_czasu": wyprawy.znajdz_os_czasu(), "auto_wyprawy": bool(self.podroze_ust().get("auto_wyprawy", True)), "podroze_telefon": bool(self.podroze_ust().get("podroze_telefon")),
+                "os_czasu": wyprawy.najnowsza_os(self.katalog), "auto_wyprawy": bool(self.podroze_ust().get("auto_wyprawy", True)), "podroze_telefon": bool(self.podroze_ust().get("podroze_telefon")),
                 "madera": {**madera.stan(self.katalog), "telefon": bool(self.podroze_ust().get("madera_telefon"))}}
 
     def podroze_akcja(self, dane: dict) -> dict:
@@ -2026,6 +2027,7 @@ def _handler(stan: Stan, token: str, zamknij):
             if u.path == "/api/historia-ustawien":
                 return self._wyslij({"historia": serwis.historia_opis(stan.katalog)})
             if u.path == "/api/podroze":
+                stan.podroze_samo()
                 return self._wyslij(stan.podroze_info())
             if u.path.startswith("/api/wyspa"):   # 🌴 zakładki Moja Madera / Moja Majorka
                 w = q.get("w", ["madera"])[0]

@@ -53,7 +53,7 @@ function initMap() {
   const osmStandard = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors',
     maxZoom: 19,
-    subdomains: ['a', 'b', 'c']
+    subdomains: ['a', 'b', 'c'], className: 'kafle-osm'
   });
 
   // 2. Esri World Imagery (HD Satellite Aerial View)
@@ -69,13 +69,6 @@ function initMap() {
     subdomains: ['a', 'b', 'c']
   });
 
-  // 4. CartoDB Dark Matter - sleek dark travel theme
-  const cartoDark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
-    maxZoom: 19,
-    subdomains: ['a', 'b', 'c', 'd']
-  });
-
   // Add default OpenStreetMap layer
   osmStandard.addTo(map);
 
@@ -83,8 +76,7 @@ function initMap() {
   const baseLayers = {
     '🗺️ Standard OpenStreetMap': osmStandard,
     '🛰️ Satelita HD (Esri World Imagery)': esriSatellite,
-    '🏔️ Góry & Szlaki (OpenTopoMap)': osmTopo,
-    '🌙 Ciemna Elegancja (CartoDB Dark)': cartoDark
+    '🏔️ Góry & Szlaki (OpenTopoMap)': osmTopo
   };
   L.control.layers(baseLayers, null, { position: 'topright' }).addTo(map);
 
@@ -106,14 +98,10 @@ function initCatalogMap() {
   catalogMap = L.map('catalog-map', { zoomControl: true, scrollWheelZoom: true, worldCopyJump: true, minZoom: 2 }).setView([45, 12], 4);
   window.catalogMap = catalogMap;   // kraje.js dokłada na nią państwa
   const osm = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
-  const carto = (styl) => L.tileLayer(`https://{s}.basemaps.cartocdn.com/${styl}/{z}/{x}/{y}{r}.png`, { attribution: osm + ' &copy; CARTO', maxZoom: 19, subdomains: 'abcd' });
-  const jasna = carto('rastertiles/voyager'), ciemna = carto('dark_all'), mapa = L.layerGroup();
-  const motyw = () => { const c = document.documentElement.dataset.katalogatorMotyw === 'dark'; mapa.clearLayers(); mapa.addLayer(c ? ciemna : jasna); };
-  motyw(); new MutationObserver(motyw).observe(document.documentElement, { attributes: true, attributeFilter: ['data-katalogator-motyw'] });
-  mapa.addTo(catalogMap);
-  L.control.layers({ 'Mapa': mapa,
+  L.control.layers({
+    'Mapa': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: osm, maxZoom: 19, className: 'kafle-osm' }).addTo(catalogMap),   // w ciemnym motywie przyciemnia ją nowe.css
     'Satelita': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Tiles &copy; Esri', maxZoom: 19 }),
-    'Szczegółowa': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: osm, maxZoom: 19 }) }, null, { position: 'topright' }).addTo(catalogMap);
+    'Góry i szlaki': L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { attribution: osm + ', SRTM &copy; OpenTopoMap (CC-BY-SA)', maxZoom: 17 }) }, null, { position: 'topright' }).addTo(catalogMap);
 
   if (window.ResizeObserver) {
     const ro = new ResizeObserver(() => {
@@ -122,6 +110,12 @@ function initCatalogMap() {
     ro.observe(mapElement);
   }
 }
+
+// Zdjęcie bez pliku (odłączony dysk, skasowane): spokojny znak zamiast ikony błędu
+document.addEventListener('error', (e) => {
+  const i = e.target; if (!(i instanceof HTMLImageElement) || i.dataset.brak || !i.closest('#days-container, #trip-photos-thumbnails, #trip-photos-grid, #lightbox-thumbs-strip')) return;
+  i.dataset.brak = '1'; i.title = 'Brak pliku. Podłącz dysk ze zdjęciami.'; i.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M9 28l7-9 5 6 4-4 6 7z' fill='%2394a3b8'/%3E%3Ccircle cx='27' cy='14' r='3' fill='%2394a3b8'/%3E%3C/svg%3E";
+}, true);
 
 // Auto-Sync and Polling Watcher
 let lastKnownVersion = null;
@@ -919,6 +913,12 @@ function saveTripTitleEdit() {
 async function handleFileSelect(e) {
   const files = e.target.files;
   if (!files || files.length === 0) return;
+  if (window.parent !== window) {   // w Katalogatorze: plik zapisuje program i dopisuje z niego nowe wyprawy (samo wczytanie znikało po zamknięciu)
+    for (const f of files) window.parent.postMessage({ typ: 'podroze-plik', plik: f }, location.origin);
+    e.target.value = '';
+    const okno = document.getElementById('nowe-plik-modal'); if (okno) okno.classList.add('hidden'), okno.hidden = true;
+    return;
+  }
 
   allParsedEvents = [];
 
@@ -1853,6 +1853,30 @@ function showCatalogView() {
 
 window.showCatalogView = showCatalogView;
 
+// Pobrane ślady (Strava / Intervals.icu) trafiają do aktywności dnia: karta, przycisk „Pokaż ślad GPS”, mapa i profil wysokości.
+async function polaczSlady(trip) {
+  if (trip._slady || !window.trasaPodrozy) return false;
+  const akt = await window.trasaPodrozy.pobierz(trip); if (!akt || !akt.length || trip._slady) return false;
+  trip._slady = true;
+  for (const a of akt) {
+    const d = (trip.days || []).find(x => String(x.date || '').slice(0, 10) === String(a.start || '').slice(0, 10)); if (!d || !(a.pts || []).length) continue;
+    let podejscie = 0, min = null;
+    const polyline = a.pts.map(p => { if (p[2] != null) { if (min === null || p[2] < min) min = p[2]; else if (p[2] - min >= 3) { podejscie += p[2] - min; min = p[2]; } } return { lat: p[0], lon: p[1], ele: p[2] ?? 0, dist: p[3] ?? 0 }; });
+    const l = d.mountainTracks = d.mountainTracks || [], ta = t => Math.abs((+t.distanceKm || 0) - a.km) <= Math.max(0.3, a.km * 0.06);
+    const pusta = l.find(t => ta(t) && !(t.polyline || []).length);
+    if (pusta) { pusta.polyline = polyline; pusta.start = pusta.start || a.start; }
+    else if (!l.some(ta)) l.push({ name: a.nazwa || 'Aktywność', start: a.start, distanceKm: a.km, elevationGainM: Math.round(podejscie), polyline });
+  }
+  return true;
+}
+window.addEventListener('message', (e) => {   // program skończył pobierać ślady
+  if (e.origin !== location.origin || !e.data || e.data.typ !== 'podroze-slady-gotowe') return;
+  detectedTrips.forEach(t => { delete t._slady; }); if (window.trasaPodrozy) window.trasaPodrozy.zapomnij();
+  const t = detectedTrips[currentTripIndex], w = document.getElementById('detail-view');
+  if (t && w && !w.classList.contains('hidden')) polaczSlady(t).then(ok => { if (ok) renderTripDetail(t); });
+});
+const saSlady = (t) => (t && t.days || []).some(d => (d.mountainTracks || []).some(x => (x.polyline || []).length));
+
 function showDetailView(tripIndex) {
   currentTripIndex = tripIndex;
   const trip = detectedTrips[currentTripIndex];
@@ -1867,6 +1891,8 @@ function showDetailView(tripIndex) {
 
   renderTripDetail(trip);
   window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (!trip._biblioteka) { trip._biblioteka = true; loadLibraryPhotosForTrip(trip, true); }
+  polaczSlady(trip).then(ok => { if (ok && trip === detectedTrips[currentTripIndex]) renderTripDetail(trip); });   // bieżące zdjęcia i miniatury bez klikania
 
   // Multi-pass invalidateSize & smart centering guarantees Leaflet renders all tiles cleanly
   if (map) {
@@ -1906,6 +1932,17 @@ function showDetailView(tripIndex) {
 
 window.showDetailView = showDetailView;
 
+// Liczba zdjęć i okładki wszystkich wypraw z biblioteki — jednym zapytaniem, bez otwierania każdej wyprawy
+const ileZdjec = (t) => t._biblioteka && t.photos ? t.photos.length : Math.max((t.photos || []).length, t._ile || 0);
+const zdjecSlownie = window.zdjecSlownie = (n) => `${n} ${n === 1 ? 'zdjęcie' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'zdjęcia' : 'zdjęć'}`;
+async function policzZdjecia() {
+  try {
+    const r = await fetch('api/library-counts'), w = r.ok ? await r.json() : null; if (!w || w.error) return;
+    detectedTrips.forEach(t => { const x = w[String(t.id)]; if (x) { t._ile = x.n; t._okladka = x.okladka; t._mini = x.mini; } });
+    updateGlobalStats(); renderCatalogGrid();
+  } catch (e) { /* bez biblioteki zostają zdjęcia zapisane w wyprawach */ }
+}
+
 // Global Stats & Catalog Rendering
 function updateGlobalStats() {
   const totalTrips = detectedTrips.length;
@@ -1918,9 +1955,7 @@ function updateGlobalStats() {
     totalDays += (t.stats && t.stats.days) ? t.stats.days : (t.days ? t.days.length : 1);
     totalPlaces += (t.stats && t.stats.placesCount) ? t.stats.placesCount : 0;
     totalWalkKm += (t.stats && t.stats.walkKm) ? t.stats.walkKm : 0;
-    if (t.photos && Array.isArray(t.photos)) {
-      totalPhotos += t.photos.length;
-    }
+    totalPhotos += ileZdjec(t);
   });
 
   const elTrips = document.getElementById('stat-total-trips');
@@ -2024,118 +2059,61 @@ function renderCatalogGrid() {
 
   filtered.forEach(trip => {
     const originalIndex = detectedTrips.indexOf(trip);
-    const meta = getDestinationMeta(trip.title);
-    const startStr = trip.startDate.toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit', year: 'numeric' });
-    const endStr = trip.endDate.toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit', year: 'numeric' });
-
-    const card = document.createElement('div');
-    card.className = 'travel-card rounded-2xl border border-slate-800 hover:border-teal-500/50 shadow-sm hover:shadow-lg transition duration-200 flex flex-col justify-between overflow-hidden cursor-pointer relative bg-slate-900';
-
-    const photoBadge = (trip.photos && trip.photos.length > 0)
-      ? `<span class="bg-amber-500/20 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-md font-bold text-xs flex items-center gap-1"><span>📷</span> <span>${trip.photos.length} zdjęć</span></span>`
-      : '';
-
-    let gpsCount = 0;
-    (trip.days || []).forEach(d => {
-      (d.mountainTracks || []).forEach(tr => {
-        if (tr.polyline && tr.polyline.length > 0) gpsCount++;
-      });
-    });
-
-    const gpsBadge = gpsCount > 0
-      ? `<span class="bg-emerald-950/90 text-emerald-300 border border-emerald-500/50 px-2.5 py-0.5 rounded-md font-bold text-xs flex items-center gap-1"><span>🥾</span> <span>${gpsCount} ${gpsCount === 1 ? 'ślad GPS' : 'ślady GPS'}</span></span>`
-      : '';
-
-    const peakBadge = (trip.highestElevation && trip.highestElevation > 0)
-      ? `<span class="bg-cyan-950/90 text-cyan-300 border border-cyan-500/50 px-2.5 py-0.5 rounded-md font-bold text-xs flex items-center gap-1"><span>⛰️</span> <span>${trip.peaksCount || 1} szczytów (max ${Math.round(trip.highestElevation)}m)</span></span>`
-      : '';
-
-    const bookingBadge = (trip.bookings && trip.bookings.length > 0)
-      ? `<span class="bg-blue-500/20 text-blue-300 border border-blue-500/30 px-2 py-0.5 rounded-md font-medium text-xs">📬 ${trip.bookings.length} vouchery ITAKA</span>`
-      : '';
-
-    const topBanner = `
-      <div class="p-5 pb-4 border-b border-slate-800 flex items-start justify-between gap-3">
-        <div class="flex items-start gap-3.5">
-          <span class="text-3xl p-2.5 bg-slate-950 border border-slate-800 rounded-lg shrink-0">${meta.icon}</span>
-          <div>
-            <div class="flex items-center gap-2 flex-wrap mb-1">
-              <span class="inline-block text-3xs uppercase tracking-wider font-bold text-slate-400 px-2 py-0.5 rounded-full border border-slate-800">
-                ${meta.badge}
-              </span>
-              ${meta.country ? `<span class="text-3xs font-semibold text-slate-300 bg-slate-800/90 px-2 py-0.5 rounded-full border border-slate-700">🌍 ${meta.country}</span>` : ''}
-            </div>
-            <h3 class="font-bold text-slate-100 text-lg group-hover:text-teal-300 transition line-clamp-1">
-              ${trip.title}
-            </h3>
-            <p class="text-xs text-slate-400 mt-0.5 flex items-center gap-1.5">
-              <span>📅 ${startStr} – ${endStr}</span>
-              <span>&bull;</span>
-              <span class="font-bold text-teal-400">${trip.stats.days} ${trip.stats.days === 1 ? 'dzień' : 'dni'}</span>
-            </p>
-          </div>
-        </div>
-      </div>
-    `;
-
-    // Miniature photo preview thumbnails for trips that have authentic photos
-    let photoStripHtml = '';
-    if (trip.photos && trip.photos.length > 0) {
-      const previewPhotos = trip.photos.slice(0, 5);
-      photoStripHtml = `
-        <div class="px-5 py-2.5 bg-slate-950/70 border-b border-slate-800/80 flex items-center gap-2 overflow-hidden">
-          <span class="text-3xs uppercase tracking-wider font-bold text-amber-400 shrink-0">Twoje zdjęcia:</span>
-          <div class="flex items-center gap-1.5 overflow-hidden">
-            ${previewPhotos.map(p => `
-              <img src="${p.thumbnailUrl || p.url}" alt="${p.name}" class="w-10 h-10 object-cover rounded-lg border border-amber-500/30 hover:scale-110 transition shadow-xs" onerror="this.style.display='none'">
-            `).join('')}
-            ${trip.photos.length > 5 ? `<span class="text-3xs text-amber-300/80 font-bold bg-amber-950/40 border border-amber-500/30 px-1.5 py-2.5 rounded-lg">+${trip.photos.length - 5}</span>` : ''}
-          </div>
-        </div>
-      `;
-    }
-
-    const statsPills = `
-      <div class="px-5 py-3 flex flex-wrap gap-1.5 text-xs text-slate-300 bg-slate-900 border-b border-slate-800">
-        ${trip.stats.flightCount > 0 ? `<span class="bg-sky-500/20 text-sky-300 border border-sky-500/30 px-2 py-0.5 rounded-md font-medium">✈️ Czarter ITAKA</span>` : ''}
-        ${bookingBadge}
-        ${gpsBadge}
-        ${peakBadge}
-        ${photoBadge}
-        <span class="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-md font-medium">🥾 ${trip.stats.walkKm.toFixed(1)} km pieszo</span>
-        <span class="bg-blue-500/20 text-blue-300 border border-blue-500/30 px-2 py-0.5 rounded-md font-medium">🚗 ${trip.stats.driveKm.toFixed(0)} km autem</span>
-        <span class="bg-purple-500/20 text-purple-300 border border-purple-500/30 px-2 py-0.5 rounded-md font-medium">📍 ${trip.stats.placesCount} miejsc</span>
-      </div>
-    `;
-
-    let highlightsHtml = '';
-    if (trip.highlights.length > 0) {
-      highlightsHtml = `
-        <div class="px-5 py-3.5 flex-1 bg-slate-900/60">
-          <div class="text-3xs font-bold uppercase tracking-wider text-slate-400 mb-2">Główne atrakcje trasy</div>
-          <div class="flex flex-wrap gap-1.5">
-            ${trip.highlights.map(h => `<span class="bg-slate-800 text-slate-200 text-xs px-2.5 py-1 rounded-lg border border-slate-700">${h}</span>`).join('')}
-          </div>
-        </div>
-      `;
-    } else {
-      highlightsHtml = '<div class="flex-1 bg-slate-900"></div>';
-    }
-
-    const footer = `
-      <div class="p-4 pt-3 border-t border-slate-800 bg-slate-850 flex items-center justify-between">
-        <span class="text-xs text-slate-400">Plan dzień po dniu & mapa</span>
-        <button class="px-3.5 py-1.5 text-xs font-bold bg-teal-600 hover:bg-teal-500 text-white rounded-xl transition flex items-center gap-1.5 shadow-sm">
-          <span>Otwórz wyjazd</span>
-          <span>&rarr;</span>
-        </button>
-      </div>
-    `;
-
-    card.innerHTML = topBanner + photoStripHtml + statsPills + highlightsHtml + footer;
+    const card = document.createElement('article');
+    card.className = 'travel-card wyp-karta'; card.tabIndex = 0; card.setAttribute('role', 'link'); card.setAttribute('aria-label', trip.title);
+    const tresc = document.createElement('div'); tresc.className = 'wyp-tresc';
+    const h = document.createElement('h3'); h.textContent = bezMiesiaca(trip.title);
+    const kiedy = document.createElement('p'); kiedy.textContent = `${okresSlownie(trip)}, ${dniWyprawy(trip) === 1 ? '1 dzień' : dniWyprawy(trip) + ' dni'}`;
+    tresc.append(h, kiedy, faktyWyprawy(trip));
+    const m = [...new Set((trip.highlights || []).map(x => String(x).split('(')[0].trim()).filter(x => x && !/^(dom|odwiedzone miejsce)$/i.test(x)))];
+    if (m.length) { const p = document.createElement('p'); p.className = 'wyp-miejsca'; p.textContent = m.slice(0, 3).join(', ') + (m.length > 3 ? ` i jeszcze ${m.length - 3}` : ''); tresc.append(p); }
+    card.append(okladkaWyprawy(trip), tresc);
+    card.addEventListener('keydown', (e) => { if (e.key === 'Enter') showDetailView(originalIndex); });
     card.addEventListener('click', () => showDetailView(originalIndex));
     grid.appendChild(card);
   });
+}
+
+// ---- wspólne dla karty i widoku podróży ----
+const dniWyprawy = (t) => Math.max(t.stats.days || 1, Math.round(((t.endDate || t.startDate) - t.startDate) / 86400000) + 1);
+const bezMiesiaca = (t) => String(t || '').replace(/\s*\([^()]*\d{4}\)\s*$/, '').trim() || 'Wyprawa';
+function okresSlownie(t) {
+  const a = t.startDate, b = t.endDate || a, f = (d, o) => d.toLocaleDateString('pl-PL', o), dm = { day: 'numeric', month: 'long' }, pelna = { ...dm, year: 'numeric' };
+  if (a.toDateString() === b.toDateString()) return f(a, pelna);
+  if (a.getFullYear() !== b.getFullYear()) return `${f(a, pelna)} – ${f(b, pelna)}`;
+  return a.getMonth() === b.getMonth() ? `${a.getDate()}–${f(b, pelna)}` : `${f(a, dm)} – ${f(b, pelna)}`;
+}
+// jeden wiersz liczb: tylko to, co było (bez zer)
+function faktyWyprawy(t) {
+  const o = document.createElement('ul'); o.className = 'wyp-fakty';
+  const slady = (t.days || []).reduce((s, d) => s + (d.mountainTracks || []).filter(x => (x.polyline || []).length).length, 0), l = (x) => x.toLocaleString('pl-PL', { maximumFractionDigits: x < 10 ? 1 : 0 });
+  const ile = ileZdjec(t), f = [ile && [l(ile), zdjecSlownie(ile).split(' ').pop()], t.stats.walkKm >= 0.1 && [l(t.stats.walkKm) + ' km', 'pieszo'], t.stats.driveKm >= 1 && [l(t.stats.driveKm) + ' km', 'autem'],
+    slady && [l(slady), slady === 1 ? 'ślad GPS' : slady % 10 >= 2 && slady % 10 <= 4 && (slady % 100 < 12 || slady % 100 > 14) ? 'ślady GPS' : 'śladów GPS'], t.highestElevation > 0 && [l(Math.round(t.highestElevation)) + ' m', 'najwyżej'], (t.bookings || []).length && [l(t.bookings.length), 'rezerwacje']].filter(Boolean);
+  for (const [n, co] of f) { const li = document.createElement('li'), b = document.createElement('b'); b.textContent = n; li.append(b, ' ' + co); o.append(li); }
+  return o;
+}
+// prawdziwy przebieg wyjazdu jako rysunek: okładka wyprawy bez zdjęć
+function szkicTrasy(t) {
+  let p = (t.days || []).flatMap(d => d.path || []).map(x => Array.isArray(x) ? x : [x.lat, x.lon]).filter(x => isFinite(x[0]) && isFinite(x[1]) && (x[0] || x[1]));
+  if (p.length < 2) p = (t.events || []).filter(e => e.type === 'place' && e.lat && e.lon).map(e => [e.lat, e.lon]);
+  if (p.length < 2) {   // bez trasy: kontur państwa
+    const k = window.kraje ? window.kraje.krajeTripu(t)[0] : '', s = k && window.kraje.sylwetka(k);
+    return s ? `<svg class="wyp-szkic wyp-kontur" viewBox="0 0 100 100" aria-hidden="true"><path d="${s}"/></svg>` : '';
+  }
+  const c = Math.cos(p[0][0] * Math.PI / 180), krok = Math.ceil(p.length / 500), q = p.filter((_, i) => i % krok === 0 || i === p.length - 1).map(([a, b]) => [b * c, -a]);
+  const X = q.map(x => x[0]), Y = q.map(x => x[1]), a = Math.min(...X), b = Math.min(...Y), s = Math.min(260 / Math.max(Math.max(...X) - a, 1e-4), 130 / Math.max(Math.max(...Y) - b, 1e-4));
+  const ox = (320 - (Math.max(...X) - a) * s) / 2, oy = (190 - (Math.max(...Y) - b) * s) / 2, r = q.map(x => [((x[0] - a) * s + ox).toFixed(1), ((x[1] - b) * s + oy).toFixed(1)]);
+  return `<svg class="wyp-szkic" viewBox="0 0 320 190" aria-hidden="true"><polyline points="${r.map(x => x.join()).join(' ')}"/><circle cx="${r[0][0]}" cy="${r[0][1]}" r="5"/><circle class="koniec" cx="${r[r.length - 1][0]}" cy="${r[r.length - 1][1]}" r="6"/></svg>`;
+}
+const duza = (u) => /library-mini/.test(u || '') ? u + '&duza=1' : u;
+function okladkaWyprawy(t) {
+  const o = document.createElement('div'); o.className = 'wyp-okladka';
+  const mini = t._mini || (t.photos || []).slice(0, 5).map(p => p.thumbnailUrl || p.url).filter(Boolean), glowne = t._okladka || (t.coverPhoto && (t.coverPhoto.url || t.coverPhoto)) || mini[0];
+  const boczne = mini.filter(u => u !== glowne); o.innerHTML = szkicTrasy(t);
+  const wstaw = (u, klasa) => { const i = new Image(); i.alt = ''; i.loading = 'lazy'; i.className = klasa; i.onerror = () => { i.remove(); o.dataset.ile = o.querySelectorAll('img').length; }; i.src = u; o.append(i); };
+  if (typeof glowne === 'string') { wstaw(duza(glowne), 'duze'); if (boczne.length > 2) [boczne[0], boczne[boczne.length - 1]].forEach(u => wstaw(u, 'male')); }
+  o.dataset.ile = o.querySelectorAll('img').length;
+  return o;
 }
 
 // Wyprawy na mapie: tylko te, które przepuszczają filtry; blisko siebie łączą się w grupę z liczbą
@@ -2152,10 +2130,10 @@ function renderCatalogMap() {
     const m = L.marker(p, { title: trip.title, icon: L.divIcon({ className: '', html: `<div class="np-wyp"></div>`, iconSize: [20, 20] }) });
     m.bindPopup(() => {
       const o = document.createElement('div'); o.className = 'np-wyp-okno';
-      const f = trip.coverPhoto || (trip.photos || [])[0], u = f && (typeof f === 'string' ? f : f.url || f.src || f.thumbnail);
+      const f = trip._okladka || trip.coverPhoto || (trip.photos || [])[0], u = f && (typeof f === 'string' ? f : f.url || f.src || f.thumbnail);
       if (u) { const i = new Image(); i.alt = ''; i.onerror = () => i.remove(); i.src = u; o.append(i); }
       const b = document.createElement('b'), d = document.createElement('small'), z = document.createElement('button');
-      b.textContent = trip.title; d.textContent = `${dataPL(trip.startDate)} – ${dataPL(trip.endDate)} · ${trip.stats.days} ${trip.stats.days === 1 ? 'dzień' : 'dni'}` + (trip.stats.walkKm ? ` · ${trip.stats.walkKm.toFixed(0)} km pieszo` : '') + ((trip.photos || []).length ? ` · zdjęcia: ${trip.photos.length}` : '');
+      b.textContent = trip.title; d.textContent = `${dataPL(trip.startDate)} – ${dataPL(trip.endDate)} · ${trip.stats.days} ${trip.stats.days === 1 ? 'dzień' : 'dni'}` + (trip.stats.walkKm ? ` · ${trip.stats.walkKm.toFixed(0)} km pieszo` : '') + (ileZdjec(trip) ? ` · ${zdjecSlownie(ileZdjec(trip))}` : '');
       z.type = 'button'; z.textContent = 'Otwórz wyprawę'; z.onclick = () => showDetailView(detectedTrips.indexOf(trip)); o.append(b, d, z); return o;
     });
     grupa.addLayer(m);
@@ -2217,66 +2195,19 @@ function renderTripDetail(trip) {
   if (bcTitle) bcTitle.textContent = trip.title;
 
   const dtTitle = document.getElementById('detail-title');
-  if (dtTitle) dtTitle.textContent = trip.title;
+  if (dtTitle) dtTitle.textContent = bezMiesiaca(trip.title);
 
-  const dtIcon = document.getElementById('detail-icon');
-  if (dtIcon) dtIcon.textContent = meta.icon;
-
-  const dtBadge = document.getElementById('detail-destination-badge');
-  if (dtBadge) dtBadge.textContent = meta.badge;
-
-  const startStr = trip.startDate.toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit', year: 'numeric' });
-  const endStr = trip.endDate.toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit', year: 'numeric' });
-  const dtDates = document.getElementById('detail-dates');
-  if (dtDates) dtDates.textContent = `${startStr} – ${endStr}`;
-
-  const dtDuration = document.getElementById('detail-duration-badge');
-  if (dtDuration) dtDuration.textContent = `${trip.stats.days} ${trip.stats.days === 1 ? 'dzień' : 'dni'}`;
-
-  // Travel Storytelling Hero Cover photo update & integration
-  const heroImg = document.getElementById('trip-hero-img');
-  const heroCover = document.getElementById('trip-hero-cover');
-
-  if (trip.photos && trip.photos.length > 0) {
-    // Select best photo: either coverPhoto, or a scenic highlight/viewpoint photo, or the first photo
-    const bestPhoto = trip.coverPhoto ||
-      trip.photos.find(p => p.matchedPlace && !p.matchedPlace.toLowerCase().includes('hotel') && !p.matchedPlace.toLowerCase().includes('lotnisk')) ||
-      trip.photos[0];
-
-    const photoUrl = bestPhoto ? (bestPhoto.url || bestPhoto.path) : null;
-    if (photoUrl) {
-      if (heroImg) {
-        heroImg.hidden = false;
-        heroImg.src = photoUrl;
-        heroImg.alt = trip.title;
-        heroImg.classList.remove('opacity-40');
-        heroImg.classList.add('opacity-55');
-      }
-      if (heroCover) {
-        heroCover.dataset.hasPhotoCover = 'true';
-      }
-    }
-  } else {
-    // Bez zdjęcia okładki: sam gradient (bez obrazów z internetu — program działa offline)
-    if (heroImg) {
-      heroImg.removeAttribute('src');
-      heroImg.hidden = true;
-    }
+  const kraje = window.kraje ? window.kraje.krajeTripu(trip).map(k => { try { return new Intl.DisplayNames(['pl'], { type: 'region' }).of(k); } catch (e) { return k; } }) : [];
+  document.getElementById('detail-kiedy').textContent = `${okresSlownie(trip)}, ${dniWyprawy(trip) === 1 ? '1 dzień' : dniWyprawy(trip) + ' dni'}${kraje.length ? '. ' + kraje.slice(0, 3).join(', ') : ''}`;
+  document.getElementById('detail-fakty').replaceChildren(...faktyWyprawy(trip).children);
+  const hero = document.getElementById('trip-hero-foto'), foto = (trip.photos || []).filter(p => p.hasGps && p.fullUrl), wybrane = foto.length ? foto[foto.length >> 1] : (trip.photos || [])[0];
+  const klucz = String(trip.id) + (wybrane ? wybrane.id || wybrane.url : '') + (trip._okladka || '');
+  if (hero.dataset.klucz !== klucz) {
+    hero.dataset.klucz = klucz; hero.innerHTML = szkicTrasy(trip);
+    const kolejka = [wybrane && wybrane.fullUrl, wybrane && duza(wybrane.url), duza(trip._okladka)].filter(Boolean);
+    const nast = () => { const u = kolejka.shift(); if (!u) return; const i = new Image(); i.alt = ''; i.onload = () => { if (hero.dataset.klucz === klucz && i.naturalWidth > 1) hero.append(i); }; i.onerror = nast; i.src = u; }; nast();
   }
-
-  // Quick stats
-  const statWalk = document.getElementById('detail-stat-walk');
-  if (statWalk) statWalk.textContent = `${trip.stats.walkKm.toFixed(1)} km`;
-
-  const statDrive = document.getElementById('detail-stat-drive');
-  if (statDrive) statDrive.textContent = `${trip.stats.driveKm.toFixed(0)} km`;
-
-  const statPlaces = document.getElementById('detail-stat-places');
-  if (statPlaces) statPlaces.textContent = `${trip.stats.placesCount}`;
-
-  const photoCount = (trip.photos || []).length;
-  const statPhotos = document.getElementById('detail-stat-photos');
-  if (statPhotos) statPhotos.textContent = `${photoCount}`;
+  const photoCount = ileZdjec(trip);
 
   // Badges in action bar
   const badgePhotoCount = document.getElementById('badge-photo-count');
@@ -2328,16 +2259,16 @@ function renderTripDetail(trip) {
 
   // Update Program Dzień po Dniu title & badge
   if (dayProgTitle) {
-    dayProgTitle.textContent = `Program Dzień po Dniu (${trip.title})`;
+    dayProgTitle.textContent = 'Dzień po dniu';
   }
   if (daysCountBadge) {
-    daysCountBadge.textContent = `${trip.days.length} ${trip.days.length === 1 ? 'zaplanowany dzień' : 'zaplanowanych dni'}`;
+    daysCountBadge.textContent = `${trip.days.length} ${trip.days.length === 1 ? 'dzień' : 'dni'}`;
   }
 
   // Zdjęcia pochodzą z biblioteki Katalogatora (foldery ustawione w Przeglądarce)
   if (photoSourceBadge && photoSourceDesc) {
     photoSourceBadge.classList.add('hidden');
-    photoSourceDesc.textContent = `Zdjęcia dopasowane automatycznie do dni i miejsc na trasie na podstawie daty i koordynatów GPS.`;
+    photoSourceDesc.textContent = `Z biblioteki, dobrane po dacie i miejscu.`;
   }
 
   // Header enriched badges
@@ -2366,29 +2297,8 @@ function renderTripDetail(trip) {
   // Render Photo Gallery Strip
   renderPhotoGalleryStrip(trip);
 
-  // Flight Banner
-  const flightBanner = document.getElementById('flights-banner');
-  if (flightBanner) {
-    const flights = trip.events.filter(e => e.activityType === 'FLYING');
-    if (flights.length > 0) {
-      flightBanner.classList.remove('hidden');
-      let flightText = `
-        <div class="flex items-center gap-2 font-bold mb-1">
-          <span>✈️</span> Przeloty & Transfery lotnicze:
-        </div>
-        <ul class="list-disc list-inside space-y-1">
-      `;
-      flights.forEach(f => {
-        const durMin = f.end ? Math.round((f.end - f.start) / 60000) : 0;
-        const distKm = Math.round((f.distanceMeters || 0) / 1000);
-        flightText += `<li><b>Lot</b>: ${f.start.toLocaleDateString('pl-PL')} o ${f.start.toLocaleTimeString('pl-PL', {hour:'2-digit', minute:'2-digit'})} (czas trwania: ok. ${Math.floor(durMin/60)}h ${durMin%60}m, dystans: ~${distKm} km)</li>`;
-      });
-      flightText += `</ul>`;
-      flightBanner.innerHTML = flightText;
-    } else {
-      flightBanner.classList.add('hidden');
-    }
-  }
+  // loty są w planie dnia, w którym się odbyły
+  document.getElementById('flights-banner')?.classList.add('hidden');
 
   // Days list rendering
   const daysContainer = document.getElementById('days-container');
@@ -2409,42 +2319,6 @@ function renderTripDetail(trip) {
       return bDate && bDate.toISOString().split('T')[0] === day.date;
     });
 
-    const card = document.createElement('div');
-    card.className = 'day-itinerary-card rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-6 shadow-sm space-y-4 hover:border-slate-700 transition duration-200 break-inside-avoid';
-    card.dataset.day = dayNumber;
-
-    const cardHeader = `
-      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
-        <div class="flex items-center gap-3">
-          <span class="w-9 h-9 rounded-xl bg-teal-500/10 border border-teal-500/20 text-teal-400 font-bold flex items-center justify-center text-sm">
-            D${dayNumber}
-          </span>
-          <div>
-            <h4 class="font-bold text-slate-100 text-base capitalize">${dateStr}</h4>
-            <p class="text-xs text-slate-400">${places.length} punktów &bull; ${activities.length} tras &bull; ${dayPhotos.length} zdjęć</p>
-          </div>
-        </div>
-        <button class="btn-focus-day px-2.5 py-1 text-xs font-bold text-teal-300 bg-slate-800 hover:bg-slate-700 rounded-xl border border-slate-700 transition shadow-xs" data-day="${dayNumber}">
-          Pokaż na mapie 🗺️
-        </button>
-      </div>
-    `;
-
-    // Booking notification banner inside day card
-    let bookingBannerHtml = '';
-    if (dayBookings.length > 0) {
-      bookingBannerHtml = `
-        <div class="p-2.5 bg-blue-950/40 border border-blue-500/30 rounded-xl space-y-1">
-          ${dayBookings.map(b => `
-            <div class="flex items-center justify-between text-xs text-blue-300">
-              <span class="font-bold flex items-center gap-1.5"><span>${b.icon}</span> <span>${b.title}</span></span>
-              <span class="text-3xs bg-slate-950 text-blue-200 px-2 py-0.5 rounded font-mono font-bold border border-blue-500/30">Nr: ${b.bookingNumber}</span>
-            </div>
-          `).join('')}
-        </div>
-      `;
-    }
-
     // Re-categorize all places with updated semantic intelligence (catching mountain summits like Nosal)
     places.forEach(p => {
       const catInfo = categorizePlace(p.name, p.semanticType || p.category, p.address || '');
@@ -2453,307 +2327,7 @@ function renderTripDetail(trip) {
       p.categoryLabel = catInfo.label;
     });
 
-    // Start location determination
-    let startLocation = places[0] ? places[0].name : 'Początek trasy';
-    const firstPlace = places[0];
-    const isStartPeak = firstPlace && firstPlace.category === 'peak';
-    const startChip = isStartPeak
-      ? `<span class="chip-place chip-viewpoint text-3xs py-0.5 px-2 font-bold shrink-0">⛰️ Start: Szczyt</span>`
-      : (firstPlace && firstPlace.category === 'lodging'
-        ? `<span class="chip-place chip-lodging text-3xs py-0.5 px-2 font-bold shrink-0">🏨 Nocleg / Start</span>`
-        : `<span class="chip-place text-3xs py-0.5 px-2 shrink-0 bg-slate-800 text-slate-300 border border-slate-700 rounded-lg">📍 Start trasy</span>`);
-
-    // End location determination:
-    // NEVER pick a peak as the overnight location!
-    // If the last place is a peak or trail, find the last place of category 'lodging' or 'home', or fallback to the day's hotel/start location.
-    let endLocation = startLocation;
-    if (places.length > 1) {
-      const lastPlace = places[places.length - 1];
-      const isPeakOrTrail = lastPlace.category === 'peak' || 
-                            lastPlace.category === 'attraction' ||
-                            /nosal|kasprowy|giewont|rysy|kościelec|świnica|szpiglas|czerwone wierch|pico|arieiro|ruivo|ślęż|szrenic|śnieżk|turnia|wierch|kopa|czub|szczyt|szlak|trail|levada/i.test(lastPlace.name);
-
-      if (isPeakOrTrail) {
-        // Look backwards for a lodging or home place
-        const lodgingPlaces = places.filter(p => 
-          p.category === 'lodging' || 
-          (p.semanticType && (p.semanticType.toLowerCase().includes('lodging') || p.semanticType.toLowerCase().includes('home'))) ||
-          /hotel|hostel|resort|apartament|apartment|pousada|guest house|villa|bnb|schronisko|nocleg|pensjonat|kwatera/i.test(p.name)
-        );
-        if (lodgingPlaces.length > 0) {
-          endLocation = lodgingPlaces[lodgingPlaces.length - 1].name;
-        } else {
-          // Fallback to the day's hotel/start location
-          endLocation = (!isStartPeak && startLocation) ? startLocation : (trip.destination || 'Baza noclegowa / Hotel');
-        }
-      } else {
-        endLocation = lastPlace.name;
-      }
-    }
-
-    const peaks = places.filter(p => p.category === 'peak');
-    const attractions = places.filter(p => (p.category === 'attraction' || (p.category === 'other' && p !== places[0])) && p.category !== 'peak');
-    const food = places.filter(p => p.category === 'food');
-
-    let dayWalkKm = 0;
-    const moves = [];
-    activities.forEach(a => {
-      const distKm = (a.distanceMeters || 0) / 1000;
-      const durMin = a.end ? Math.round((a.end - a.start) / 60000) : 0;
-      const t = a.activityType || '';
-
-      if (t.includes('WALK') || t.includes('HIKE') || t.includes('FOOT')) {
-        dayWalkKm += distKm;
-        if (distKm >= 0.8) moves.push({ icon: '🥾', text: `Pieszo (${distKm.toFixed(1)} km, ${durMin} min)` });
-      } else if (t.includes('VEHICLE') || t.includes('CAR')) {
-        if (distKm >= 1.5) moves.push({ icon: '🚗', text: `Przejazd (${distKm.toFixed(1)} km, ${durMin} min)` });
-      } else if (t.includes('TRAIN') || t.includes('SUBWAY')) {
-        moves.push({ icon: '🚆', text: `Pociąg / Metro (${distKm.toFixed(1)} km, ${durMin} min)` });
-      } else if (t.includes('FLYING')) {
-        moves.push({ icon: '✈️', text: `Lot (${distKm.toFixed(0)} km, ${durMin} min)` });
-      }
-    });
-
-    let cardBody = `
-      <div class="space-y-3 text-sm text-slate-300">
-        ${bookingBannerHtml}
-
-        <!-- Start of day -->
-        <div class="flex items-start gap-2.5">
-          ${startChip}
-          <div class="pt-0.5">
-            <span class="font-medium text-slate-200">${startLocation}</span> 
-            <span class="text-xs text-slate-400">(${places[0]?.start ? places[0].start.toLocaleTimeString('pl-PL', {hour:'2-digit', minute:'2-digit'}) : ''})</span>
-          </div>
-        </div>
-    `;
-
-    if (moves.length > 0) {
-      cardBody += `
-        <div class="flex items-start gap-2.5">
-          <span class="text-base shrink-0">🛣️</span>
-          <div>
-            <b>Dojazdy i trasy:</b>
-            <div class="flex flex-wrap gap-1.5 mt-1">
-              ${moves.map(m => `<span class="bg-slate-900 text-cyan-300 text-xs px-2.5 py-0.5 rounded-lg border border-cyan-500/30 shadow-xs">${m.icon} ${m.text}</span>`).join('')}
-            </div>
-          </div>
-        </div>
-      `;
-    }
-
-    if (dayWalkKm > 0.4) {
-      cardBody += `
-        <div class="flex items-start gap-2.5">
-          <span class="text-base shrink-0">🚶</span>
-          <div><b>Pieszo łącznie:</b> <span class="font-bold text-emerald-400">${dayWalkKm.toFixed(1)} km</span></div>
-        </div>
-      `;
-    }
-
-    // Mountain Tracks from Intervals.icu / Strava
-    if (day.mountainTracks && day.mountainTracks.length > 0) {
-      cardBody += `
-        <div class="space-y-2 pt-1">
-          ${day.mountainTracks.map((tr, trIdx) => {
-            const hasPoly = tr.polyline && tr.polyline.length > 0;
-            return `
-            <div class="mountain-track-card p-3 bg-slate-900/60 border border-emerald-500/20 hover:border-emerald-500/50 rounded-xl space-y-2 transition group ${hasPoly ? 'cursor-pointer ' : ''}" data-day="${dayNumber}" data-track-index="${trIdx}">
-              <div class="flex items-center justify-between text-xs text-emerald-300 flex-wrap gap-2">
-                <span class="font-bold flex items-center gap-1.5 text-emerald-200 group-hover:text-cyan-300 transition">
-                  <span>🥾</span> <span>${tr.name || 'Wędrówka górska / Trening'}</span>
-                </span>
-                <div class="flex items-center gap-1.5">
-                  ${hasPoly ? `<span class="text-3xs bg-cyan-950/80 text-cyan-300 px-2 py-0.5 rounded-full font-mono font-bold border border-cyan-500/40">⛰️ Ślad GPS</span>` : ''}
-                  <span class="text-3xs bg-emerald-900/60 text-emerald-300 px-2 py-0.5 rounded-full font-mono font-bold border border-emerald-500/30">
-                    Strava / Intervals
-                  </span>
-                </div>
-              </div>
-              <div class="flex flex-wrap items-center justify-between gap-2 text-2xs text-slate-300 font-mono">
-                <div class="flex flex-wrap items-center gap-3">
-                  <span>📏 Dystans: <b class="text-emerald-400 font-bold">${tr.distanceKm} km</b></span>
-                  <span>↗️ Przewyższenie: <b class="text-cyan-400 font-bold">${tr.elevationGainM} m</b></span>
-                  ${tr.durationMin ? `<span>⏱️ Czas: <b class="text-slate-100 font-bold">${Math.floor(tr.durationMin / 60)}h ${tr.durationMin % 60}min</b></span>` : ''}
-                </div>
-                ${hasPoly ? `
-                  <button type="button" class="btn-focus-gps-track inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/25 text-cyan-300 hover:text-cyan-100 border border-cyan-500/30 text-3xs font-bold transition shadow-xs" data-day="${dayNumber}" data-track-index="${trIdx}">
-                    <span>🗺️</span> <span>Pokaż ślad GPS</span>
-                  </button>
-                ` : ''}
-              </div>
-            </div>
-            `;
-          }).join('')}
-        </div>
-      `;
-    }
-
-    // Peaks & Summits (Zdobyte szczyty i punkty widokowe - autentyczne z bazy i osi czasu)
-    const verifiedPeaks = day.peaks || [];
-    const hasAnyPeaks = peaks.length > 0 || verifiedPeaks.length > 0;
-
-    if (hasAnyPeaks) {
-      const peakCount = Math.max(peaks.length, verifiedPeaks.length);
-      cardBody += `
-        <div class="flex items-start gap-2.5">
-          <span class="text-base shrink-0">⛰️</span>
-          <div class="w-full">
-            <div class="font-bold text-cyan-300 flex items-center gap-1.5">
-              <span>Zdobyte szczyty i punkty widokowe (${peakCount}):</span>
-            </div>
-            <ul class="space-y-1.5 mt-1 text-xs">
-              ${(verifiedPeaks.length > 0 ? verifiedPeaks : peaks).map(pk => {
-                const pkName = pk.name || '';
-                const baseName = pkName.split('(')[0].trim();
-                const matchedPhotos = dayPhotos.filter(p => p.matchedPlace && p.matchedPlace.toLowerCase().includes(baseName.toLowerCase()));
-                const photoSnippet = matchedPhotos.length > 0
-                  ? `<div class="flex gap-1.5 mt-1">
-                      ${matchedPhotos.map(mp => `
-                        <img src="${mp.url}" alt="${mp.name}" title="${mp.name} (kliknij aby powiększyć)" class="w-10 h-10 object-cover rounded-md ring-1 ring-cyan-400 cursor-pointer hover:scale-105 transition" onclick="window.photoMatcher.openLightbox('${mp.id}')" />
-                      `).join('')}
-                     </div>`
-                  : '';
-
-                const eleBadge = pk.ele ? `<span class="px-2 py-0.5 rounded-md bg-cyan-500/20 text-cyan-300 font-bold font-mono text-xs border border-cyan-500/30">${Math.round(pk.ele)} m n.p.m.</span>` : '';
-                const gpsAlt = pk.gpsAltM ? `<span class="text-3xs text-slate-400 font-mono">GPS: ${Math.round(pk.gpsAltM)}m</span>` : '';
-                const timeSnippet = pk.timeLabel ? `<span class="text-cyan-400 font-mono text-3xs">Godz. ${pk.timeLabel}</span>` : (pk.start ? `<span class="text-cyan-400 font-mono text-3xs">${pk.start.toLocaleTimeString('pl-PL', {hour:'2-digit', minute:'2-digit'})}</span>` : '');
-
-                return `
-                  <li class="p-2.5 rounded-xl bg-cyan-950/40 border border-cyan-500/40 space-y-1 hover:border-cyan-400 transition">
-                    <div class="flex items-center justify-between flex-wrap gap-2">
-                      <div class="flex items-center gap-2 flex-wrap">
-                        <span class="chip-place chip-viewpoint text-3xs py-0.5 px-2 font-bold shrink-0">⛰️ Szczyt</span>
-                        <span class="font-bold text-cyan-100">${pkName}</span>
-                        ${eleBadge}
-                      </div>
-                      <div class="flex items-center gap-2 shrink-0 ml-auto">
-                        ${gpsAlt}
-                        ${timeSnippet}
-                      </div>
-                    </div>
-                    ${photoSnippet}
-                  </li>
-                `;
-              }).join('')}
-            </ul>
-          </div>
-        </div>
-      `;
-    }
-
-    // Attractions with matched photos attached
-    if (attractions.length > 0) {
-      cardBody += `
-        <div class="flex items-start gap-2.5">
-          <span class="text-base shrink-0">📍</span>
-          <div class="w-full">
-            <b>Zwiedzanie i punkty:</b>
-            <ul class="space-y-1.5 mt-1 text-xs text-slate-300">
-              ${attractions.map(a => {
-                const lowerName = a.name.toLowerCase();
-                const isViewpoint = lowerName.includes('pico') || lowerName.includes('miradouro') || lowerName.includes('widok') || lowerName.includes('szczyt') || lowerName.includes('skał') || lowerName.includes('ponta') || lowerName.includes('cabo');
-                const chipHtml = isViewpoint
-                  ? `<span class="chip-place chip-viewpoint text-3xs py-0.5 px-2 shrink-0">⛰️ Widok</span>`
-                  : `<span class="chip-place chip-attraction text-3xs py-0.5 px-2 shrink-0">🌲 Atrakcja</span>`;
-
-                const matchedPhotos = dayPhotos.filter(p => p.matchedPlace && p.matchedPlace.includes(a.name.split('(')[0].trim()));
-                const photoSnippet = matchedPhotos.length > 0
-                  ? `<div class="flex gap-1.5 mt-1">
-                      ${matchedPhotos.map(mp => `
-                        <img src="${mp.url}" alt="${mp.name}" title="${mp.name} (kliknij aby powiększyć)" class="w-10 h-10 object-cover rounded-md ring-1 ring-cyan-500 cursor-pointer hover:scale-105 transition" onclick="window.photoMatcher.openLightbox('${mp.id}')" />
-                      `).join('')}
-                     </div>`
-                  : '';
-
-                return `
-                  <li class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1 hover:border-slate-700 transition">
-                    <div class="flex items-center justify-between flex-wrap gap-2">
-                      <div class="flex items-center gap-2 flex-wrap">
-                        ${chipHtml}
-                        <span class="font-semibold text-slate-100">${a.name}</span>
-                      </div>
-                      <span class="text-slate-400 shrink-0 ml-auto font-mono text-3xs">${a.start.toLocaleTimeString('pl-PL', {hour:'2-digit', minute:'2-digit'})}${a.end ? ' - ' + a.end.toLocaleTimeString('pl-PL', {hour:'2-digit', minute:'2-digit'}) : ''}</span>
-                    </div>
-                    ${photoSnippet}
-                  </li>
-                `;
-              }).join('')}
-            </ul>
-          </div>
-        </div>
-      `;
-    }
-
-    // Food
-    if (food.length > 0) {
-      cardBody += `
-        <div class="flex items-start gap-2.5">
-          <span class="chip-place chip-food text-3xs py-0.5 px-2 shrink-0">🍽️ Jedzenie</span>
-          <div class="w-full">
-            <b>Restauracje / Gastronomia:</b>
-            <ul class="space-y-1 mt-1 text-xs text-rose-300">
-              ${food.map(f => {
-                const matchedPhotos = dayPhotos.filter(p => p.matchedPlace && p.matchedPlace.includes(f.name.split('(')[0].trim()));
-                const photoSnippet = matchedPhotos.length > 0
-                  ? `<div class="flex gap-1.5 mt-1">
-                      ${matchedPhotos.map(mp => `
-                        <img src="${mp.url}" alt="${mp.name}" class="w-10 h-10 object-cover rounded-md ring-1 ring-rose-500 cursor-pointer hover:scale-105 transition" onclick="window.photoMatcher.openLightbox('${mp.id}')" />
-                      `).join('')}
-                     </div>`
-                  : '';
-
-                return `
-                  <li class="p-2.5 rounded-xl bg-slate-900/90 border border-rose-500/30 hover:border-rose-500/50 transition">
-                    <div class="flex items-center justify-between flex-wrap gap-2">
-                      <div class="flex items-center gap-2">
-                        <span class="chip-place chip-food text-3xs py-0.5 px-1.5">🍽️</span>
-                        <span class="font-semibold text-rose-200">${f.name}</span>
-                      </div>
-                      <span class="text-rose-400 shrink-0 ml-auto font-mono text-3xs">${f.start.toLocaleTimeString('pl-PL', {hour:'2-digit', minute:'2-digit'})}</span>
-                    </div>
-                    ${photoSnippet}
-                  </li>
-                `;
-              }).join('')}
-            </ul>
-          </div>
-        </div>
-      `;
-    }
-
-    // Day Photos Gallery Preview
-    if (dayPhotos.length > 0) {
-      cardBody += `
-        <div class="p-2.5 bg-amber-950/40 border border-amber-500/30 rounded-xl space-y-1.5">
-          <div class="text-3xs font-bold uppercase tracking-wider text-amber-300 flex items-center justify-between">
-            <span>📷 Zdjęcia z tego dnia (${dayPhotos.length}):</span>
-            <span class="text-3xs text-amber-400/70 font-normal">Kliknij zdjęcie aby powiększyć</span>
-          </div>
-          <div class="flex gap-2 overflow-x-auto pb-1 custom-scroll">
-            ${dayPhotos.map(p => `
-              <div class="shrink-0 relative group cursor-pointer" onclick="window.photoMatcher.openLightbox('${p.id}')">
-                <img src="${p.url}" alt="${p.name}" class="w-16 h-16 object-cover rounded-lg shadow-xs group-hover:ring-2 ring-amber-400 transition" />
-                <span class="absolute bottom-0 inset-x-0 bg-black/75 text-white text-3xs truncate px-1 py-0.5 rounded-b-lg">
-                  ${p.matchedPlace ? p.matchedPlace.split('(')[0] : p.name}
-                </span>
-              </div>
-            `).join('')}
-          </div>
-        </div>
-      `;
-    }
-
-    // End of day
-    cardBody += `
-        <div class="flex items-start gap-2.5 pt-2 border-t border-slate-800">
-          <span class="chip-place chip-lodging text-3xs py-0.5 px-2 shrink-0">🌙 Powrót</span>
-          <div><b>Powrót / Nocleg:</b> <span class="font-medium text-purple-300">${endLocation}</span></div>
-        </div>
-      </div>
-    `;
-
-    card.innerHTML = cardHeader + cardBody;
+    const card = window.kartaDnia(trip, day, dayNumber, dayPhotos, dayBookings);
 
     const btnFocus = card.querySelector('.btn-focus-day');
     if (btnFocus) {
@@ -2997,7 +2571,7 @@ function renderPhotoGalleryStrip(trip) {
   if (!container || !countBadge) return;
 
   const allPhotos = trip.photos || [];
-  countBadge.textContent = `${allPhotos.length} zdjęć`;
+  countBadge.textContent = zdjecSlownie(allPhotos.length);
   if (statPhotos) statPhotos.textContent = allPhotos.length;
 
   // Dynamically render Day Filter Buttons based on trip.days
@@ -3094,7 +2668,7 @@ function renderPhotoGalleryStrip(trip) {
           <img src="${thumbSrc}" alt="${displayName}" class="w-full h-full object-cover group-hover:scale-105 transition duration-200" loading="lazy" />
         </div>
         <span class="absolute top-1 right-1 bg-slate-950/85 text-cyan-300 border border-cyan-500/40 rounded text-3xs px-1 font-bold shadow">
-          D${photo.dayNumber || '-'}
+          ${photo.dayNumber ? 'D' + photo.dayNumber : ''}
         </span>
         <span class="absolute bottom-1 inset-x-1 bg-slate-950/90 text-slate-200 rounded text-3xs px-1 py-0.5 truncate text-center font-medium shadow">
           ${displayName}
@@ -3183,18 +2757,20 @@ function renderPhotoMatcherModalList() {
 }
 
 // Zdjęcia wyprawy z biblioteki Katalogatora: po dacie wyprawy (z bazy Przeglądarki — data, GPS, miniatury)
-async function loadLibraryPhotosForTrip(trip) {
+async function loadLibraryPhotosForTrip(trip, cicho = false) {
   if (!trip || !trip.startDate) return false;
   const dzien = (d) => d instanceof Date ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : String(d).slice(0, 10);
   const od = dzien(trip.startDate), doo = dzien(trip.endDate || trip.startDate);
   let lista;
   try {
-    const r = await fetch(`api/library-photos?od=${od}&do=${doo}`);
+    const r = await fetch(`api/library-photos?od=${od}&do=${doo}&wyprawa=${encodeURIComponent(trip.id ?? "")}`);
     if (!r.ok) return false;
     lista = await r.json();
   } catch (e) { return false; }
   if (!Array.isArray(lista) || !lista.length) return false;
-  const reczne = (trip.photos || []).filter(p => !p.fromLibrary);
+  // zdjęcie, które jest już w bibliotece, bierzemy stamtąd: stary import pamięta ścieżki sprzed porządkowania
+  const nazwaZ = (p) => String(p.filename || p.name || p.filePath || '').split(/[\\/]/).pop().toLowerCase(), wBibl = new Set(lista.map(nazwaZ));
+  const reczne = (trip.photos || []).filter(p => !p.fromLibrary && !wBibl.has(nazwaZ(p)));
   const zbior = lista.map(p => {
     const f = { ...p, timestamp: new Date(p.timestamp) };
     if (window.photoMatcher && window.photoMatcher.matchPhotoToTrip) window.photoMatcher.matchPhotoToTrip(f, trip);
@@ -3203,11 +2779,12 @@ async function loadLibraryPhotosForTrip(trip) {
     return f;
   });
   trip.photos = reczne.concat(zbior);
+  if (cicho && trip !== detectedTrips[currentTripIndex]) return true;   // w międzyczasie otwarto inną wyprawę
   window.photoMatcher.photos = trip.photos;
   renderTripDetail(trip);
   renderPhotoMatcherModalList();
   const zgps = zbior.filter(p => p.hasGps).length;
-  alert(`Wczytano ${zbior.length} zdjęć z biblioteki Katalogatora (${zgps} z GPS) dla wyprawy „${trip.title}”.`);
+  if (!cicho) alert(`Wczytano ${zbior.length} zdjęć z biblioteki Katalogatora (${zgps} z GPS) dla wyprawy „${trip.title}”.`);
   return true;
 }
 
@@ -3630,9 +3207,10 @@ function renderGpsTracksOnMap(trip, latlngs) {
 
   if (toggleBtn && toggleText) {
     if (tracks.length === 0) {
-      toggleBtn.className = 'text-2xs font-bold px-2.5 py-1 rounded-lg border transition flex items-center gap-1.5 bg-slate-900/60 border-slate-800 text-slate-500 cursor-not-allowed';
-      toggleText.textContent = 'Ślad GPS: Brak';
-      toggleBtn.title = 'Brak śladów GPS dla wybranego dnia';
+      const pobierz = window.parent !== window && !saSlady(trip);
+      toggleBtn.className = 'text-2xs font-bold px-2.5 py-1 rounded-lg border transition flex items-center gap-1.5 bg-slate-900/60 border-slate-800 ' + (pobierz ? 'text-emerald-300' : 'text-slate-500 cursor-not-allowed');
+      toggleText.textContent = pobierz ? 'Pobierz ślady GPS' : 'Ślad GPS: brak w tym dniu';
+      toggleBtn.title = pobierz ? 'Pobiera ślady tej i innych wypraw ze Stravy i Intervals.icu' : 'Brak śladów GPS dla wybranego dnia';
     } else if (showGpsTracks) {
       toggleBtn.className = 'text-2xs font-bold px-2.5 py-1 rounded-lg border transition flex items-center gap-1.5 bg-emerald-950/80 border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/90';
       toggleText.textContent = 'Ślad GPS: Włączony';
@@ -3784,6 +3362,7 @@ function clearElevationChartCursor() {
 }
 
 function toggleGpsTracks() {
+  if (window.parent !== window && !saSlady(detectedTrips[currentTripIndex])) { window.parent.postMessage({ typ: 'podroze-slady' }, location.origin); return; }
   showGpsTracks = !showGpsTracks;
   const trip = detectedTrips[currentTripIndex];
   if (trip) {
@@ -4303,7 +3882,12 @@ function loadPreparsedTrips(tripsArray) {
     };
     trip.highlights = trip.highlights || [];
     trip.bookings = trip.bookings || [];
-    trip.photos = trip.photos || [];
+    trip.photos = (trip.photos || []).map(p => typeof p === 'object' && p ? { ...p } : { url: String(p) });
+    trip.photos.forEach(p => {   // dane ze starego importu: adres pliku podaje teraz program, a dzień wynika z daty
+      const m = /[?&](?:path|file)=([^&]+)/.exec(p.url || ''), sc = p.filePath || (m && decodeURIComponent(m[1])) || (!/^(data:|blob:|https?:|api\/|thumbnails\/)/.test(p.url || '') && (p.url || p.filename)) || '';
+      if (sc) p.url = `api/photo?path=${encodeURIComponent(sc)}`;
+      if (!p.dayNumber) { const d = p.timestamp instanceof Date ? p.timestamp.toISOString() : String(p.timestamp || ''), i = (trip.days || []).findIndex(x => x.date && x.date === d.slice(0, 10)); if (i >= 0) p.dayNumber = i + 1; }
+    });
 
     trip.events = [];
     if (Array.isArray(trip.days)) {
@@ -4325,6 +3909,7 @@ function loadPreparsedTrips(tripsArray) {
   renderYearFilters();
   renderCatalogGrid();
   showCatalogView();
+  policzZdjecia();
 
   setTimeout(() => {
     if (catalogMap) {

@@ -174,6 +174,13 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.70.1:** poprawki Podróży.
+🗺 Mapa znów się wyświetla (poprzedni dostawca zaczął żądać klucza), a bez internetu zostają kontury lądów.
+🕒 **Timeline:** „Nowe → Wczytaj plik Google Timeline” zapisuje plik i od razu dopisuje wyprawy; przedtem znikały po zamknięciu. Program sam bierze też najnowszy Timeline.json z Pobranych i z telefonu. Wyjazd dopisuje się zaraz po powrocie do domu, a dłuższy eksport uzupełnia wyprawę uciętą w połowie. Błędne nazwy starego importu (np. „Czechy i Praga” dla wyjazdu pod Wałbrzych) poprawiają się same; własnych nazw program nie rusza.
+🥾 **Ślady GPS** ze Stravy i Intervals.icu pobierają się same, także z najnowszych wyjazdów, i pokazują się przy aktywnościach, na mapie i w profilu wysokości. Aktywności, których nie oddał Intervals.icu, program sprawdza w Stravie. Moja Madera i Moja Majorka też już je widzą.
+📷 **Zdjęcia** wszystkich wypraw wczytują się same, z Przeglądarki i bibliotek projektów, a zdjęcia przeniesione przy porządkowaniu odnajdują się po nazwie.
+🎨 Nowa oś czasu, karty wypraw i widok dnia. Czarny dymek „Podróże” już nie zostaje na ekranie.
+
 **1.70.0:** duże wydanie, razem z aplikacją na telefon 1.1.0 (trzeba mieć obie).
 📱 **Telefon:** „Tego dnia” i ulubione na starcie (ulubione działają też bez zasięgu), samo wysyłanie nowych zdjęć w domowym Wi‑Fi, wznawianie po przerwaniu, wybór albumu, „Udostępnij” z innych aplikacji, **zwalnianie miejsca** (znikają tylko zdjęcia, których identyczna kopia jest na komputerze, a i tak trafiają najpierw do kosza telefonu), powiadomienie o końcu przenoszenia i plik Timeline.json wysyłany prosto do Podróży.
 📷 **Przeglądarka:** zapisane wyszukiwania, paragony i dokumenty, zjadacze miejsca, szybki przegląd, podsumowanie miesiąca, film ze zdjęć z muzyką, zmniejszanie filmów (z próbką i cofaniem), linki do albumów z datą ważności.

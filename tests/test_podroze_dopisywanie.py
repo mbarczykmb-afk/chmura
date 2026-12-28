@@ -1,0 +1,150 @@
+"""✈ Podróże: Timeline, ślady i zdjęcia trafiają do wypraw same (zgłoszenia z grudnia 2026)."""
+import json
+from datetime import date, timedelta
+from types import SimpleNamespace
+
+from katalogator import madera, podroze, skaner, slady, wyprawy, zdjecia_wypraw
+from test_slady import _czekaj, kat  # noqa: F401
+
+DOM, MADERA = (50.28, 19.56), (32.65, -16.9)
+
+
+def _wizyta(d, h, p, **k):
+    return {"startTime": f"{d}T{h:02}:00:00.000+01:00", "endTime": f"{d}T{h:02}:50:00.000+01:00",
+            "visit": {"topCandidate": {"placeLocation": {"latLng": f"{p[0]}°, {p[1]}°"}, **k}}}
+
+
+def _os(od, dni, powrot=True, lista=False):
+    seg = [_wizyta(od - timedelta(days=i), 20, DOM, semanticType="INFERRED_HOME") for i in range(1, 30)]
+    seg += [_wizyta(od + timedelta(days=i), h, (MADERA[0] + h * .004, MADERA[1])) for i in range(dni) for h in (9, 12, 15)]
+    if powrot:
+        seg.append(_wizyta(od + timedelta(days=dni - 1), 23, DOM, semanticType="INFERRED_HOME"))
+    return seg if lista else {"semanticSegments": seg}
+
+
+def _plik(tmp_path, dane, nazwa="Timeline.json"):
+    p = tmp_path / nazwa
+    p.write_text(json.dumps(dane), encoding="utf-8")
+    return str(p)
+
+
+def _trips(kat_):
+    return json.loads((podroze.folder_danych(kat_) / "sample-trips.json").read_text(encoding="utf-8"))["trips"]
+
+
+def test_wyjazd_zakonczony_dzis_dopisuje_sie_od_razu(tmp_path):
+    od = date.today() - timedelta(days=4)
+    assert wyprawy.dodaj_samo(tmp_path, [], _plik(tmp_path, _os(od, 5, powrot=False))) == 0      # jeszcze trwa
+    assert wyprawy.dodaj_samo(tmp_path, [], _plik(tmp_path, _os(od, 5))) == 1                    # widać powrót do domu
+    assert _trips(tmp_path)[0]["title"].startswith("Madera")
+
+
+def test_dluzsza_wersja_zastepuje_ucieta_i_zachowuje_nazwe(tmp_path):
+    od = date.today() - timedelta(days=30)
+    assert wyprawy.dodaj_samo(tmp_path, [], _plik(tmp_path, _os(od, 3, powrot=False))) == 1
+    wyprawy.nazwij(tmp_path, _trips(tmp_path)[0]["id"], "Święta na wyspie")
+    assert wyprawy.dodaj_samo(tmp_path, [], _plik(tmp_path, _os(od, 8))) == 1
+    t = _trips(tmp_path)
+    assert len(t) == 1 and t[0]["title"] == "Święta na wyspie" and t[0]["durationDays"] == 8 and "zamiast" not in t[0] and "zakonczona" not in t[0]
+    assert wyprawy.dodaj_samo(tmp_path, [], _plik(tmp_path, _os(od, 8))) == 0
+
+
+def test_usunieta_mozna_swiadomie_przywrocic(tmp_path):
+    p = _plik(tmp_path, _os(date.today() - timedelta(days=30), 6))
+    wyprawy.dodaj_samo(tmp_path, [], p)
+    wyprawy.usun(tmp_path, _trips(tmp_path)[0]["id"])
+    assert wyprawy.dodaj_samo(tmp_path, [], p) == 0
+    w = wyprawy.brakujace(tmp_path, [], p)
+    assert w["brakujace"] == [] and len(w["usuniete"]) == 1
+    assert wyprawy.dodaj(tmp_path, [w["usuniete"][0]["id"]]) == {"dodano": 1} and wyprawy.brakujace(tmp_path, [], p)["usuniete"] == []
+
+
+def test_format_iphone_i_same_punkty_trasy(tmp_path):
+    od = date.today() - timedelta(days=30)
+    assert wyprawy.dodaj_samo(tmp_path / "a", [], _plik(tmp_path, _os(od, 5, lista=True))) == 1
+    seg = [s for s in _os(od, 0)["semanticSegments"]]
+    seg += [{"startTime": f"{od + timedelta(days=i)}T08:00:00.000Z", "endTime": f"{od + timedelta(days=i)}T10:00:00.000Z",
+             "timelinePath": [{"point": f"{32.65 + j * .02}°, -16.9°", "time": f"{od + timedelta(days=i)}T08:{j * 10:02}:00.000Z"} for j in range(4)]} for i in range(4)]
+    assert wyprawy.dodaj_samo(tmp_path / "b", [], _plik(tmp_path, {"semanticSegments": seg})) == 1
+
+
+def test_brak_sladu_z_intervals_nie_jest_ostateczny(kat):  # noqa: F811
+    tmp, at = kat
+    slady.zapisz_klucze(tmp, {"strava_refresh_token": ""})
+    slady.pobierz(tmp)
+    _czekaj()
+    assert slady.stan(tmp)["ze_sladem"] == 1                       # Intervals nie oddaje aktywności ze Stravy
+    slady.zapisz_klucze(tmp, {"strava_refresh_token": "r-stary"})
+    slady.pobierz(tmp)
+    _czekaj()
+    assert slady.stan(tmp)["ze_sladem"] == 2
+    n = len(at.zapytania)
+    assert slady.pobierz_samo(tmp) is False and len(at.zapytania) == n   # dopiero co pobrane
+
+
+def test_slad_z_dnia_wspolnego_dwoch_wypraw_i_madera(tmp_path):
+    d = podroze.folder_danych(tmp_path)
+    d.mkdir(parents=True)
+    (d / "sample-trips.json").write_text(json.dumps({"trips": [
+        {"id": "a", "title": "Lizbona", "startDate": "2026-12-15", "endDate": "2026-12-19", "days": []},
+        {"id": "b", "title": "Madera", "startDate": "2026-12-19", "endDate": "2026-12-27", "days": []}]}), encoding="utf-8")
+    slady._zapisz_slad(tmp_path, "strava", "7", [[32.70 + i * .001, -16.95, 100, i * 100, i * 60] for i in range(40)])
+    slady._zapisz_json(slady.folder_sladow(tmp_path) / "indeks.json", {"strava:7": {"zrodlo": "strava", "id": "7", "start": "2026-12-19T20:29:07",
+                       "nazwa": "Spacer", "typ": "Walk", "km": 1.9, "slad": True, "punkty": 40, "wersja": 2}})
+    assert slady.zloz(tmp_path) == 2
+    assert [a["nazwa"] for a in madera.wyprawy(tmp_path)["aktywnosci"]] == ["Spacer"]     # wcześniej szukane w złym folderze
+
+
+def test_przeniesione_zdjecie_odnajduje_sie_po_nazwie(tmp_path):
+    f = tmp_path / "Biblioteka" / "2026" / "a.jpg"
+    f.parent.mkdir(parents=True)
+    f.write_bytes(b"x")
+    r = [str(tmp_path / "Biblioteka")]
+    for stare in ("D:\\Stare\\a.jpg", str(tmp_path / "Biblioteka" / "a.jpg"), "/gdzie/indziej/a.jpg"):
+        assert podroze.rozwiaz_zdjecie(stare, r, tmp_path, lambda n: str(f) if n == "a.jpg" else None) == (f, "ok"), stare
+    assert podroze.rozwiaz_zdjecie("/gdzie/indziej/a.jpg", ["/inne"], tmp_path, lambda n: str(f)) == (None, "zabronione")
+
+
+def test_liczniki_zdjec_wszystkich_wypraw(tmp_path):
+    d = podroze.folder_danych(tmp_path)
+    d.mkdir(parents=True)
+    ev = [{"type": "place", "category": "attraction", "lat": 48.85, "lon": 2.35}]
+    (d / "sample-trips.json").write_text(json.dumps({"dom": {"lat": 50.28, "lon": 19.56}, "trips": [
+        {"id": "fr", "startDate": "2026-10-04", "endDate": "2026-10-08", "days": [{"date": "2026-10-04", "events": ev}]},
+        {"id": "nic", "startDate": "2020-01-01", "endDate": "2020-01-02", "days": []}]}), encoding="utf-8")
+
+    def baza(nazwa, wiersze):
+        db = skaner.otworz_baze(tmp_path / nazwa)
+        for sc, data, la, lo in wiersze:
+            db.execute("INSERT INTO pliki (korzen, skan, rozszerzenie, sciezka, wzgledna, rozmiar, mtime, rodzaj, data, lat, lon) VALUES ('/bib',1,'.jpg',?,?,1,1,'zdjecie',?,?,?)", (sc, sc, data, la, lo))
+        db.commit()
+        db.close()
+        return str(tmp_path / nazwa)
+    baza("p.db", [("/bib/paryz1.jpg", "2026-10-05T10:00:00", 48.86, 2.34), ("/bib/bezgps.jpg", "2026-10-06T10:00:00", None, None),
+                  ("/bib/dom.jpg", "2026-10-06T11:00:00", 50.28, 19.56), ("/bib/Odłożone/x.jpg", "2026-10-06T12:00:00", 48.86, 2.34)])
+    baza("projekt.db", [("/bib/paryz1.jpg", "2026-10-05T10:00:00", 48.86, 2.34), ("/bib/paryz2.jpg", "2026-10-07T10:00:00", 48.8, 2.1),
+                        ("/obce/paryz3.jpg", "2026-10-07T11:00:00", 48.8, 2.1)])
+    s = SimpleNamespace(katalog=tmp_path, przegladarka=SimpleNamespace(baza=str(tmp_path / "p.db")), podroze_korzenie=lambda: ["/bib"],
+                        projekty=SimpleNamespace(lista=lambda: [{"id": "p1"}], baza=lambda i: tmp_path / "projekt.db"))
+    w = zdjecia_wypraw.liczniki(s)
+    assert set(w) == {"fr"} and w["fr"]["n"] == 3                       # bez zdjęcia z domu, kosza, powtórki i obcego folderu
+    assert {z["name"] for z in zdjecia_wypraw.lista(s, "2026-10-04", "2026-10-08", "fr")} == {"paryz1.jpg", "bezgps.jpg", "paryz2.jpg"}
+    assert any("&b=p1" in z["url"] for z in zdjecia_wypraw.lista(s, "2026-10-04", "2026-10-08", "fr"))
+    assert zdjecia_wypraw.liczniki(s, {"/bib/paryz1.jpg"})["fr"]["n"] == 2
+    assert zdjecia_wypraw.wiersz(s, 2, "p1")[0] == "/bib/paryz2.jpg" and zdjecia_wypraw.wiersz(s, 1, "nie-ma") is None
+
+
+def test_bledna_nazwa_starego_generatora(tmp_path):
+    d = podroze.folder_danych(tmp_path)
+    d.mkdir(parents=True)
+
+    def w(id_, tytul, lat, lon, **k):
+        return {"id": id_, "title": tytul, "startDate": "2026-09-05", "endDate": "2026-09-06", "days": [{"date": "2026-09-05", "events": [
+            {"type": "place", "category": "attraction", "lat": lat, "lon": lon, "startTime": "2026-09-05T10:00:00", "endTime": "2026-09-05T15:00:00"}]}], **k}
+    (d / "sample-trips.json").write_text(json.dumps({"trips": [
+        w("a", "Czechy i Praga (Wrzesień 2026)", 50.77, 16.28), w("b", "Czechy i Praga (Wrzesień 2026)", 50.08, 14.43),
+        w("c", "Czechy moje", 50.77, 16.28, wlasnyTytul="Czechy moje"), w("d", "Tatry i Zakopane (Wrzesień 2026)", 49.29, 19.95)]}), encoding="utf-8")
+    assert wyprawy.popraw_tytuly(tmp_path) == 1 and wyprawy.popraw_tytuly(tmp_path) == 0
+    t = {x["id"]: x for x in _trips(tmp_path)}
+    assert t["a"]["title"] == "Wałbrzych (Wrzesień 2026)" and t["a"]["staryTytul"].startswith("Czechy")
+    assert t["b"]["title"].startswith("Czechy i Praga") and t["c"]["title"] == "Czechy moje" and t["d"]["title"].startswith("Tatry")

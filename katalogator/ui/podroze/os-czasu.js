@@ -1,152 +1,110 @@
-// Oś czasu wypraw: wszystkie wyprawy na jednej przewijanej osi (lata, miesiące), kliknięcie otwiera wyprawę.
-// Wyprawy spoza bieżącego filtru (rok, szukanie, państwo) są przygaszone.
+// Oś czasu wypraw jako szlak: kolejne przystanki ze zdjęciem, nad nimi linia, która wspina się tym wyżej, im dłuższy był wyjazd.
+// Pasek lat u góry pokazuje całość (kreski = wyjazdy w ciągu roku) i przenosi do wybranego roku. Filtry pokazują tylko pasujące wyprawy.
 "use strict";
 (function () {
-  const DZIEN = 86400000, WIERSZ = 24, HIST = 40, OS = 28;
-  const SKALE = [0.06, 0.12, 0.2, 0.3, 0.55, 0.9, 1.6, 3];
-  const GORA = HIST + 10;
-  let skala = 5, dane = null, pierwszy = true;
+  const DZIEN = 86400000, KROK = 188, ROK = 116, WYS = 76, DOL = 62;   // przystanek, znacznik roku, wysokość linii i jej podstawa
   const MSC = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
+  const $ = (id) => document.getElementById(id), p = $('os-czasu-przew');
+  let dane = null, pozycje = new Map(), podpis = '', obserwator = null;
 
-  const $ = (id) => document.getElementById(id);
-  const krotki = (t) => String(t || '').replace(/\s*\([^()]*\d{4}\)\s*$/, '').trim();
-  const barwa = (trip) => {
-    const k = window.kraje && window.kraje.krajeTripu ? window.kraje.krajeTripu(trip) : [];
-    if (!k.length) return 'hsl(172 70% 32%)';
-    let h = 0; for (const c of k[0]) h = (h * 31 + c.charCodeAt(0)) % 360;
-    return `hsl(${(h * 7) % 360} 55% 38%)`;
+  const el = (tag, klasa, tekst) => { const e = document.createElement(tag); if (klasa) e.className = klasa; if (tekst != null) e.textContent = tekst; return e; };
+  const krotki = (t) => String(t || '').replace(/\s*\([^()]*\d{4}\)\s*$/, '').trim() || 'Wyprawa';
+  const kon = (t) => t.endDate instanceof Date && !isNaN(t.endDate) ? t.endDate : t.startDate;
+  const dni = (t) => Math.max(1, Math.round((kon(t) - t.startDate) / DZIEN) + 1);
+  const wypraw = (n) => `${n} ${n === 1 ? 'wyprawa' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'wyprawy' : 'wypraw'}`;
+  const kraj = (t) => (window.kraje && window.kraje.krajeTripu ? window.kraje.krajeTripu(t)[0] : '') || '';
+  const okres = (t) => {
+    const a = t.startDate, b = kon(t), m = (d) => MSC[d.getMonth()];
+    if (dni(t) === 1) return `${a.getDate()} ${m(a)}`;
+    return a.getMonth() === b.getMonth() ? `${a.getDate()}–${b.getDate()} ${m(a)}` : `${a.getDate()} ${m(a)} – ${b.getDate()} ${m(b)}`;
   };
+  const barwa = (a2) => { let h = 0; for (const c of a2 || 'x') h = h * 31 + c.charCodeAt(0); return `oklch(62% .15 ${(h * 47) % 360})`; };
+
+  // zdjęcie przystanku: z biblioteki (app.js: policzZdjecia), a gdy go nie ma, zapisane w wyprawie; wczytywane, gdy przystanek jest widoczny
+  function wstawZdjecie(ramka, t) {
+    const f = t.coverPhoto || (t.photos || [])[0], kolejka = [t._okladka, f && (typeof f === 'string' ? f : f.thumbnailUrl || f.url)].filter(Boolean);
+    const nast = () => { const u = kolejka.shift(); if (!u) return; const i = new Image(); i.alt = ''; i.draggable = false; i.onload = () => ramka.append(i); i.onerror = nast; i.src = u; };
+    nast();
+  }
+
+  function przystanek(t, otworz) {
+    const b = el('button', 'os-stop'), k = kraj(t), foto = el('span', 'os-foto');
+    b.type = 'button'; b.style.setProperty('--kolor', barwa(k)); b.title = `${krotki(t.title)}, ${t.startDate.toLocaleDateString('pl-PL')}`;
+    const s = window.kraje && window.kraje.sylwetka ? window.kraje.sylwetka(k) : '';
+    foto.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="${s || 'M4 86 34 34l17 27 14-20 31 45Z'}"/></svg>`;   // bez kraju: góry
+    b.append(foto, el('b', '', krotki(t.title)), el('span', 'os-kiedy', okres(t)), el('span', 'os-ile', dni(t) === 1 ? '1 dzień' : `${dni(t)} dni`));
+    b.addEventListener('click', () => { if (!p._przeciagnieto) otworz(dane.wszystkie.indexOf(t)); });
+    b._trip = t;
+    return b;
+  }
+
+  function pasekLat(lista, widz) {
+    const lata = $('os-czasu-lata'), od = lista[0].startDate.getFullYear(), doo = lista[lista.length - 1].startDate.getFullYear();
+    lata.replaceChildren();
+    for (let r = od; r <= doo; r++) {
+      const l = lista.filter(t => t.startDate.getFullYear() === r), b = el('button', 'os-rok'), os = el('span', 'os-kreski');
+      b.type = 'button'; b.dataset.rok = r; b.disabled = !l.some(t => widz.has(t)); b.title = `${r}: ${wypraw(l.length)}`;
+      const pocz = new Date(r, 0, 1), dlug = new Date(r + 1, 0, 1) - pocz;
+      for (const t of l) {
+        const i = el('i', widz.has(t) ? '' : 'poza'); i.style.left = `${(t.startDate - pocz) / dlug * 100}%`; i.style.width = `max(3px, ${dni(t) * DZIEN / dlug * 100}%)`;
+        i.style.background = barwa(kraj(t)); os.append(i);
+      }
+      b.append(el('b', '', r), os); b.addEventListener('click', () => doRoku(r)); lata.append(b);
+    }
+  }
 
   function rysuj(wszystkie, widoczne, otworz) {
-    dane = { wszystkie, widoczne, otworz };
-    const sekcja = $('os-czasu'), tor = $('os-czasu-tor'), przew = $('os-czasu-przew');
-    if (!sekcja || !tor) return;
-    const lista = (wszystkie || []).filter(t => t.startDate instanceof Date && !isNaN(t.startDate));
-    sekcja.hidden = lista.length === 0;
-    if (!lista.length) return;
+    dane = { wszystkie: wszystkie || [], widoczne: widoczne || [], otworz };
+    const sekcja = $('os-czasu'), tor = $('os-czasu-tor'); if (!sekcja || !tor) return;
+    const jest = (t) => t.startDate instanceof Date && !isNaN(t.startDate), poKolei = (a, b) => a.startDate - b.startDate;
+    const wsz = dane.wszystkie.filter(jest).sort(poKolei), widz = new Set(dane.widoczne), lista = wsz.filter(t => widz.has(t));
+    sekcja.hidden = !wsz.length; if (!wsz.length) return;
+    pasekLat(wsz, widz);
+    $('os-czasu-opis').textContent = lista.length === wsz.length ? `${wypraw(wsz.length)} od ${wsz[0].startDate.getFullYear()} roku. Im wyżej biegnie szlak, tym dłuższy wyjazd.` : `Pasuje ${wypraw(lista.length)} z ${wsz.length}.`;
 
-    const ppd = SKALE[skala];
-    const min = Math.min(...lista.map(t => +t.startDate)), maks = Math.max(...lista.map(t => +(t.endDate || t.startDate)));
-    const rokOd = new Date(min).getFullYear(), rokDo = new Date(maks).getFullYear();
-    const poczatek = new Date(rokOd, 0, 1).getTime(), koniec = new Date(rokDo + 1, 0, 1).getTime();
-    const x = (ms) => Math.round((ms - poczatek) / DZIEN * ppd) + 10;
-    const szer = x(koniec) + 30;
-
-    const widz = new Set(widoczne || []);
-    const wolne = [];   // koniec ostatniej wyprawy w wierszu (px)
-    const kolejne = lista.map((t, i) => ({ t, i })).sort((a, b) => a.t.startDate - b.t.startDate);
-    const html = [];
-    for (const { t } of kolejne) {
-      const l = x(+t.startDate);
-      const w = Math.max(9, Math.round((((+(t.endDate || t.startDate)) - +t.startDate) / DZIEN + 1) * ppd));
-      const nazwa = krotki(t.title), et = ppd < 0.55 ? '' : (nazwa.length > 24 ? nazwa.slice(0, 23) + '…' : nazwa);
-      const zajete = w + (et ? 6 + Math.round(et.length * 6.3) : 2);   // kropka + podpis obok, żeby się nie nakładały
-      let wiersz = wolne.findIndex(k => k + 6 < l);
-      if (wiersz < 0) { wiersz = wolne.length; wolne.push(0); }
-      wolne[wiersz] = l + zajete;
-      const okres = `${t.startDate.toLocaleDateString('pl-PL')} – ${(t.endDate || t.startDate).toLocaleDateString('pl-PL')}`;
-      const idx = lista.indexOf(t);
-      html.push(`<button class="np-os-wyp${widz.has(t) ? '' : ' np-przygas'}" data-i="${idx}" style="left:${l}px;top:${GORA + wiersz * WIERSZ}px;width:${zajete}px" ` +
-        `aria-label="${nazwa.replace(/"/g, '&quot;')} · ${okres}"><i style="width:${w}px;background:${barwa(t)}"></i><span>${et.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</span></button>`);
+    pozycje = new Map(); tor.replaceChildren();
+    if (obserwator) obserwator.disconnect();
+    obserwator = new IntersectionObserver((w) => w.forEach(x => { if (x.isIntersecting) { obserwator.unobserve(x.target); wstawZdjecie(x.target.querySelector('.os-foto'), x.target._trip); } }), { root: p, rootMargin: '0px 400px' });
+    let x = 0, rok = null; const punkty = [[0, DOL]], naj = Math.log(1 + Math.max(7, ...lista.map(dni)));
+    const wezly = [];
+    for (const t of lista) {
+      const r = t.startDate.getFullYear();
+      if (r !== rok) { rok = r; pozycje.set(r, x); const z = el('div', 'os-znak', r); z.style.left = `${x}px`; tor.append(z); punkty.push([x + ROK / 2, DOL]); x += ROK; }
+      const y = DOL - Math.log(1 + dni(t)) / naj * (DOL - 12), sx = x + (KROK - 20) / 2, b = przystanek(t, otworz);
+      b.style.left = `${x}px`; tor.append(b); obserwator.observe(b);
+      punkty.push([sx, y]); wezly.push([sx, y, barwa(kraj(t))]); x += KROK;
     }
-    const licz = {};
-    for (const t of lista) licz[t.startDate.getFullYear()] = (licz[t.startDate.getFullYear()] || 0) + 1;
-    const maksLicz = Math.max(...Object.values(licz));
-    let hist = '';
-    for (let r = rokOd; r <= rokDo; r++) {
-      const n = licz[r] || 0, l = x(new Date(r, 0, 1).getTime()), sz = x(new Date(r + 1, 0, 1).getTime()) - l;
-      const h = n ? Math.max(3, Math.round(n / maksLicz * (HIST - 12))) : 0;
-      hist += `<button class="np-os-slup" data-rok="${r}" style="left:${l + 2}px;width:${Math.max(4, sz - 4)}px;height:${HIST}px" title="${r}: ${n} wypraw">` +
-        `<b style="height:${h}px"></b>${sz > 34 ? `<em>${n || ''}</em>` : ''}</button>`;
-    }
-    const wys = GORA + Math.max(1, wolne.length) * WIERSZ + OS;
-    let osie = '';
-    for (let r = rokOd; r <= rokDo + 1; r++) {
-      osie += `<div class="np-os-rok" style="left:${x(new Date(r, 0, 1).getTime())}px"><span>${r}</span></div>`;
-      if (ppd >= 0.9 && r <= rokDo) for (let m = 1; m < 12; m++) osie += `<div class="np-os-msc" style="left:${x(new Date(r, m, 1).getTime())}px">${ppd >= 1.6 ? `<span>${MSC[m]}</span>` : ''}</div>`;
-    }
-    tor.style.width = szer + 'px'; tor.style.height = wys + 'px';
-    tor.innerHTML = hist + osie + html.join('');
-    tor.querySelectorAll('.np-os-slup').forEach(b => b.addEventListener('click', () => przyblizRok(+b.dataset.rok)));
-    tor.querySelectorAll('.np-os-wyp').forEach(b => {
-      const t = lista[+b.dataset.i];
-      b.addEventListener('pointerenter', (e) => podpowiedz(t, b)); b.addEventListener('pointerleave', () => podpowiedz(null));
-      b.addEventListener('focus', () => podpowiedz(t, b)); b.addEventListener('blur', () => podpowiedz(null));
-    });
-    tor.querySelectorAll('.np-os-wyp').forEach(b => b.addEventListener('click', () => {
-      if (przew._przeciagnieto) return;
-      const t = lista[+b.dataset.i];
-      if (otworz) otworz(dane.wszystkie.indexOf(t));
-    }));
-    const n = widz.size;
-    $('os-czasu-opis').textContent = `${n === lista.length ? lista.length + ' wypraw' : n + ' z ' + lista.length + ' wypraw'} · ${rokOd}–${rokDo} · kliknij wyprawę, aby ją otworzyć`;
-    if (pierwszy) {
-      pierwszy = false;
-      // na starcie: największa skala, przy której ostatnie 3 lata mieszczą się w oknie
-      const dost = Math.max(300, przew.clientWidth - 40); let n = 0;
-      for (let i = 0; i < SKALE.length; i++) if (3 * 365 * SKALE[i] <= dost) n = i;
-      if (n !== skala) { skala = n; return rysuj(wszystkie, widoczne, otworz); }
-      przew.scrollLeft = przew.scrollWidth;
-    }
+    punkty.push([x, DOL]);
+    // łagodna linia przez wszystkie przystanki: styczne poziome, więc nigdy nie przestrzeliwuje szczytu
+    let d = `M${punkty[0].join(' ')}`;
+    for (let i = 1; i < punkty.length; i++) { const [ax, ay] = punkty[i - 1], [bx, by] = punkty[i], m = (ax + bx) / 2; d += `C${m} ${ay} ${m} ${by} ${bx} ${by}`; }
+    const svg = `<svg class="os-szlak" width="${x}" height="${WYS}" aria-hidden="true"><path class="os-stok" d="${d}V${WYS}H0Z"/><path class="os-linia" d="${d}"/>${wezly.map(([a, b, k]) => `<circle cx="${a}" cy="${b}" r="6" style="fill:${k}"/>`).join('')}</svg>`;
+    tor.insertAdjacentHTML('afterbegin', svg); tor.style.width = `${x}px`;
+    const nowy = `${lista.length}|${lista.length ? lista[lista.length - 1].id : ''}`;
+    if (nowy !== podpis) { podpis = nowy; p.scrollLeft = p.scrollWidth; }   // na starcie i po zmianie filtru: najnowsze
+    zaznaczRok();
   }
 
-  function podpowiedz(t, el) {
-    const tor = $('os-czasu-tor'); let tip = $('os-czasu-tip');
-    if (!tip) { tip = document.createElement('div'); tip.id = 'os-czasu-tip'; tip.className = 'np-os-tip'; $('os-czasu').appendChild(tip); }
-    if (!t) { tip.hidden = true; return; }
-    const kr = window.kraje && window.kraje.krajeTripu ? window.kraje.krajeTripu(t) : [];
-    const k = (t.endDate || t.startDate), dni = Math.round((+k - +t.startDate) / DZIEN) + 1;
-    tip.replaceChildren();
-    const a = document.createElement('b'); a.textContent = krotki(t.title);
-    const b = document.createElement('span'); b.textContent = `${t.startDate.toLocaleDateString('pl-PL')} – ${k.toLocaleDateString('pl-PL')} · ${dni} ${dni === 1 ? 'dzień' : 'dni'}${kr.length ? ' · ' + kr.slice(0, 3).join(', ') : ''}`;
-    tip.append(a, b); tip.hidden = false;
-    const sek = $('os-czasu').getBoundingClientRect(), r = el.getBoundingClientRect();
-    tip.style.left = Math.max(4, Math.min(sek.width - tip.offsetWidth - 4, r.left - sek.left)) + 'px';
-    tip.style.top = (r.bottom - sek.top + 6) + 'px';
-  }
-  function przyblizRok(rok) {
-    if (!dane) return;
-    const p = $('os-czasu-przew'), poczatek = new Date(Math.min(...dane.wszystkie.filter(t => t.startDate).map(t => +t.startDate))).getFullYear();
-    skala = SKALE.indexOf(0.9); rysuj(dane.wszystkie, dane.widoczne, dane.otworz);
-    p.scrollTo({ left: Math.round((new Date(rok, 0, 1).getTime() - new Date(poczatek, 0, 1).getTime()) / DZIEN * SKALE[skala]) - 20, behavior: 'smooth' });
-  }
-  function calosc() {
-    if (!dane) return;
-    const p = $('os-czasu-przew'), l = dane.wszystkie.filter(t => t.startDate instanceof Date);
-    const dni = (Math.max(...l.map(t => +(t.endDate || t.startDate))) - Math.min(...l.map(t => +t.startDate))) / DZIEN + 366;
-    let n = 0; for (let i = 0; i < SKALE.length; i++) if (dni * SKALE[i] + 50 <= p.clientWidth) n = i;
-    skala = n; rysuj(dane.wszystkie, dane.widoczne, dane.otworz); p.scrollLeft = 0;
-  }
-  function przesun(kierunek) { const p = $('os-czasu-przew'); if (p) p.scrollBy({ left: kierunek * p.clientWidth * 0.7, behavior: 'smooth' }); }
-  function zmienSkale(d) {
-    const n = Math.max(0, Math.min(SKALE.length - 1, skala + d));
-    if (n === skala || !dane) return;
-    const p = $('os-czasu-przew'), srodek = (p.scrollLeft + p.clientWidth / 2) / SKALE[skala];
-    skala = n; rysuj(dane.wszystkie, dane.widoczne, dane.otworz);
-    p.scrollLeft = srodek * SKALE[skala] - p.clientWidth / 2;
+  const doRoku = (r) => p.scrollTo({ left: pozycje.get(r) || 0, behavior: 'smooth' });
+  function zaznaczRok() {
+    const s = p.scrollLeft + p.clientWidth, od = p.scrollLeft + ROK, wid = [...pozycje.entries()].filter(([, x], i, l) => x < s - KROK / 2 && (i + 1 < l.length ? l[i + 1][1] : Infinity) > od).map(([r]) => r);
+    document.querySelectorAll('#os-czasu-lata .os-rok').forEach(b => b.classList.toggle('os-widac', wid.includes(+b.dataset.rok)));
+    $('os-czasu-lewo').disabled = p.scrollLeft < 4; $('os-czasu-prawo').disabled = s > p.scrollWidth - 4;
   }
 
-  const p = $('os-czasu-przew');
   if (p) {
-    $('os-czasu-lewo').onclick = () => przesun(-1);
-    $('os-czasu-prawo').onclick = () => przesun(1);
-    $('os-czasu-oddal').onclick = () => zmienSkale(-1);
-    $('os-czasu-przybliz').onclick = () => zmienSkale(1);
-    if ($('os-czasu-calosc')) $('os-czasu-calosc').onclick = calosc;
-    p.addEventListener('wheel', (e) => {
-      if (e.ctrlKey || e.metaKey) { e.preventDefault(); zmienSkale(e.deltaY < 0 ? 1 : -1); }
-      else if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); p.scrollLeft += e.deltaY; }
-    }, { passive: false });
-    $('os-czasu-teraz').onclick = () => p.scrollTo({ left: p.scrollWidth, behavior: 'smooth' });
-    let start = null;   // przeciąganie osi myszą
-    p.addEventListener('pointerdown', (e) => { if (e.button === 0 && !e.target.closest('.np-os-wyp')) start = { x: e.clientX, l: p.scrollLeft }; });
+    const przesun = (k) => p.scrollBy({ left: k * Math.max(KROK, p.clientWidth - KROK), behavior: 'smooth' });
+    $('os-czasu-lewo').onclick = () => przesun(-1); $('os-czasu-prawo').onclick = () => przesun(1);
+    p.addEventListener('scroll', zaznaczRok, { passive: true });
+    let start = null, bylo = 0;   // przeciąganie myszą (sekcja bywa ukryta, więc szerokość pilnuje ResizeObserver)
+    p.addEventListener('pointerdown', (e) => { if (e.button === 0 && e.pointerType === 'mouse') start = { x: e.clientX, l: p.scrollLeft }; });
     window.addEventListener('pointermove', (e) => {
       if (!start) return;
-      const dx = e.clientX - start.x;
-      if (Math.abs(dx) > 3) { p._przeciagnieto = true; p.classList.add('np-chwyt'); }
-      p.scrollLeft = start.l - dx;
+      const dx = e.clientX - start.x; if (Math.abs(dx) > 4) { p._przeciagnieto = true; p.classList.add('np-chwyt'); }
+      if (p._przeciagnieto) p.scrollLeft = start.l - dx;
     });
     window.addEventListener('pointerup', () => { start = null; p.classList.remove('np-chwyt'); setTimeout(() => { p._przeciagnieto = false; }, 0); });
+    new ResizeObserver(() => { if (!bylo && p.clientWidth) p.scrollLeft = p.scrollWidth; bylo = p.clientWidth; if (dane && bylo) zaznaczRok(); }).observe(p);
   }
   window.osCzasu = { rysuj, odswiez: () => dane && rysuj(dane.wszystkie, dane.widoczne, dane.otworz) };
 })();

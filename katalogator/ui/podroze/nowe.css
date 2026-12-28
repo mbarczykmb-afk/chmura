@@ -25,27 +25,7 @@
 .np-przyc[disabled]{opacity:.5;cursor:default}
 
 /* oś czasu */
-.np-os-przew{overflow-x:auto;overflow-y:hidden;cursor:grab;padding-bottom:6px}
-.np-os-przew.np-chwyt{cursor:grabbing;user-select:none}
-.np-os-tor{position:relative}
-.np-os-rok{position:absolute;top:0;bottom:22px;border-left:1px solid var(--kat-lin);pointer-events:none}
-.np-os-rok span{position:absolute;left:5px;bottom:-20px;font-size:11px;font-weight:800;color:var(--kat-mut)}
-.np-os-msc{position:absolute;bottom:22px;height:6px;border-left:1px solid var(--kat-lin);pointer-events:none}
-.np-os-slup{position:absolute;top:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;padding:0;border:0;background:transparent;cursor:pointer}
-.np-os-slup b{display:block;border-radius:4px 4px 1px 1px;background:var(--kat-akc);opacity:.55;transition:opacity .12s}
-.np-os-slup em{position:absolute;top:0;left:0;right:0;text-align:center;font-style:normal;font-size:10px;font-weight:800;color:var(--kat-mut)}
-.np-os-slup:hover b{opacity:1}
-.np-os-msc span{position:absolute;left:3px;top:8px;font-size:9px;color:var(--kat-mut);white-space:nowrap}
 #os-czasu{position:relative}
-.np-os-tip{position:absolute;z-index:30;display:flex;flex-direction:column;gap:2px;max-width:320px;padding:8px 11px;border-radius:10px;background:var(--kat-panel);border:1px solid var(--kat-lin);box-shadow:0 6px 20px rgba(0,0,0,.35);pointer-events:none;font-size:11px;color:var(--kat-mut)}
-.np-os-tip[hidden]{display:none}
-.np-os-tip b{font-size:12px;color:var(--kat-fg)}
-.np-os-wyp{position:absolute;height:20px;display:flex;align-items:center;gap:6px;padding:0;border:0;background:transparent;color:var(--kat-mut);
-  font-size:10.5px;font-weight:700;white-space:nowrap;cursor:pointer;text-align:left;transition:opacity .12s}
-.np-os-wyp i{display:block;flex:none;height:14px;min-width:9px;border-radius:7px;box-shadow:0 1px 4px rgba(0,0,0,.45);transition:filter .12s,transform .12s}
-.np-os-wyp:hover i,.np-os-wyp:focus-visible i{filter:brightness(1.35);transform:scaleY(1.25)}
-.np-os-wyp:hover span,.np-os-wyp:focus-visible span{color:#fff}
-.np-os-wyp.np-przygas{opacity:.2}
 
 /* jedna mapa: państwa i wyprawy */
 .np-mapa-sekcja{display:flex;flex-direction:column;gap:12px}.np-mapa-sekcja .np-gl{margin-bottom:0;flex-wrap:wrap}
@@ -95,3 +75,65 @@
   #header-brand h1{font-size:16px;white-space:nowrap}
 }
 html[data-samodzielnie] .np-menu{display:none}
+
+[data-katalogator-motyw=dark] .kafle-osm{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.88) saturate(.6)}
+#catalog-map{background:color-mix(in srgb,#38bdf8 10%,var(--kat-panel))}
+
+/* oś czasu wypraw: pasek lat i szlak z przystankami (os-czasu.js) */
+.os-lata{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(52px,1fr);gap:4px;overflow-x:auto;margin:4px 0 14px;scrollbar-width:none}
+.os-rok{display:flex;flex-direction:column;gap:6px;padding:7px 8px 8px;border:0;border-radius:8px;background:transparent;color:var(--kat-mut);cursor:pointer;text-align:left}
+.os-rok b{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.os-rok:hover:not(:disabled){background:color-mix(in srgb,var(--kat-fg) 6%,transparent)}.os-rok:disabled{opacity:.4;cursor:default}
+.os-rok.os-widac{color:var(--kat-fg);background:color-mix(in srgb,var(--kat-akc) 13%,transparent)}
+.os-kreski{position:relative;height:10px;border-bottom:1px solid var(--kat-lin)}.os-kreski i{position:absolute;bottom:0;height:9px;border-radius:2px 2px 0 0}.os-kreski i.poza{opacity:.2}
+.os-przew{overflow-x:auto;overflow-y:hidden;cursor:grab;scrollbar-width:thin;scrollbar-color:var(--kat-lin) transparent}.os-przew.np-chwyt{cursor:grabbing;user-select:none}
+.os-tor{position:relative;height:276px}
+.os-szlak{position:absolute;left:0;top:0;display:block}.os-linia{fill:none;stroke:var(--kat-akc);stroke-width:2.5;stroke-linecap:round}.os-stok{fill:var(--kat-akc);opacity:.09}
+.os-szlak circle{stroke:var(--kat-panel);stroke-width:3}
+.os-znak{position:absolute;top:88px;width:100px;font:700 34px/1 var(--kat-font);font-stretch:80%;letter-spacing:-.02em;color:var(--kat-fg);font-variant-numeric:tabular-nums}
+.os-stop{position:absolute;top:84px;width:168px;display:grid;grid-template-columns:1fr auto;gap:2px 8px;padding:0;border:0;background:transparent;text-align:left;color:var(--kat-mut);cursor:pointer;font:13px/1.35 var(--kat-font)}
+.os-foto{grid-column:1/-1;position:relative;height:118px;margin-bottom:7px;border-radius:12px;overflow:hidden;background:color-mix(in oklab,var(--kolor) 17%,var(--kat-panel))}
+.os-foto svg{position:absolute;inset:13px 0;width:100%;height:92px}.os-foto path{fill:var(--kolor);opacity:.75}
+.os-foto img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;-webkit-user-drag:none}
+.os-stop>b{grid-column:1/-1;font-size:14.5px;font-weight:650;color:var(--kat-fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.os-ile{font-variant-numeric:tabular-nums}.os-stop:hover>b{color:var(--kat-akc)}.os-stop:hover .os-foto{outline:2px solid var(--kolor);outline-offset:2px}
+.os-stop:focus-visible{outline:none}.os-stop:focus-visible .os-foto,.os-rok:focus-visible{outline:3px solid var(--kat-akc);outline-offset:2px}.os-stop:hover .os-foto,.os-stop:focus-visible .os-foto{outline-offset:-2px}
+@media (prefers-reduced-motion:reduce){.os-przew{scroll-behavior:auto}}
+
+/* karta i widok podróży: zdjęcie albo szkic trasy, nazwa, jeden wiersz liczb */
+#trips-grid{align-items:start}
+.wyp-karta{position:relative;display:block;cursor:pointer;border:1px solid var(--kat-lin);box-shadow:none;transition:border-color .15s}
+.wyp-karta:hover{border-color:var(--kat-akc);transform:none}.wyp-karta:focus-visible{outline:3px solid var(--kat-akc);outline-offset:3px}
+.wyp-okladka{position:relative;height:210px;display:grid;grid-template-columns:1fr;gap:3px;overflow:hidden;background:color-mix(in oklab,var(--kat-akc) 9%,var(--kat-panel))}
+.wyp-okladka[data-ile="3"]{grid-template-columns:2.1fr 1fr;grid-template-rows:1fr 1fr}
+.wyp-okladka img{position:relative;width:100%;height:100%;min-height:0;object-fit:cover}.wyp-okladka[data-ile="3"] .duze{grid-row:1/-1}
+.wyp-szkic{position:absolute;inset:0;width:100%;height:100%}.wyp-szkic polyline{fill:none;stroke:var(--kat-akc);stroke-width:3;stroke-linejoin:round;stroke-linecap:round}
+.wyp-szkic circle{fill:var(--kat-panel);stroke:var(--kat-akc);stroke-width:3}.wyp-szkic .koniec{fill:var(--kat-akc);stroke:var(--kat-panel)}
+.wyp-tresc{display:grid;gap:3px;padding:15px 18px 18px;font:14px/1.45 var(--kat-font);color:var(--kat-mut)}
+.wyp-tresc h3{margin:0;font-size:21px;font-weight:700;line-height:1.2;letter-spacing:-.01em;color:var(--kat-fg);text-wrap:balance}
+.wyp-tresc p{margin:0}.wyp-miejsca{margin-top:7px!important;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.wyp-fakty{display:flex;flex-wrap:wrap;gap:3px 18px;margin:9px 0 0;padding:0;list-style:none;color:var(--kat-mut)}.wyp-fakty b{font-weight:650;color:var(--kat-fg);font-variant-numeric:tabular-nums}
+.wyp-hero{position:relative;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);border:1px solid var(--kat-lin);border-radius:16px}
+.wyp-hero>:first-child{grid-column:1/-1}
+.wyp-hero #detail-title{font-size:clamp(28px,4vw,52px);font-weight:750;letter-spacing:-.025em;line-height:1.05;color:var(--kat-fg);text-shadow:none;filter:none;text-wrap:balance}
+.wyp-kiedy{margin:10px 0 0;font-size:16px;color:var(--kat-mut)}.wyp-hero .wyp-fakty{font-size:17px;gap:4px 24px;margin-top:16px}
+.wyp-hero-foto{position:relative;min-height:320px;overflow:hidden;border-radius:0 0 15px 0;background:color-mix(in oklab,var(--kat-akc) 9%,var(--kat-panel))}.wyp-hero-foto img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+@media (max-width:820px){.wyp-hero{grid-template-columns:minmax(0,1fr)}.wyp-hero-foto{min-height:230px;border-radius:0 0 15px 15px}}
+
+/* dzień po dniu: godzina, linia dnia i to, co się działo (dzien.js) */
+.dz-karta{padding:20px 22px 22px;border:1px solid var(--kat-lin);border-radius:14px;background:var(--kat-panel);font:15px/1.45 var(--kat-font);color:var(--kat-mut)}
+.dz-karta header{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;margin-bottom:16px}.dz-karta h4{margin:0;font-size:20px;font-weight:700;letter-spacing:-.01em;color:var(--kat-fg)}.dz-karta header p{margin:2px 0 0;font-size:14px}
+.dz-guzik{flex:none;padding:6px 12px;border:1px solid var(--kat-lin);border-radius:8px;background:transparent;color:var(--kat-fg);font:600 13px/1.3 var(--kat-font);cursor:pointer}.dz-guzik:hover{border-color:var(--kat-akc);color:var(--kat-akc)}
+.dz-os{margin:0;padding:0;list-style:none}.dz-os li{position:relative;display:grid;grid-template-columns:50px minmax(0,1fr);gap:30px;padding-bottom:16px}
+.dz-os li:last-child{padding-bottom:0}.dz-os time{text-align:right;font-variant-numeric:tabular-nums;font-size:14px;line-height:22px}
+.dz-os li::before{content:"";position:absolute;left:64px;top:12px;bottom:-12px;width:2px;background:var(--kat-lin)}.dz-os li:last-child::before{display:none}
+.dz-os li::after{content:"";position:absolute;left:59px;top:5px;width:8px;height:8px;border:2px solid var(--kat-akc);border-radius:50%;background:var(--kat-panel)}
+.dz-os .dz-droga::before,.dz-os .dz-droga+li:not(.dz-droga)::before{background:var(--kat-lin)}.dz-os .dz-droga::after{display:none}.dz-os .dz-droga{font-size:13.5px}.dz-os .dz-droga::before{background:none;border-left:2px dotted var(--kat-mut)}
+.dz-os .dz-slad::after,.dz-os .dz-peak::after{background:var(--kat-akc)}
+.dz-os b{display:block;font-weight:600;color:var(--kat-fg)}.dz-os small{font-size:13.5px}.dz-droga span+small{margin-left:8px}.dz-slad small{margin-right:12px}
+.dz-foto{display:flex;flex-wrap:wrap;gap:4px;margin-top:9px}.dz-foto button{position:relative;width:88px;height:88px;padding:0;border:0;border-radius:7px;overflow:hidden;background:var(--kat-lin);cursor:zoom-in}
+.dz-foto img{width:100%;height:100%;object-fit:cover}.dz-foto span{position:absolute;inset:0;display:grid;place-items:center;background:rgb(0 0 0/.52);color:#fff;font-weight:650;font-size:17px}
+.dz-foto button:focus-visible,.dz-guzik:focus-visible{outline:3px solid var(--kat-akc);outline-offset:2px}.dz-os .dz-pusty{display:block}.dz-os .dz-pusty::after{display:none}
+.np-trasa-leg summary{cursor:pointer;font-weight:600}#btn-floating-gps-toggle,#map-subtitle{display:none!important}
+@media (max-width:560px){.dz-karta{padding:16px}.dz-os li{grid-template-columns:40px minmax(0,1fr);gap:26px}.dz-os li::before{left:52px}.dz-os li::after{left:47px}.dz-foto button{width:68px;height:68px}}
+.wyp-kontur{inset:14%;width:72%;height:72%}.wyp-kontur path{fill:var(--kat-akc);opacity:.45}

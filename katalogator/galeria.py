@@ -2541,7 +2541,7 @@ class SerwerGalerii:
                     return self._wyslij((podroze.UI_PODROZE / "index.html").read_bytes(), "text/html; charset=utf-8")
                 try:
                     w = podroze.odpowiedz_get(stan.katalog, rel, q, stan.podroze_korzenie(), stan.podroze_szukaj, stan,
-                                              ukryte=stan.podroze_ukryte() if rel in ("api/library-photos", "api/photo") else ())
+                                              ukryte=stan.podroze_ukryte() if rel in ("api/library-photos", "api/library-counts", "api/photo") else ())
                 except Exception as e:  # noqa: BLE001 — nie wywracamy serwera
                     return self._wyslij({"blad": str(e)}, kod=HTTPStatus.INTERNAL_SERVER_ERROR)
                 if w[0] == "plik":

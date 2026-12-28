@@ -19,7 +19,7 @@
   <script src="/ui/mapa/leaflet.markercluster.js"></script>
   <script src="jszip.min.js"></script>
   <link rel="stylesheet" href="motyw.css">
-  <link rel="stylesheet" href="nowe.css">
+  <link rel="stylesheet" href="nowe.css?v=20261228_13">
   <link rel="stylesheet" href="szata.css">
 
   <style>
@@ -238,17 +238,14 @@
       <!-- Oś czasu wypraw -->
       <section id="os-czasu" class="np-sekcja" hidden>
         <div class="np-gl">
-          <div><h3>🕒 Oś czasu wypraw</h3><p id="os-czasu-opis">Kliknij wyprawę, aby ją otworzyć</p></div>
+          <div><h3>🕒 Oś czasu wypraw</h3><p id="os-czasu-opis"></p></div>
           <div class="flex items-center gap-1.5">
-            <button id="os-czasu-lewo" class="np-przyc" title="Wcześniej" aria-label="Wcześniej">‹</button>
-            <button id="os-czasu-prawo" class="np-przyc" title="Później" aria-label="Później">›</button>
-            <button id="os-czasu-oddal" class="np-przyc" title="Pomniejsz" aria-label="Pomniejsz">−</button>
-            <button id="os-czasu-przybliz" class="np-przyc" title="Powiększ" aria-label="Powiększ">+</button>
-            <button id="os-czasu-calosc" class="np-przyc" title="Pokaż wszystkie lata">Wszystko</button>
-            <button id="os-czasu-teraz" class="np-przyc" title="Najnowsze">Najnowsze</button>
+            <button id="os-czasu-lewo" class="np-przyc" title="Wcześniejsze wyprawy" aria-label="Wcześniejsze wyprawy">‹</button>
+            <button id="os-czasu-prawo" class="np-przyc" title="Późniejsze wyprawy" aria-label="Późniejsze wyprawy">›</button>
           </div>
         </div>
-        <div id="os-czasu-przew" class="np-os-przew custom-scroll"><div id="os-czasu-tor" class="np-os-tor"></div></div>
+        <div id="os-czasu-lata" class="os-lata" role="group" aria-label="Przejdź do roku"></div>
+        <div id="os-czasu-przew" class="os-przew"><div id="os-czasu-tor" class="os-tor"></div></div>
       </section>
 
       
@@ -383,16 +380,7 @@
     <div id="detail-view" class="hidden flex flex-col gap-6">
 
       <!-- Travel Storytelling Hero Cover (Widok Szczegółów Podróży) -->
-      <section id="trip-hero-cover" class="relative overflow-hidden rounded-3xl border border-slate-700/60 shadow-2xl bg-slate-950 min-h-[380px] flex flex-col justify-between group">
-        <!-- Hero Background Cover Image with Gradient Vignette -->
-        <div class="absolute inset-0 z-0 overflow-hidden pointer-events-none">
-          <img id="trip-hero-img" src="" hidden alt="Trip Cover" class="w-full h-full object-cover object-center scale-105 group-hover:scale-100 transition-transform duration-700 opacity-40 filter brightness-90 saturate-110">
-          <!-- Dark gradient vignette for luxury magazine storytelling -->
-          <div class="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/80 to-slate-900/40"></div>
-          <div class="absolute inset-0 bg-gradient-to-r from-slate-950/95 via-slate-950/70 to-transparent"></div>
-          <div class="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(20,184,166,0.15),transparent_60%)]"></div>
-        </div>
-
+      <section id="trip-hero-cover" class="wyp-hero">
         <!-- Luxury Action Bar (Top) -->
         <div class="relative z-10 p-4 sm:p-6 pb-2 flex items-center justify-between flex-wrap gap-3 border-b border-white/5 backdrop-blur-xs">
           <div class="flex items-center gap-2 text-sm text-slate-300">
@@ -459,16 +447,8 @@
 
         <!-- Hero Main Story Content -->
         <div class="relative z-10 px-4 sm:px-8 py-5 sm:py-6 flex flex-col justify-end space-y-4">
-          <!-- Badges & Destination Info -->
-          <div class="flex items-center gap-2.5 flex-wrap">
-            <span id="detail-icon" class="text-2xl sm:text-3xl filter drop-shadow">🌴</span>
-            <span id="detail-destination-badge" class="bg-teal-500/20 text-teal-300 border border-teal-500/40 backdrop-blur-md px-3 py-1 rounded-full text-xs font-bold tracking-wide uppercase shadow-sm">Madera • Portugalia</span>
-            <span id="detail-duration-badge" class="bg-slate-900/80 text-slate-200 border border-slate-700/80 backdrop-blur-md px-3 py-1 rounded-full text-xs font-semibold">8 dni</span>
-            <span id="itaka-badge" style="display: none !important;" class="bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 text-xs font-bold px-3 py-1 rounded-full items-center gap-1 shadow-sm backdrop-blur-md">
-              <span>✈️</span> <span>Wycieczka ITAKA</span>
-            </span>
-            <div id="detail-enriched-badges" class="inline-flex items-center gap-1.5 flex-wrap"></div>
-          </div>
+          <div id="detail-enriched-badges" class="inline-flex items-center gap-1.5 flex-wrap"></div>
+          <span id="itaka-badge" style="display: none !important;"></span>
 
           <!-- Trip Title with Inline Edit -->
           <div>
@@ -485,51 +465,16 @@
               <button id="btn-cancel-title" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold rounded-xl transition">Anuluj</button>
             </div>
             <p id="itaka-subtitle" style="display: none !important;" class="text-xs sm:text-sm text-slate-300 mt-1 max-w-2xl"></p>
-            <div class="flex items-center gap-2 text-xs text-slate-300 mt-1.5">
-              <span>🗓️</span>
-              <span id="detail-dates" class="font-semibold text-slate-200"></span>
-            </div>
+            <p id="detail-kiedy" class="wyp-kiedy"></p>
+            <ul id="detail-fakty" class="wyp-fakty"></ul>
           </div>
 
           <div id="dod-przyciski" class="flex items-center gap-2 flex-wrap"></div>
           <!-- Dynamic ITAKA cards container if active -->
           <div id="itaka-card-container" style="display: none !important;" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs pt-1"></div>
 
-          <!-- Frosted-glass Stat Pills -->
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
-            <div class="flex items-center gap-3 p-3 rounded-2xl bg-slate-900/60 backdrop-blur-md border border-white/10 hover:border-emerald-500/30 transition shadow-lg">
-              <div class="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center text-lg shrink-0">🥾</div>
-              <div>
-                <div class="text-3xs uppercase tracking-wider text-slate-400 font-bold">Pieszo</div>
-                <div id="detail-stat-walk" class="text-sm sm:text-base font-black text-slate-100">0 km</div>
-              </div>
-            </div>
-
-            <div class="flex items-center gap-3 p-3 rounded-2xl bg-slate-900/60 backdrop-blur-md border border-white/10 hover:border-cyan-500/30 transition shadow-lg">
-              <div class="w-9 h-9 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 flex items-center justify-center text-lg shrink-0">🚗</div>
-              <div>
-                <div class="text-3xs uppercase tracking-wider text-slate-400 font-bold">Autem</div>
-                <div id="detail-stat-drive" class="text-sm sm:text-base font-black text-slate-100">0 km</div>
-              </div>
-            </div>
-
-            <div class="flex items-center gap-3 p-3 rounded-2xl bg-slate-900/60 backdrop-blur-md border border-white/10 hover:border-purple-500/30 transition shadow-lg">
-              <div class="w-9 h-9 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-400 flex items-center justify-center text-lg shrink-0">📍</div>
-              <div>
-                <div class="text-3xs uppercase tracking-wider text-slate-400 font-bold">Miejsca</div>
-                <div id="detail-stat-places" class="text-sm sm:text-base font-black text-slate-100">0</div>
-              </div>
-            </div>
-
-            <div class="flex items-center gap-3 p-3 rounded-2xl bg-slate-900/60 backdrop-blur-md border border-white/10 hover:border-amber-500/30 transition shadow-lg">
-              <div class="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center text-lg shrink-0">📸</div>
-              <div>
-                <div class="text-3xs uppercase tracking-wider text-amber-300 font-bold">Zdjęcia</div>
-                <div id="detail-stat-photos" class="text-sm sm:text-base font-black text-amber-300">0</div>
-              </div>
-            </div>
-          </div>
         </div>
+        <div id="trip-hero-foto" class="wyp-hero-foto"></div>
       </section>
 
       <!-- Mobile-First Segmented Control / Tabs Bar -->
@@ -561,65 +506,6 @@
         <div id="trip-bookings-cards" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3"></div>
       </section>
 
-      <!-- USER PHOTOS SECTION -->
-      <section id="user-photos-section" class="p-4 sm:p-5 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-xl space-y-3">
-        <div class="flex items-center justify-between flex-wrap gap-2 border-b border-slate-800/80 pb-3">
-          <div>
-            <h3 class="text-sm sm:text-base font-bold text-slate-100 flex items-center gap-2">
-              <span class="text-xl">📸</span>
-              <span>Galeria Zdjęć z Podróży</span>
-              <span id="trip-photos-count-badge" class="bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 text-xs font-bold px-2.5 py-0.5 rounded-full shadow-[0_0_10px_rgba(0,240,255,0.2)]">0 zdjęć</span>
-              <span id="trip-photo-source-badge" class="hidden bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 text-2xs px-2 py-0.5 rounded-full flex items-center gap-1"></span>
-            </h3>
-            <p id="trip-photo-source-desc" class="text-xs text-slate-400 mt-1"></p>
-          </div>
-          <div class="flex items-center flex-wrap gap-2">
-            <button id="btn-load-u-photos" class="px-3 py-1.5 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-bold text-xs rounded-xl shadow-[0_0_12px_rgba(0,240,255,0.3)] transition flex items-center gap-1.5" title="Wczytaj zdjęcia tej wyprawy z biblioteki Katalogatora">
-              <span>⚡</span> <span>Wczytaj zdjęcia z biblioteki</span>
-            </button>
-            <label class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-xl border border-slate-700 shadow-sm cursor-pointer transition flex items-center gap-1.5" title="Wybierz inny katalog z dysku U: lub dysku lokalnego">
-              <span>📁</span> <span>Wybierz folder ze zdjęciami</span>
-              <input type="file" id="folder-photo-input" webkitdirectory directory multiple class="hidden">
-            </label>
-            <label class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-xl border border-slate-700 shadow-sm cursor-pointer transition flex items-center gap-1.5" title="Dodaj pojedyncze pliki zdjęć">
-              <span>🖼️</span> <span>Dodaj pliki</span>
-              <input type="file" id="direct-photo-input" multiple accept="image/*" class="hidden">
-            </label>
-            <button id="btn-toggle-gallery-grid" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-cyan-300 hover:text-cyan-200 text-xs font-medium rounded-xl border border-slate-700 transition flex items-center gap-1.5">
-              <span id="btn-toggle-gallery-grid-icon">⊞</span> <span id="btn-toggle-gallery-grid-text">Pokaż siatkę kafelków</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Filter bar: Days & Search -->
-        <div class="flex items-center justify-between flex-wrap gap-2 pt-1">
-          <div id="gallery-day-filters" class="flex items-center gap-1.5 overflow-x-auto custom-scroll pb-1">
-            <button data-day="all" class="gallery-filter-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-cyan-500 text-slate-950 shadow-[0_0_10px_rgba(0,240,255,0.4)] transition">Wszystkie</button>
-          </div>
-          <div class="relative min-w-[200px] max-w-xs w-full sm:w-auto">
-            <input type="text" id="gallery-search-input" placeholder="🔍 Szukaj miejsca (np. Fanal, Seixal, Plaża)..." class="w-full bg-slate-950/80 border border-slate-700 text-slate-200 text-xs rounded-xl px-3 py-1.5 focus:outline-none focus:border-cyan-400 placeholder:text-slate-500">
-          </div>
-        </div>
-
-        <!-- Horizontal Quick Scroll Strip -->
-        <div id="trip-photos-thumbnails" class="flex gap-2.5 overflow-x-auto pb-2 custom-scroll items-center min-h-[70px]">
-          <div id="user-photos-empty-hint" class="text-xs text-slate-400 italic py-2 flex items-center gap-1.5">
-            <span>ℹ️</span> <span>Brak wczytanych zdjęć.</span>
-          </div>
-        </div>
-
-        <!-- Expandable Full Grid View (hidden by default) -->
-        <div id="trip-photos-grid-wrapper" class="hidden pt-2 border-t border-slate-800">
-          <div class="flex items-center justify-between pb-2 text-xs text-slate-400">
-            <span>Siatka wszystkich zdjęć z przypisanymi lokalizacjami GPS:</span>
-            <span id="grid-photos-count" class="font-bold text-cyan-300">0 wyświetlanych</span>
-          </div>
-          <div id="trip-photos-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 gap-3 max-h-[520px] overflow-y-auto custom-scroll p-2 bg-slate-950/80 rounded-xl border border-slate-800/80">
-            <!-- Dynamic grid items -->
-          </div>
-        </div>
-      </section>
-
       <!-- Main Detail 2-Column Grid: Days Itinerary (Left) & Map (Right) -->
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
 
@@ -643,7 +529,7 @@
           <div class="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-md">
             <div class="flex items-center justify-between mb-2 flex-wrap gap-2">
               <h4 class="font-bold text-slate-100 text-sm flex items-center gap-1.5">
-                <span>🗺️</span> <span>MAPA TRASY (OPENSTREETMAP)</span>
+                <span>🗺️</span> <span>Mapa trasy</span>
               </h4>
               <div class="flex items-center gap-2">
                 <button id="btn-toggle-gps-tracks" class="text-2xs font-bold px-2.5 py-1 rounded-lg border transition flex items-center gap-1.5 bg-emerald-950/80 border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/90 shadow-[0_0_12px_rgba(16,185,129,0.2)]" title="Włącz lub wyłącz widoczność śladów GPS ze Strava / Intervals.icu na mapie">
@@ -725,15 +611,6 @@
               </div>
             </div>
 
-            <!-- Semantic Route Place Badges Legend -->
-            <div class="mt-3 flex items-center justify-between text-3xs text-slate-300 flex-wrap gap-1.5 pt-2 border-t border-slate-800">
-              <span class="chip-place chip-attraction text-3xs py-0.5 px-2">🌲 Atrakcja / Szlak</span>
-              <span class="chip-place chip-viewpoint text-3xs py-0.5 px-2">⛰️ Szczyt / Widok</span>
-              <span class="chip-place chip-food text-3xs py-0.5 px-2">🍽️ Gastronomia</span>
-              <span class="chip-place chip-lodging text-3xs py-0.5 px-2">🏨 Nocleg / Hotel</span>
-              <span class="chip-place bg-amber-500/20 text-amber-300 border border-amber-500/40 text-3xs py-0.5 px-2">📷 Zdjęcia</span>
-            </div>
-
             <!-- Markdown Preview Box -->
             <div id="markdown-preview-box" class="mt-4 pt-4 border-t border-slate-800">
               <div class="flex items-center justify-between mb-2">
@@ -747,6 +624,66 @@
         </div>
 
       </div>
+
+      <!-- USER PHOTOS SECTION -->
+      <section id="user-photos-section" class="p-4 sm:p-5 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-xl space-y-3">
+        <div class="flex items-center justify-between flex-wrap gap-2 border-b border-slate-800/80 pb-3">
+          <div>
+            <h3 class="text-sm sm:text-base font-bold text-slate-100 flex items-center gap-2">
+              <span class="text-xl">📸</span>
+              <span>Zdjęcia z podróży</span>
+              <span id="trip-photos-count-badge" class="bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 text-xs font-bold px-2.5 py-0.5 rounded-full shadow-[0_0_10px_rgba(0,240,255,0.2)]">0 zdjęć</span>
+              <span id="trip-photo-source-badge" class="hidden bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 text-2xs px-2 py-0.5 rounded-full flex items-center gap-1"></span>
+            </h3>
+            <p id="trip-photo-source-desc" class="text-xs text-slate-400 mt-1"></p>
+          </div>
+          <div class="flex items-center flex-wrap gap-2">
+            <button id="btn-load-u-photos" class="px-3 py-1.5 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-bold text-xs rounded-xl shadow-[0_0_12px_rgba(0,240,255,0.3)] transition flex items-center gap-1.5" title="Wczytaj zdjęcia tej wyprawy z biblioteki Katalogatora">
+              <span>⚡</span> <span>Odśwież z biblioteki</span>
+            </button>
+            <label class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-xl border border-slate-700 shadow-sm cursor-pointer transition flex items-center gap-1.5" title="Wybierz inny katalog z dysku U: lub dysku lokalnego">
+              <span>📁</span> <span>Wybierz folder ze zdjęciami</span>
+              <input type="file" id="folder-photo-input" webkitdirectory directory multiple class="hidden">
+            </label>
+            <label class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-xl border border-slate-700 shadow-sm cursor-pointer transition flex items-center gap-1.5" title="Dodaj pojedyncze pliki zdjęć">
+              <span>🖼️</span> <span>Dodaj pliki</span>
+              <input type="file" id="direct-photo-input" multiple accept="image/*" class="hidden">
+            </label>
+            <button id="btn-toggle-gallery-grid" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-cyan-300 hover:text-cyan-200 text-xs font-medium rounded-xl border border-slate-700 transition flex items-center gap-1.5">
+              <span id="btn-toggle-gallery-grid-icon">⊞</span> <span id="btn-toggle-gallery-grid-text">Pokaż siatkę kafelków</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Filter bar: Days & Search -->
+        <div class="flex items-center justify-between flex-wrap gap-2 pt-1">
+          <div id="gallery-day-filters" class="flex items-center gap-1.5 overflow-x-auto custom-scroll pb-1">
+            <button data-day="all" class="gallery-filter-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-cyan-500 text-slate-950 shadow-[0_0_10px_rgba(0,240,255,0.4)] transition">Wszystkie</button>
+          </div>
+          <div class="relative min-w-[200px] max-w-xs w-full sm:w-auto">
+            <input type="text" id="gallery-search-input" placeholder="🔍 Szukaj miejsca (np. Fanal, Seixal, Plaża)..." class="w-full bg-slate-950/80 border border-slate-700 text-slate-200 text-xs rounded-xl px-3 py-1.5 focus:outline-none focus:border-cyan-400 placeholder:text-slate-500">
+          </div>
+        </div>
+
+        <!-- Horizontal Quick Scroll Strip -->
+        <div id="trip-photos-thumbnails" class="flex gap-2.5 overflow-x-auto pb-2 custom-scroll items-center min-h-[70px]">
+          <div id="user-photos-empty-hint" class="text-xs text-slate-400 italic py-2 flex items-center gap-1.5">
+            <span>ℹ️</span> <span>Brak wczytanych zdjęć.</span>
+          </div>
+        </div>
+
+        <!-- Expandable Full Grid View (hidden by default) -->
+        <div id="trip-photos-grid-wrapper" class="hidden pt-2 border-t border-slate-800">
+          <div class="flex items-center justify-between pb-2 text-xs text-slate-400">
+            <span>Siatka wszystkich zdjęć z przypisanymi lokalizacjami GPS:</span>
+            <span id="grid-photos-count" class="font-bold text-cyan-300">0 wyświetlanych</span>
+          </div>
+          <div id="trip-photos-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 gap-3 max-h-[520px] overflow-y-auto custom-scroll p-2 bg-slate-950/80 rounded-xl border border-slate-800/80">
+            <!-- Dynamic grid items -->
+          </div>
+        </div>
+      </section>
+
 
     </div>
 
@@ -942,15 +879,16 @@
   <script src="/ui/ikony.js"></script>
   <script src="ikony-podroze.js"></script>
   <script src="katalogator-motyw.js"></script>
-  <script src="user-photos-index.js?v=20261228_11"></script>
-  <script src="sample-data.js?v=20261228_11"></script>
-  <script src="photo-matcher.js?v=20261228_11"></script>
-  <script src="booking-parser.js?v=20261228_11"></script>
-  <script src="export-manager.js?v=20261228_11"></script>
-  <script src="trasa.js"></script>
-  <script src="os-czasu.js"></script>
-  <script src="kraje.js"></script>
-  <script src="app.js?v=20261228_11"></script>
+  <script src="user-photos-index.js?v=20261228_13"></script>
+  <script src="sample-data.js?v=20261228_13"></script>
+  <script src="photo-matcher.js?v=20261228_13"></script>
+  <script src="booking-parser.js?v=20261228_13"></script>
+  <script src="export-manager.js?v=20261228_13"></script>
+  <script src="trasa.js?v=20261228_13"></script>
+  <script src="os-czasu.js?v=20261228_13"></script>
+  <script src="kraje.js?v=20261228_13"></script>
+  <script src="dzien.js?v=20261228_13"></script>
+  <script src="app.js?v=20261228_13"></script>
   <script src="nowe.js"></script>
   <script src="dodatki.js"></script>
 

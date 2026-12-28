@@ -269,7 +269,7 @@ def _przejscia(stan, wyspa: str) -> tuple:
     wsp = wspolny(kat, wyspa)
     z, zdj = _zdjecia(stan, wyspa)
     trips = podroze.folder_danych(kat) / "sample-trips.json"
-    pl_sl = sorted(slady.folder_sladow(kat).glob("*.json"))
+    pl_sl = sorted((podroze.folder_danych(kat) / "slady").glob("*.json"))
     klucz = (trips.stat().st_mtime if trips.exists() else 0, tuple((p.name, p.stat().st_mtime) for p in pl_sl), z, len(zdj),
              zdj[0][0] if zdj else 0, json.dumps(wsp["oznaczenia"], sort_keys=True))
     if (p := _pamiec.get(wyspa)) and p[0] == klucz:

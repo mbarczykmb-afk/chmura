@@ -97,7 +97,7 @@ def wyprawy(katalog, wyspa: str = "madera") -> dict:
                     dodaj(data, m.get("name"), "Hike", _km(m.get("distanceKm")), int(_km(m.get("durationMin"))), "podróże", s)
             dni.append({"data": data, "km": _km(d.get("walkDistanceKm")), "marsze": marsze})
         try:
-            pobrane = json.loads((slady.folder_sladow(katalog) / (slady.nazwa_pliku(t.get("id")) + ".json")).read_text(encoding="utf-8"))
+            pobrane = json.loads((podroze.folder_danych(katalog) / "slady" / (slady.nazwa_pliku(t.get("id")) + ".json")).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             pobrane = {}
         for a in (pobrane.get("aktywnosci") or []) if isinstance(pobrane, dict) else []:

@@ -231,9 +231,12 @@ class _Strava:
             for a in czesc:
                 start = str(a.get("start_date_local") or "")
                 ident = _id_strava(a)   # od 1.06.2027 Strava zwraca 64-bitowe id — używamy id_str (tekst), nie liczby
-                if ident and len(start) >= 10 and a.get("start_latlng"):
+                ll = a.get("start_latlng") or []
+                # bez punktu startu (strefa prywatności) ślad i tak może być — odpadają tylko zajęcia na miejscu
+                if ident and len(start) >= 10 and (ll or float(a.get("distance") or 0) > 500 and not a.get("trainer")):
                     wynik.append({"zrodlo": "strava", "id": ident, "start": start[:19], "nazwa": a.get("name") or "",
-                                  "typ": a.get("sport_type") or a.get("type") or "", "km": round(float(a.get("distance") or 0) / 1000, 2)})
+                                  "typ": a.get("sport_type") or a.get("type") or "", "km": round(float(a.get("distance") or 0) / 1000, 2),
+                                  "ll": [float(ll[0]), float(ll[1])] if len(ll) == 2 else None})
             if len(czesc) < 200:
                 break
             strona += 1
@@ -362,11 +365,28 @@ def _wyprawy(katalog) -> list[dict]:
     return wynik
 
 
-def _w_wyprawie(wyprawy: list[dict], dzien: str) -> str | None:
-    for w in wyprawy:
-        if w["od"] <= dzien <= w["do"]:
-            return w["id"]
-    return None
+def _w_wyprawie(wyprawy: list[dict], dzien: str) -> list[str]:
+    """Wszystkie wyprawy z tego dnia (dzień powrotu z jednej bywa dniem wyjazdu na drugą)."""
+    return [w["id"] for w in wyprawy if w["od"] <= dzien <= w["do"]]
+
+
+def _dom(katalog):
+    from . import podroze
+    try:
+        d = json.loads((podroze.folder_danych(katalog) / "sample-trips.json").read_text(encoding="utf-8"))
+        return float(d["dom"]["lat"]), float(d["dom"]["lon"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _swieza_daleka(a: dict, dom, od_dnia: str, tylko_z_polozeniem: bool) -> bool:
+    """Aktywność z ostatnich miesięcy daleko od domu: z niej dopiero powstanie wyprawa, więc ślad jest potrzebny od razu."""
+    if a["start"][:10] < od_dnia or a["km"] < 0.5:
+        return False
+    if a.get("ll") and dom:
+        from .wyprawy import PROMIEN_KM, odl_km
+        return odl_km(dom, a["ll"]) > PROMIEN_KM
+    return not tylko_z_polozeniem
 
 
 def zloz(katalog) -> int:
@@ -378,10 +398,10 @@ def zloz(katalog) -> int:
     for k, a in ind.items():
         if not a.get("slad"):
             continue
-        wid = _w_wyprawie(wyprawy, a["start"][:10])
-        if wid:
+        ids = _w_wyprawie(wyprawy, a["start"][:10])
+        if ids:
             pkt = [p[:4] for p in upros(_wczytaj_slad(katalog, a["zrodlo"], a["id"]))]
-            if len(pkt) > 1:
+            for wid in ids if len(pkt) > 1 else ():
                 grupy.setdefault(wid, []).append({"id": a["id"], "zrodlo": a["zrodlo"], "nazwa": a["nazwa"], "typ": a["typ"],
                                                   "start": a["start"], "km": a["km"], "pts": pkt})
     if cel.is_dir():
@@ -466,8 +486,10 @@ def _pobierz(katalog: Path, k: dict, ma_i: bool, ma_s: bool, dni: set | None = N
     ind: dict = {}
     try:
         wyprawy = [] if dni else _wyprawy(katalog)
-        nalezy = (lambda d: d in dni) if dni else (lambda d: bool(_w_wyprawie(wyprawy, d)))
-        od, do = (min(dni), max(dni)) if dni else (min(w["od"] for w in wyprawy), max(w["do"] for w in wyprawy))
+        dzis, dom = dt.date.today(), _dom(katalog)
+        swieze = (dzis - dt.timedelta(days=90)).isoformat()
+        nalezy = (lambda a: a["start"][:10] in dni) if dni else (lambda a: bool(_w_wyprawie(wyprawy, a["start"][:10])) or _swieza_daleka(a, dom, swieze, ma_s))
+        od, do = (min(dni), max(dni)) if dni else (min(w["od"] for w in wyprawy), dzis.isoformat())
         ind = _indeks(katalog)
         kandydaci: list[dict] = []
         uwagi: list[str] = []
@@ -485,31 +507,34 @@ def _pobierz(katalog: Path, k: dict, ma_i: bool, ma_s: bool, dni: set | None = N
         # tylko aktywności z dni wypraw; ta sama aktywność w obu źródłach (start w odstępie do 3 min) liczy się raz
         wybrane: list[dict] = []
         for a in sorted(kandydaci, key=lambda x: (x["start"], x["zrodlo"] != "intervals")):
-            if not nalezy(a["start"][:10]):
+            if not nalezy(a):
                 continue
-            dubl = next((b for b in wybrane if abs((dt.datetime.fromisoformat(a["start"]) - dt.datetime.fromisoformat(b["start"])).total_seconds()) <= 180
+            dubl = next((b for b in wybrane if (b.get("strava") == a["id"] or abs((dt.datetime.fromisoformat(a["start"]) - dt.datetime.fromisoformat(b["start"])).total_seconds()) <= 180)
                          and b.get("alt") is None and b["zrodlo"] != a["zrodlo"]), None)
             if dubl:
                 dubl["alt"] = a
             else:
                 wybrane.append(a)
         _ustaw(etap="slady", wszystkie=len(wybrane), komunikat=f"Pobieram ślady: {len(wybrane)} aktywności…")
-        pobrane = 0
+        pobrane = odmowy = 0
         for i, a in enumerate(wybrane, 1):
             if _przerwij.is_set():
                 uwagi.append("Przerwano — zapamiętane ślady zostają.")
                 break
             _ustaw(zrobione=i - 1, komunikat=f"Ślad {i} z {len(wybrane)}: {a['nazwa'] or a['start'][:10]}")
             warianty = [a] + ([a["alt"]] if a.get("alt") else [])
-            if any(f"{w['zrodlo']}:{w['id']}" in ind and (not ind[f"{w['zrodlo']}:{w['id']}"].get("slad")
-                                                          or ind[f"{w['zrodlo']}:{w['id']}"].get("wersja") == WERSJA_PAMIECI) for w in warianty):
-                continue   # już sprawdzone (bez śladu albo ze śladem z czasem); ślady sprzed 1.53 pobieramy raz jeszcze — z czasem
+            znane, mozliwe = [ind[x] for w in warianty if (x := f"{w['zrodlo']}:{w['id']}") in ind], {w["zrodlo"] for w in warianty}
+            # już mamy albo sprawdzone we wszystkich dostępnych źródłach. „Brak śladu” z samego Intervals.icu nie jest ostateczny:
+            # nie oddaje on aktywności ze Stravy, więc po dołożeniu kluczy Stravy pytamy jeszcze raz
+            if any(z.get("slad") and z.get("wersja") == WERSJA_PAMIECI or not z.get("slad") and mozliwe <= set(z.get("zrodla") or ()) for z in znane):
+                continue
             wpis = None
             for w in warianty:
                 try:
                     pkt = _intervals_slad(k, w["id"]) if w["zrodlo"] == "intervals" else (strava.slad(w["id"]) if strava else [])
                 except BladSieci as e:
-                    if e.kod not in (400, 404, 422):   # „brak strumienia GPS” to zwykła aktywność bez śladu; reszta (sieć, limit, klucz) przerywa
+                    odmowy = odmowy + 1 if e.kod == 403 else 0
+                    if e.kod not in (400, 403, 404, 422) or odmowy >= 5:   # „brak strumienia GPS” to zwykła aktywność bez śladu; reszta (sieć, limit, klucz) przerywa
                         raise
                     pkt = []
                 if len(pkt) > 1:
@@ -521,13 +546,15 @@ def _pobierz(katalog: Path, k: dict, ma_i: bool, ma_s: bool, dni: set | None = N
                     break
             if wpis is None:
                 w = a
-                wpis = {**{n: w[n] for n in ("zrodlo", "id", "start", "nazwa", "typ", "km")}, "slad": False, "punkty": 0}
+                wpis = {**{n: w[n] for n in ("zrodlo", "id", "start", "nazwa", "typ", "km")}, "slad": False, "punkty": 0, "zrodla": sorted(mozliwe)}
             ind[f"{wpis['zrodlo']}:{wpis['id']}"] = wpis
             if i % 10 == 0:
                 _zapisz_json(folder_sladow(katalog) / "indeks.json", ind)
         _zapisz_json(folder_sladow(katalog) / "indeks.json", ind)
         n = zloz(katalog)
         txt = f"Gotowe — nowych śladów: {pobrane}, wypraw ze śladami: {n}."
+        if not dni:
+            _zapisz_json(folder_sladow(katalog) / "ostatnio.json", {"czas": time.time() if not uwagi else time.time() - AUTO_CO_S + 1200, "wyprawy": len(wyprawy)})
         _ustaw(trwa=False, koniec=time.time(), zrobione=len(wybrane), komunikat=txt + (" " + " ".join(uwagi) if uwagi else ""))
     except BladSieci as e:
         if ind:
@@ -537,10 +564,38 @@ def _pobierz(katalog: Path, k: dict, ma_i: bool, ma_s: bool, dni: set | None = N
             msg = "Strava ograniczyła liczbę zapytań. Poczekaj ok. 15 minut i wciśnij „Pobierz” ponownie — pobrane ślady są zapamiętane."
         else:
             msg = f"Pobieranie przerwane: {_opis_bledu(e)}"
-        _ustaw(trwa=False, blad=msg, komunikat="")
+        _ustaw(trwa=False, blad=msg, komunikat="", koniec=time.time())
     except Exception as e:  # noqa: BLE001 — wątek tła: błąd ma trafić do panelu, nie zginąć
         LOG.exception("Podróże: błąd pobierania śladów")
         _ustaw(trwa=False, blad=f"Pobieranie nie powiodło się: {e}", komunikat="")
+
+
+    if PO_POBRANIU and not dni:
+        try:
+            PO_POBRANIU()
+        except Exception:  # noqa: BLE001 — dodatek po pobraniu
+            LOG.exception("Podróże: po pobraniu śladów")
+
+
+AUTO_CO_S = 12 * 3600
+PO_POBRANIU = None      # ustawia aplikacja: ze świeżych śladów mogą powstać nowe wyprawy
+
+
+def pobierz_samo(katalog) -> bool:
+    """Przy otwarciu Podróży: nowe ślady najwyżej co 12 godzin albo od razu, gdy doszła wyprawa. Tylko gdy są klucze."""
+    k, w = klucze(katalog), _wyprawy(katalog)
+    if not w or not (k.get("intervals_api_key") or k.get("strava_refresh_token")):
+        return False
+    try:
+        o = json.loads((folder_sladow(katalog) / "ostatnio.json").read_text(encoding="utf-8"))
+        if time.time() - float(o["czas"]) < AUTO_CO_S and int(o["wyprawy"]) >= len(w):
+            return False
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    with _blokada:
+        if _stan["blad"] and time.time() - _stan["koniec"] < 1200:   # limit Stravy: spokojnie, za kwadrans
+            return False
+    return "ok" in pobierz(katalog)
 
 
 def _opis_bledu(e: BladSieci) -> str:

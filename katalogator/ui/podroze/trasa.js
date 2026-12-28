@@ -131,13 +131,13 @@
     kon.onAdd = () => {
       const d = L.DomUtil.create('div', 'np-trasa-leg'); L.DomEvent.disableClickPropagation(d);
       const doDrog = luki.filter(l => !l.lot && !zapamietana(l)).length;
-      d.innerHTML =
+      d.innerHTML = '<details><summary>Legenda</summary>' +
         `<div><span class="np-lin" style="border-color:#00f0ff"></span>ślad GPS</div>` +
         `<div><span class="np-lin" style="border-top-style:dashed;border-color:#94a3b8"></span>brak śladu (linia prosta)</div>` +
         (luki.some(l => l.lot) ? `<div><span class="np-lin" style="border-top-style:dotted;border-color:#a78bfa"></span>przelot</div>` : '') +
-        (jestSlad ? `<div><span class="np-lin" style="border-color:#fb923c"></span>ślad ze Stravy / Intervals.icu</div>` : '') +
+        (jestSlad ? `<div><span class="np-lin" style="border-color:#34d399"></span>ślad ze Stravy / Intervals.icu</div>` : '') +
         (luki.some(l => !l.lot && zapamietana(l)) ? `<div><span class="np-lin" style="border-color:#38bdf8"></span>trasa po drogach (szacunek)</div>` : '') +
-        (doDrog ? `<button type="button" id="np-drogi">🛣 Wyznacz drogi (${Math.min(doDrog, MAKS_DROG)})</button><small>Pyta publiczny router OpenStreetMap o drogę między końcami luk — wysyła tylko te współrzędne.</small>` : '');
+        (doDrog ? `<button type="button" id="np-drogi">🛣 Wyznacz drogi (${Math.min(doDrog, MAKS_DROG)})</button><small>Pyta publiczny router OpenStreetMap o drogę między końcami luk — wysyła tylko te współrzędne.</small>` : '') + '</details>';
       const b = d.querySelector('#np-drogi'); if (b) b.addEventListener('click', () => wyznacz(mapa, b));
       return d;
     };
@@ -190,18 +190,21 @@
   }
 
   // Ślady ze Stravy / Intervals.icu: rysowane na wierzchu; luka, której oba końce leżą przy takim śladzie, przestaje być „linią prostą”.
-  function dolozSlady(mapa, trip, dzien, numer) {
-    if (!trip || trip.id === undefined) return;
+  function pobierz(trip) {
+    if (!trip || trip.id === undefined) return Promise.resolve(null);
     if (!slady.has(trip.id)) {
       slady.set(trip.id, fetch('slady/' + encodeURIComponent(nazwaPliku(trip.id)) + '.json', { cache: 'no-cache' })
         .then(r => r.ok ? r.json() : null).then(d => (d && Array.isArray(d.aktywnosci)) ? d.aktywnosci : null).catch(() => null));
     }
-    slady.get(trip.id).then((akt) => {
+    return slady.get(trip.id);
+  }
+  function dolozSlady(mapa, trip, dzien, numer) {
+    pobierz(trip).then((akt) => {
       if (numer !== licznikRysunku || !akt || !akt.length) return;   // użytkownik przeszedł już dalej
       const d = dzien === 'all' ? null : (trip.days || []).find(x => x.dayNumber === parseInt(dzien, 10));
       const wybrane = akt.filter(a => !d || String(a.start || '').slice(0, 10) === String(d.date || '').slice(0, 10));
       if (!wybrane.length) return;
-      for (const a of wybrane) {
+      for (const a of trip._slady ? [] : wybrane) {   // połączone z aktywnościami dnia rysuje już app.js
         const pts = (a.pts || []).map(p => [p[0], p[1]]);
         if (pts.length < 2) continue;
         const kolor = KOLORY[rodzaj(a.typ)];
@@ -245,5 +248,5 @@
     dolozSlady(mapa, trip, dzien, numer);
     return narysowano;
   }
-  window.trasaPodrozy = { rysuj, czysc, _podziel: podziel, _punkty: punkty };
+  window.trasaPodrozy = { rysuj, czysc, pobierz, zapomnij: () => slady.clear(), _podziel: podziel, _punkty: punkty };
 })();

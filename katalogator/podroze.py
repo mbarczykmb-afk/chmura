@@ -227,14 +227,18 @@ def rozwiaz_zdjecie(zadanie: str, korzenie: list[str], katalog, szukaj=None) -> 
     zadanie = (zadanie or "").strip()
     if not zadanie or "\x00" in zadanie or Path(zadanie).suffix.lower() not in ZDJECIA:
         return None, "zabronione" if zadanie else "brak"
+    kod = "brak"
     if re.match(r"^[a-zA-Z]:[\\/]", zadanie) or zadanie.startswith(("\\\\", "/")):
         try:
             p = os.path.realpath(zadanie)
         except (OSError, ValueError):
             return None, "brak"
-        if not _pod(p, korzenie):
-            return None, "zabronione"
-        return (Path(p), "ok") if os.path.isfile(p) else (None, "brak")
+        if _pod(p, korzenie):
+            if os.path.isfile(p):
+                return Path(p), "ok"
+        else:
+            kod = "zabronione"
+        # plik przeniesiony po imporcie danych podróży: szukamy go niżej po nazwie, zawsze tylko w bibliotece
     nazwa = re.split(r"[\\/]", zadanie)[-1]
     mini = folder_danych(katalog) / "thumbnails" / nazwa
     if mini.is_file():
@@ -246,7 +250,7 @@ def rozwiaz_zdjecie(zadanie: str, korzenie: list[str], katalog, szukaj=None) -> 
             znaleziony = None
         if znaleziony and os.path.isfile(znaleziony) and _pod(os.path.realpath(znaleziony), korzenie):
             return Path(znaleziony), "ok"
-    return None, "brak"
+    return None, kod
 
 
 def zastepcze_svg(nazwa: str) -> bytes:
@@ -269,11 +273,13 @@ def odpowiedz_get(katalog, rel: str, q: dict, korzenie: list[str], szukaj=None, 
         p = zdjecia_json(katalog)
         return ("plik", p, "application/json; charset=utf-8", "no-cache") if p else ("json", {"error": "No indexed photos found"}, 404)
     if rel == "api/library-photos" and biblioteka:
-        zdj = biblioteka.podroze_zdjecia((q.get("od") or [""])[0], (q.get("do") or [""])[0])
+        zdj = biblioteka.podroze_zdjecia((q.get("od") or [""])[0], (q.get("do") or [""])[0], (q.get("wyprawa") or [""])[0])
         return ("json", [z for z in zdj if z["filePath"] not in ukryte] if ukryte else zdj)
+    if rel == "api/library-counts" and biblioteka:   # liczba zdjęć i okładki wszystkich wypraw naraz
+        return ("json", biblioteka.podroze_liczniki(ukryte))
     if rel == "api/library-mini" and biblioteka:
         try:
-            dane = biblioteka.podroze_miniatura(int((q.get("id") or ["0"])[0]))
+            dane = biblioteka.podroze_miniatura(int((q.get("id") or ["0"])[0]), (q.get("b") or [""])[0], bool(q.get("duza")))
         except Exception:  # noqa: BLE001 — baza zajęta / plik niedostępny: zwykły brak miniatury, nie błąd serwera
             dane = None
         return ("bajty", dane, "image/jpeg") if dane else ("brak",)

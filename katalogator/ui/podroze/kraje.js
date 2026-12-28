@@ -70,6 +70,10 @@
     if (!mapa) {
       mapa = window.catalogMap;
       mapa.createPane('kraje').style.zIndex = 350;   // pod znacznikami wypraw
+      // własne kontury lądów pod kafelkami: mapa jest czytelna także bez internetu albo gdy dostawca podkładu odmówi
+      mapa.createPane('lady').style.zIndex = 150;
+      L.geoJSON({ type: 'FeatureCollection', features: poligony.map(k => k.f) }, { pane: 'lady', interactive: false, renderer: L.canvas({ pane: 'lady' }),
+        style: { stroke: true, color: '#94a3b8', weight: 0.6, fillColor: '#94a3b8', fillOpacity: 0.22 } }).addTo(mapa);
       warstwa = L.geoJSON({ type: 'FeatureCollection', features: poligony.map(k => k.f) }, {
         pane: 'kraje', style: (f) => styl(f.properties.a2),
         onEachFeature: (f, sl) => {
@@ -118,7 +122,21 @@
     if (trips !== wszystkie) { wszystkie = trips || []; if (poligony) przelicz(); }
     if (poligony) rysujMape();
   }
+  // kontur największego lądu państwa w polu 100 × 100 (oś czasu: przystanek bez zdjęcia)
+  const kontury = new Map();
+  function sylwetka(a2) {
+    if (!kontury.has(a2)) {
+      const k = (poligony || []).find(x => x.a2 === a2); if (!k) return '';
+      const pole = (o) => Math.abs(o.reduce((s, [x, y], i) => { const [u, v] = o[(i + 1) % o.length]; return s + x * v - u * y; }, 0));
+      const o = k.w.map(p => p[0]).sort((a, b) => pole(b) - pole(a))[0], c = Math.cos(k.ly * Math.PI / 180) || 1, X = o.map(q => q[0] * c), Y = o.map(q => -q[1]);
+      const [a, b, d, e] = [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)], s = 100 / Math.max(d - a, e - b);
+      kontury.set(a2, 'M' + X.map((x, i) => `${(50 + (x - (a + d) / 2) * s).toFixed(1)} ${(50 + (Y[i] - (b + e) / 2) * s).toFixed(1)}`).join('L') + 'Z');
+    }
+    return kontury.get(a2);
+  }
+
   window.kraje = {
+    sylwetka,
     krajeTripu, po, wybrane: () => wybrane || '',
     filtr: (trip) => !wybrane || krajeTripu(trip).includes(wybrane),
     wyczysc: () => wybierz(null)

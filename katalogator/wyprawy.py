@@ -12,6 +12,7 @@ import json
 import logging
 import math
 import os
+import re
 import shutil
 import threading
 import time
@@ -100,9 +101,10 @@ def wczytaj(plik: str) -> list[dict]:
     p = Path(plik)
     if not p.is_file():
         raise ValueError("Nie ma takiego pliku.")
-    if p.suffix.lower() == ".zip":
+    if zipfile.is_zipfile(p):   # po treści, nie po nazwie: z telefonu archiwum przychodzi bez rozszerzenia
         with zipfile.ZipFile(p) as z:
-            js = sorted((i for i in z.infolist() if i.filename.lower().endswith(".json")), key=lambda i: -i.file_size)
+            js = sorted((i for i in z.infolist() if i.filename.lower().endswith(".json")),
+                        key=lambda i: ("timeline" not in i.filename.lower().rsplit("/", 1)[-1], -i.file_size))
             if not js:
                 raise ValueError("W archiwum ZIP nie ma pliku .json z osią czasu.")
             with z.open(js[0]) as f:
@@ -110,7 +112,10 @@ def wczytaj(plik: str) -> list[dict]:
     else:
         with open(p, "r", encoding="utf-8") as f:
             dane = json.load(f)
-    seg = dane.get("semanticSegments") if isinstance(dane, dict) else None
+    seg = dane.get("semanticSegments") if isinstance(dane, dict) else dane   # iPhone zapisuje samą listę
+    seg = [s for s in seg if isinstance(s, dict)] if isinstance(seg, list) else None
+    if seg and not any(k in s for s in seg for k in ("visit", "activity", "timelinePath")):
+        seg = None
     if not isinstance(seg, list) or not seg:
         raise ValueError("To nie wygląda na eksport osi czasu z telefonu (brak „semanticSegments”). W Google Maps: "
                          "Ustawienia → Twoja oś czasu → Eksportuj dane z osi czasu — plik Timeline.json.")
@@ -119,8 +124,9 @@ def wczytaj(plik: str) -> list[dict]:
 
 # --- analiza -----------------------------------------------------------------------------------------------------------------
 def zdarzenia(segmenty: list[dict]) -> list[dict]:
-    """Wizyty (place) i przejazdy / loty / spacery (activity) w jednym formacie."""
-    wynik = []
+    """Wizyty (place) i przejazdy / loty / spacery (activity) w jednym formacie. Dni, w których Google zapisał same punkty
+    trasy (bez rozpoznanych wizyt), też się liczą: z punktów powstają miejsca."""
+    wynik, punkty = [], []
     for s in segmenty:
         st, en = s.get("startTime"), s.get("endTime")
         if not st:
@@ -130,15 +136,29 @@ def zdarzenia(segmenty: list[dict]) -> list[dict]:
             c = wsp(tc.get("placeLocation"))
             if c:
                 wynik.append({"type": "place", "startTime": st, "endTime": en or st, "date": st[:10], "lat": c[0], "lon": c[1],
-                              "home": tc.get("semanticType") == "HOME", "placeId": tc.get("placeId") or ""})
+                              "home": str(tc.get("semanticType") or "").upper().endswith("HOME"), "placeId": tc.get("placeId") or ""})
         elif "activity" in s:
             a = s["activity"] or {}
-            typ = (a.get("topCandidate") or {}).get("type", "UNKNOWN")
+            typ = str((a.get("topCandidate") or {}).get("type") or "UNKNOWN").upper().replace(" ", "_")
             sc, ec = wsp(a.get("start")), wsp(a.get("end"))
             sciezka = [c for c in (wsp(p.get("point")) for p in s.get("timelinePath") or []) if c]
             wynik.append({"type": "activity", "startTime": st, "endTime": en or st, "date": st[:10], "activityType": typ,
                           "distanceMeters": float(a.get("distanceMeters") or 0), "startCoords": sc, "endCoords": ec,
                           "pathPoints": sciezka})
+        elif s.get("timelinePath"):
+            for q in s["timelinePath"]:
+                c = wsp(q.get("point"))
+                if c:
+                    punkty.append((q.get("time") or st, c))
+    znane, o = {e["date"] for e in wynik}, None
+    for kiedy, c in sorted(punkty):
+        if kiedy[:10] in znane:
+            continue
+        if o and o["date"] == kiedy[:10] and odl_km((o["lat"], o["lon"]), c) <= 1.0:
+            o["endTime"] = kiedy
+        else:
+            o = {"type": "place", "startTime": kiedy, "endTime": kiedy, "date": kiedy[:10], "lat": c[0], "lon": c[1], "home": False, "placeId": ""}
+            wynik.append(o)
     return wynik
 
 
@@ -501,64 +521,113 @@ def dom_ze_zdjec(zd: list[dict]):
 _znalezione: dict[str, dict] = {}
 
 
-def brakujace(katalog, zdjecia, plik: str = "") -> dict:
-    """Wyprawy, których nie ma w Podróżach. Niczego nie zapisuje: wynik czeka na dodaj()."""
+def _dni(t: dict) -> tuple[str, str]:
+    return str(t["startDate"])[:10], str(t.get("endDate") or t["startDate"])[:10]
+
+
+def _wolne(g: list[dict], zajete: list[dict], dom) -> list[list[dict]]:
+    """Część wyjazdu poza dniami znanych wypraw. Zdjęcia kilku osób potrafią skleić dwa wyjazdy w jeden:
+    bez tego nowy przepadał, bo „nachodził” na stary."""
+    z = [_dni(t) for t in zajete]
+    reszta = [e for e in g if not any(a <= e["date"] <= b for a, b in z)]
+    return [w for w in wyprawy_z_zdarzen(reszta, dom, min_zdarzen=1)
+            if (date.fromisoformat(max(e["date"] for e in w)) - date.fromisoformat(min(e["date"] for e in w))).days >= 2]
+
+
+def szukaj(katalog, zdjecia, plik: str = "") -> tuple[list[dict], list[str], list[dict]]:
+    """(nowe wyprawy, uwagi, wyprawy usunięte wcześniej przez użytkownika). Niczego nie zapisuje."""
     d = podroze.folder_danych(katalog)
     stare = plik_json.czytaj(d / "sample-trips.json") or {}
-    lista = [t for t in (stare.get("trips") if isinstance(stare, dict) else stare) or [] if isinstance(t, dict)]
+    lista = [t for t in (stare.get("trips") if isinstance(stare, dict) else stare) or [] if isinstance(t, dict) and t.get("startDate")]
     cache = plik_json.czytaj(d / "places_cache.json") or {}
     dm = stare.get("dom") if isinstance(stare, dict) else None
     dom = (dm["lat"], dm["lon"]) if dm else None
     nowe: list[dict] = []
-    uwagi = []
+    uwagi: list[str] = []
+    w_domu = ""   # ostatni ślad pobytu w okolicy domu: wyprawa sprzed niego na pewno się skończyła
+
+    def rozpatrz(g: list[dict], zrodlo: str, warunek) -> None:
+        """Wyjazd → nowa wyprawa, dłuższa wersja znanej albo to, co wystaje poza znane."""
+        if not warunek(g):
+            return
+        n = sum(e.get("zdjec", 0) for e in g)
+        t = {**zbuduj([g], dom, cache)[0], "zrodlo": zrodlo, "zdjec": n, "ostatnie": max(e["startTime"] for e in g)[:19]}
+        kolizje = [s for s in lista + nowe if _nachodzi(t, s) and not (zrodlo == "os-czasu" and s.get("zrodlo") == "zdjecia")]
+        if not kolizje:
+            nowe.append(t)
+            return
+        (a, b), s = _dni(t), kolizje[0]
+        c, e = _dni(s)
+        # plik osi czasu kończył się w trakcie wyjazdu albo doszły zdjęcia: dłuższa wersja zastępuje krótszą
+        dluzsza = len(kolizje) == 1 and a <= c and b >= e and any(s is x for x in lista) and s.get("id")
+        if dluzsza and (zrodlo == "os-czasu" and (a, b) != (c, e) and s.get("zrodlo") in (None, "os-czasu")
+                        or zrodlo == "zdjecia" == s.get("zrodlo") and n > int(s.get("zdjec") or 0)):
+            nowe.append({**t, "uzupelnia": True, "zamiast": str(s["id"])})
+            return
+        for w in _wolne(g, kolizje, dom):
+            if warunek(w):
+                x = {**zbuduj([w], dom, cache)[0], "zrodlo": zrodlo, "zdjec": sum(e.get("zdjec", 0) for e in w), "ostatnie": max(e["startTime"] for e in w)[:19]}
+                if not any(_nachodzi(x, s) for s in lista + nowe):
+                    nowe.append(x)
+
     plik = str(plik or "").strip().strip('"')
     if plik:
         zd = zdarzenia(wczytaj(plik))
         dom = wykryj_dom(zd) or dom
         if dom:
-            pewne = [t for t in lista if t.get("zrodlo") != "zdjecia"]
-            nowe += [{**t, "zrodlo": "os-czasu"} for t in zbuduj(wyprawy_z_zdarzen(zd, dom), dom, cache) if not any(_nachodzi(t, s) for s in pewne)]
+            for g in wyprawy_z_zdarzen(zd, dom):
+                rozpatrz(g, "os-czasu", lambda g: len(g) >= MIN_ZDARZEN or any(x.get("activityType") == "FLYING" for x in g))
+            w_domu = max([w_domu] + [e["startTime"][:19] for e in zd if e["type"] == "place" and e["dom_km"] < 50])
         if zd:
-            uwagi.append(f"Plik osi czasu kończy się {max(e['date'] for e in zd)}.")
+            kon = max(e["date"] for e in zd)
+            uwagi.append(f"Plik osi czasu kończy się {kon}." + (" Nowszych wyjazdów w nim nie ma: zrób w telefonie nowy eksport."
+                         if kon < (date.today() - timedelta(days=7)).isoformat() else ""))
     from . import slady
     akt = [(a["start"], a.get("km") or 0, a.get("typ") or "", slady._wczytaj_slad(katalog, a["zrodlo"], a["id"]))
            for a in slady._indeks(katalog).values() if a.get("slad")]
     zd = zdarzenia_ze_zdjec(zdjecia, akt)
     dom = dom or dom_ze_zdjec(zd)
+
+    def dosc(g: list[dict]) -> bool:   # kilka zdjęć z trasy to nie wyprawa
+        n, dni = sum(e.get("zdjec", 0) for e in g), len({e["date"] for e in g})
+        return bool(n >= 5 and (dni >= 2 or n >= 20) or dni >= 2 and any(e["type"] == "activity" for e in g))
     if dom:
         for g in wyprawy_z_zdarzen(zd, dom, min_zdarzen=1):
-            n, dni = sum(e.get("zdjec", 0) for e in g), len({e["date"] for e in g})
-            if not (n >= 5 and (dni >= 2 or n >= 20) or dni >= 2 and any(e["type"] == "activity" for e in g)):
-                continue   # kilka zdjęć z trasy to nie wyprawa
-            t = zbuduj([g], dom, cache)[0]
-            t = {**t, "zrodlo": "zdjecia", "zdjec": n}
-            stara = next((s for s in lista if _nachodzi(t, s)), None)
-            if stara and stara.get("zrodlo") == "zdjecia" and n > int(stara.get("zdjec") or 0) and t["startDate"] <= stara["startDate"] and t["endDate"] >= str(stara.get("endDate")):
-                nowe.append({**t, "uzupelnia": True})   # doszły kolejne zdjęcia z tego samego wyjazdu
-            elif not stara and not any(_nachodzi(t, s) for s in nowe):
-                nowe.append(t)
+            rozpatrz(g, "zdjecia", dosc)
+        w_domu = max([w_domu] + [e["startTime"][:19] for e in zd if e["dom_km"] < 50])
+    granica = (date.today() - timedelta(days=2)).isoformat()
+    for t in nowe:
+        t["zakonczona"] = t["endDate"] <= granica or t.pop("ostatnie") < w_domu
+        t.pop("ostatnie", None)
     odrz = plik_json.czytaj(d.parent / "odrzucone.json") or []
-    nowe = [t for t in nowe if not any(_nachodzi(t, o) for o in odrz)]   # usunięte przez Ciebie nie wracają
-    nowe.sort(key=lambda t: t["startDate"], reverse=True)
-    _znalezione.clear()
-    for i, t in enumerate(nowe):
+    usuniete = [t for t in nowe if any(_nachodzi(t, o) for o in odrz)]
+    nowe = [t for t in nowe if not any(t is u for u in usuniete)]   # usunięte przez Ciebie same nie wracają
+    for i, t in enumerate(nowe + usuniete):
         t["id"] = f"trip-{t['startDate']}-n{i}-{int(time.time())}"
-        _znalezione[t["id"]] = t
     ost = max((z[0] for z in zdjecia if z[0]), default="")
     if ost:
         uwagi.append(f"Ostatnie zdjęcie z lokalizacją w Przeglądarce: {ost[:10]}.")
-    return {"brakujace": [{"id": t["id"], "tytul": t["title"], "od": t["startDate"], "do": t["endDate"], "dni": t["durationDays"],
-                           "ikona": t["icon"], "zrodlo": t["zrodlo"], "zdjec": t.get("zdjec", 0), "uzupelnia": bool(t.pop("uzupelnia", False))} for t in nowe], "uwagi": uwagi, "plik": plik}
+    return sorted(nowe, key=lambda t: t["startDate"], reverse=True), uwagi, sorted(usuniete, key=lambda t: t["startDate"], reverse=True)
 
 
-def dodaj(katalog, idy) -> dict:
-    """Dopisuje znalezione wyprawy. Istniejące zostają bez zmian; wyprawę ze zdjęć zastępuje dokładniejsza z osi czasu."""
-    nowe = [dict(_znalezione[i]) for i in idy or [] if i in _znalezione]
-    if not nowe:
-        return {"blad": "Najpierw wyszukaj brakujące wyprawy."}
+def brakujace(katalog, zdjecia, plik: str = "") -> dict:
+    """Wyprawy, których nie ma w Podróżach: wynik czeka na dodaj(). Usunięte wcześniej są na końcu, do przywrócenia."""
+    nowe, uwagi, usuniete = szukaj(katalog, zdjecia, plik)
+    _znalezione.clear()
+    _znalezione.update({t["id"]: t for t in nowe + usuniete})
+
+    def opis(t: dict) -> dict:
+        return {"id": t["id"], "tytul": t["title"], "od": t["startDate"], "do": t["endDate"], "dni": t["durationDays"], "ikona": t["icon"],
+                "zrodlo": t["zrodlo"], "zdjec": t.get("zdjec", 0), "uzupelnia": bool(t.get("uzupelnia")), "zakonczona": t["zakonczona"]}
+    return {"brakujace": [opis(t) for t in nowe], "usuniete": [opis(t) for t in usuniete], "uwagi": uwagi, "plik": str(plik or "")}
+
+
+def _dopisz(katalog, nowe: list[dict]) -> dict:
+    """Istniejące wyprawy zostają bez zmian; zastępowana jest tylko krótsza wersja tej samej (dopiski i własna nazwa przechodzą)."""
     d = podroze.folder_danych(katalog)
     d.mkdir(parents=True, exist_ok=True)
     cel = d / "sample-trips.json"
+    nowe = [{k: v for k, v in t.items() if k not in ("uzupelnia", "zakonczona")} for t in nowe]
     with podroze._blokada:
         if podroze._import["trwa"]:
             return {"blad": "Poczekaj, aż skończy się import."}
@@ -566,29 +635,98 @@ def dodaj(katalog, idy) -> dict:
         dane = stare if isinstance(stare, dict) else {"trips": stare}
         lista = []
         for t in dane.get("trips") or []:
-            n = next((n for n in nowe if t.get("zrodlo") == "zdjecia" and _nachodzi(t, n)), None)
+            n = next((n for n in nowe if n.get("zamiast") and n["zamiast"] == str(t.get("id")) or t.get("zrodlo") == "zdjecia" and _nachodzi(t, n)), None)
             if n:
                 n.update({k: v for k, v in t.items() if k not in GENEROWANE and k != "zdjec"})
                 n["title"] = t.get("wlasnyTytul") or n["title"]
             else:
                 lista.append(t)
+        for n in nowe:
+            n.pop("zamiast", None)
         lista = sorted(lista + nowe, key=lambda t: str(t.get("startDate")), reverse=True)
         if cel.is_file():
             shutil.copyfile(cel, d / "sample-trips.json.poprzedni")
         plik_json.zapisz(cel, {**dane, "trips": lista, "totalTrips": len(lista)}, 1)
-    _znalezione.clear()
+        odrz = plik_json.czytaj(d.parent / "odrzucone.json") or []
+        zostaje = [o for o in odrz if not any(_nachodzi(n, o) for n in nowe)]
+        if len(zostaje) != len(odrz):   # świadomie przywrócone
+            plik_json.zapisz(d.parent / "odrzucone.json", zostaje)
     podroze._licznik.clear()
     from . import slady
     slady.zloz(katalog)
     return {"dodano": len(nowe)}
 
 
-def dodaj_samo(katalog, zdjecia) -> int:
-    """Po dograniu zdjęć: zakończone wyjazdy trafiają do Podróży same (ostatni dzień musi być sprzed co najmniej dwóch dni)."""
-    granica = (date.today() - timedelta(days=2)).isoformat()
-    w = brakujace(katalog, zdjecia)["brakujace"]
-    idy = [x["id"] for x in w if x["do"] <= granica]
-    return dodaj(katalog, idy).get("dodano", 0) if idy else 0
+def dodaj(katalog, idy) -> dict:
+    """Dopisuje wyprawy wybrane z ostatniego brakujace()."""
+    nowe = [dict(_znalezione[i]) for i in idy or [] if i in _znalezione]
+    if not nowe:
+        return {"blad": "Najpierw wyszukaj brakujące wyprawy."}
+    w = _dopisz(katalog, nowe)
+    if "blad" not in w:
+        _znalezione.clear()
+    return w
+
+
+NAZWY_KRAJOW = {"czech": "CZ", "prag": "CZ", "francj": "FR", "paryż": "FR", "niemc": "DE", "berlin": "DE", "holandi": "NL", "amsterdam": "NL",
+                "belgi": "BE", "szwajcar": "CH", "grecj": "GR", "turcj": "TR", "chorwacj": "HR", "włoch": "IT", "rzym": "IT", "słowacj": "SK",
+                "austri": "AT", "węgr": "HU", "hiszpan": "ES", "portugal": "PT", "marok": "MA", "bułgar": "BG"}
+
+
+def popraw_tytuly(katalog) -> int:
+    """Dawny generator nazywał wyprawy po prostokącie na mapie, więc wyjazd pod Wałbrzych dostał tytuł „Czechy i Praga”.
+    Poprawiamy tylko takie, w których nie ma ani jednego punktu w nazwanym państwie. Własnych nazw nie ruszamy."""
+    d = podroze.folder_danych(katalog)
+    dane = plik_json.czytaj(d / "sample-trips.json") or {}
+    n = 0
+    for t in (dane.get("trips") if isinstance(dane, dict) else None) or []:
+        tytul = str(t.get("title") or "").lower() if isinstance(t, dict) else ""
+        kody = {k for s, k in NAZWY_KRAJOW.items() if re.search(r"\b" + s, tytul)}
+        if not kody or t.get("wlasnyTytul"):
+            continue
+        pkt, miasta = [], Counter()
+        for x in t.get("days") or []:
+            pkt += [p for p in (x.get("path") or [])[::5] if isinstance(p, (list, tuple)) and len(p) > 1]
+            for e in x.get("events") or []:
+                if e.get("lat") and e.get("lon"):
+                    pkt.append((e["lat"], e["lon"]))
+                    if e.get("type") == "place" and e.get("category") not in ("home", "airport"):
+                        et = miejsca.etykieta(e["lat"], e["lon"])
+                        m = str(e.get("city") or "") or ("" if et.startswith("@") else et)
+                        if m:
+                            miasta[m] += max(0.1, _godz(str(e.get("startTime") or ""), str(e.get("endTime") or "")))
+                pkt += [c for c in (e.get("startCoords"), e.get("endCoords")) if isinstance(c, (list, tuple)) and len(c) > 1]
+        if not miasta or any(miejsca.najblizsze(float(p[0]), float(p[1]))[0] in kody for p in pkt):
+            continue
+        miasto, d0 = miasta.most_common(1)[0][0], str(t.get("startDate") or "")
+        t["staryTytul"], t["destination"], t["badge"] = t["title"], miasto, f"{miasto} • wyjazd"
+        t["title"] = f"{miasto} ({MIESIACE[int(d0[5:7]) - 1].capitalize()} {d0[:4]})"
+        n += 1
+    if n:
+        with podroze._blokada:
+            shutil.copyfile(d / "sample-trips.json", d / "sample-trips.json.poprzedni")
+            plik_json.zapisz(d / "sample-trips.json", dane, 1)
+        LOG.info("Wyprawy: poprawiono błędne nazwy: %s", n)
+    return n
+
+
+def najnowsza_os(katalog) -> str:
+    """Najświeższy plik osi czasu: przysłany z telefonu, wskazany w programie albo leżący w Pobranych czy na Pulpicie."""
+    pliki = [str(podroze.folder_danych(katalog).parent / "Timeline-z-telefonu.json"), znajdz_os_czasu()]
+    return max((p for p in pliki if p and os.path.isfile(p)), key=os.path.getmtime, default="")
+
+
+def dodaj_samo(katalog, zdjecia, plik: str = "") -> int:
+    """Zakończone wyjazdy trafiają do Podróży same: gdy widać już powrót do domu albo minęły dwa dni."""
+    try:
+        nowe = szukaj(katalog, zdjecia, plik)[0]
+    except (ValueError, OSError, zipfile.BadZipFile, KeyError, TypeError, AttributeError):   # uszkodzony plik osi czasu nie blokuje zdjęć
+        if not plik:
+            raise
+        LOG.warning("Wyprawy: nie da się odczytać pliku osi czasu")
+        nowe = szukaj(katalog, zdjecia)[0]
+    nowe = [t for t in nowe if t["zakonczona"]]
+    return _dopisz(katalog, nowe).get("dodano", 0) if nowe else 0
 
 
 def przyjmij_os_czasu(katalog, zdjecia, strumien, dlugosc: int) -> dict:
@@ -617,9 +755,10 @@ def przyjmij_os_czasu(katalog, zdjecia, strumien, dlugosc: int) -> dict:
         if tmp.exists():
             tmp.unlink()
     dzis = date.today().isoformat()
-    n = [x for x in w["brakujace"] if x["do"] < dzis]
+    n = [x for x in w["brakujace"] if x["zakonczona"] or x["do"] < dzis]
     dodano = dodaj(katalog, [x["id"] for x in n]).get("dodano", 0) if n else 0
-    return {"dodano": dodano, "tytuly": [f"{x['tytul']} ({x['od']})" for x in n][:10], "uwagi": w["uwagi"][:1]}
+    uwagi = w["uwagi"][:1] + ([f"Wcześniej usunięte przez Ciebie: {', '.join(x['tytul'] for x in w['usuniete'][:3])}. Przywrócisz je w „Dodaj brakujące wyprawy”."] if w["usuniete"] else [])
+    return {"dodano": dodano, "tytuly": [f"{x['tytul']} ({x['od']})" for x in n][:10], "uwagi": uwagi, "plik": str(cel)}
 
 
 def usun(katalog, id_: str) -> dict:
