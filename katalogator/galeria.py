@@ -2341,7 +2341,7 @@ class SerwerGalerii:
                 if not s.klucz_mostu:
                     self._wyslij({"blad": "Most do domu jest wyłączony."}, kod=HTTPStatus.FORBIDDEN)
                     return True
-                if s.most_zmiany:
+                if s.most_zmiany and u.path != "/api/os-czasu":   # historia lokalizacji nigdy przez most
                     return False
                 if self.command == "POST":
                     ok = u.path in ("/api/g/zaloguj", "/api/g/zip")

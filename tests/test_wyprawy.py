@@ -155,3 +155,14 @@ def test_ta_sama_wyprawa_czy_dwie():
     assert wyprawy._nachodzi(w("2025-12-14", "2025-12-20"), w("2025-12-15", "2025-12-19"))
     assert not wyprawy._nachodzi(w("2025-12-14", "2025-12-20"), w("2025-12-20", "2025-12-27"))      # powrót i wyjazd tego samego dnia
     assert wyprawy._nachodzi(w("2025-12-14", "2025-12-20"), w("2025-12-20", "2025-12-20"))
+
+
+def test_os_czasu_wyslana_z_telefonu(tmp_path):
+    import io
+    d = json.dumps(_os_czasu()).encode()
+    w = wyprawy.przyjmij_os_czasu(tmp_path, [], io.BytesIO(d), len(d))
+    assert w["dodano"] == 2 and any("2025-08" in t for t in w["tytuly"]), w
+    assert wyprawy.przyjmij_os_czasu(tmp_path, [], io.BytesIO(d), len(d))["dodano"] == 0   # drugi raz nic nowego
+    for zle in (b"{}", b"to nie json", b'{"semanticSegments": []}'):
+        assert "blad" in wyprawy.przyjmij_os_czasu(tmp_path, [], io.BytesIO(zle), len(zle)), zle
+    assert not list((tmp_path / "podroze").glob("*.part"))

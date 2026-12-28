@@ -591,6 +591,37 @@ def dodaj_samo(katalog, zdjecia) -> int:
     return dodaj(katalog, idy).get("dodano", 0) if idy else 0
 
 
+def przyjmij_os_czasu(katalog, zdjecia, strumien, dlugosc: int) -> dict:
+    """📱 Timeline.json wysłany z telefonu: plik zostaje w danych Podróży, a nowe, zakończone wyprawy dopisują się same."""
+    if not 0 < dlugosc <= 1 << 30:
+        return {"blad": "Plik osi czasu jest pusty albo za duży."}
+    d = podroze.folder_danych(katalog).parent
+    d.mkdir(parents=True, exist_ok=True)
+    cel, tmp = d / "Timeline-z-telefonu.json", d / f"Timeline-{time.time_ns()}.part"
+    try:
+        with open(tmp, "wb") as f:
+            while dlugosc > 0:
+                k = strumien.read(min(1 << 20, dlugosc))
+                if not k:
+                    raise ConnectionError("przerwane wysyłanie")
+                f.write(k)
+                dlugosc -= len(k)
+        try:
+            w = brakujace(katalog, zdjecia, str(tmp))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return {"blad": "To nie jest plik osi czasu Google (Timeline.json)."}
+        if not any("osi czasu" in u for u in w["uwagi"]):
+            return {"blad": "W tym pliku nie ma osi czasu Google."}
+        os.replace(tmp, cel)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+    dzis = date.today().isoformat()
+    n = [x for x in w["brakujace"] if x["do"] < dzis]
+    dodano = dodaj(katalog, [x["id"] for x in n]).get("dodano", 0) if n else 0
+    return {"dodano": dodano, "tytuly": [f"{x['tytul']} ({x['od']})" for x in n][:10], "uwagi": w["uwagi"][:1]}
+
+
 def usun(katalog, id_: str) -> dict:
     """Usuwa wyprawę z Podróży (zdjęcia i ślady zostają) i zapamiętuje, żeby automat jej nie przywracał."""
     d = podroze.folder_danych(katalog)

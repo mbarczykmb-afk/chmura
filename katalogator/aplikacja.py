@@ -2102,6 +2102,9 @@ def _handler(stan: Stan, token: str, zamknij):
                         stan.wersja_danych += 1
                     stan.przegladarka.zglos_zmiany()
                 return self._wyslij(w, kod=HTTPStatus.BAD_REQUEST if "blad" in w else HTTPStatus.OK)
+            if u.path == "/api/os-czasu":   # ✈ Timeline.json udostępniony z telefonu
+                w = wyprawy.przyjmij_os_czasu(stan.katalog, stan.zdjecia_z_gps(), self.rfile, int(self.headers.get("Content-Length") or 0))
+                return self._wyslij(w, kod=HTTPStatus.BAD_REQUEST if "blad" in w else HTTPStatus.OK)
             if u.path == "/api/g/film-muzyka":   # 🎵 plik z muzyką do filmu ze zdjęć — treść to sam plik
                 w = dodatki.muzyka_przyjmij(self.rfile, int(self.headers.get("Content-Length") or 0), parse_qs(u.query).get("nazwa", [""])[0])
                 return self._wyslij(w, kod=HTTPStatus.BAD_REQUEST if "blad" in w else HTTPStatus.OK)
