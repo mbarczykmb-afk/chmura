@@ -140,3 +140,18 @@ def test_schowek_windows(stan):  # noqa: F811
         assert g.do_schowka(ids, oryginaly) == {"n": 2, "bledy": []}
         w = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", "(Get-Clipboard -Format FileDropList).Name"], capture_output=True, text=True, timeout=60)
         assert sorted(w.stdout.split()) == ["madera.jpg", "polska.jpg"], w.stderr
+
+
+def test_telefon_nie_zapamietuje_stron_programu(stan):  # noqa: F811
+    """Po aktualizacji Katalogatora aplikacja ma od razu widzieć nowe przyciski, a nie stronę sprzed godziny."""
+    s = galeria.SerwerGalerii(stan.galeria("biblioteka"), port=0, pin="1357", host="127.0.0.1", pilot=pilot.Pilot(stan, True), galerie=stan.galeria).start()
+    try:
+        for sc, oczekiwane in (("/galeria", "no-cache"), ("/ui/wyslij.js", "no-cache"), ("/ui/szata.css", "no-cache"), ("/ui/ikona.png", "max-age=3600")):
+            c = http.client.HTTPConnection("127.0.0.1", s.port, timeout=10)
+            c.request("GET", sc)
+            r = c.getresponse()
+            r.read()
+            c.close()
+            assert r.getheader("Cache-Control") == oczekiwane, sc
+    finally:
+        s.stop()

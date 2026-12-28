@@ -2256,7 +2256,10 @@ class SerwerGalerii:
                 self.send_response(kod)
                 self.send_header("Content-Type", typ)
                 self.send_header("Content-Length", str(len(dane)))
-                self.send_header("Cache-Control", "no-store" if typ.startswith("application/json") else "max-age=3600")
+                # strony programu zawsze świeże: inaczej po aktualizacji telefon jeszcze godzinę pokazywał stare przyciski
+                strona = typ.startswith(("text/html", "text/javascript", "text/css"))
+                self.send_header("Cache-Control", "no-store" if typ.startswith("application/json") else
+                                 "no-cache" if strona else "max-age=3600")
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.end_headers()
                 self.wfile.write(dane)
