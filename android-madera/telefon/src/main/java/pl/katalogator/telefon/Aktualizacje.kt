@@ -1,6 +1,7 @@
 package pl.katalogator.telefon
 
 import android.content.Context
+import pl.katalogator.madera.JSON
 import android.content.Intent
 import androidx.core.content.FileProvider
 import kotlinx.serialization.SerialName

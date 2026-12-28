@@ -5,7 +5,7 @@ history.replaceState(null, "", location.pathname + "?w=" + W);   // klucz nie zo
 const MADERA = W === "madera", $ = i => document.getElementById(i);
 document.documentElement.dataset.wyspa = W; document.title = $("tytul").textContent = MADERA ? "Moja Madera" : "Moja Majorka";
 const st = {d: null, karta: "szlaki", filtr: "", q: "", szlak: null, miejsce: null};
-const KARTY = [["szlaki", MADERA ? "Szlaki PR" : "Trasy"], ["przebyte", "Przebyte"], ["odkryj", "Odkryj"], ["przewodnik", MADERA ? "Couple Away" : "Przewodnik"], ["zdjecia", "Zdjęcia"], ["plan", "Plan dnia"]];
+const KARTY = [["szlaki", MADERA ? "Szlaki PR" : "Trasy"], ["przebyte", "Przebyte"], ["odkryj", "Odkryj"], ["przewodnik", MADERA ? "Couple Away" : "Przewodnik"], ["zdjecia", "Zdjęcia"], ["plan", "Wycieczki"]];
 const DZIALY = {historia: ["Historia", "#b4532a"], przyroda: ["Przyroda", "#2f8f4e"], ciekawostki: ["Ciekawostki", "#c08a00"], widoki: ["Widoki", "#7a4fb0"], plaze: ["Plaże", "#1283a8"], miasteczka: ["Miasteczka", "#4a5fa8"]};
 const KAT = {levady: ["Levady", "#1f78b4"], veredy: ["Veredy", "#1f6b45"], szlaki: ["Inne szlaki", "#5b7f3b"], miradouro: ["Miradouro", "#8e4ea8"], wodospady: ["Wodospady", "#1297a5"], plaze: ["Plaże i baseny", "#cc8a00"],
   kawiarnie: ["Kawiarnie", "#8a5a3b"], restauracje: ["Restauracje", "#c6372c"], atrakcje: ["Atrakcje", "#c2417c"], noclegi: ["Noclegi", "#4a5fa8"], inne: ["Pozostałe", "#68736c"]};
@@ -27,10 +27,14 @@ const km = v => `${(Math.round(v * 10) / 10).toLocaleString("pl-PL")} km`, czas 
 const data = d => new Date(d + "T12:00").toLocaleDateString("pl-PL", {day: "numeric", month: "short", year: "numeric"}), godz = m => `${Math.floor(m / 60) % 24}:${String(m % 60).padStart(2, "0")}`;
 const lp = (n, a, b, c) => `${n.toLocaleString("pl-PL")} ${n === 1 ? a : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? b : c}`;
 const nawiguj = (lat, lon) => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`;
+const pinezka = (lat, lon) => `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`;
 let dymZegar; function dymek(t) { $("dymek").textContent = t; $("dymek").hidden = false; clearTimeout(dymZegar); dymZegar = setTimeout(() => { $("dymek").hidden = true; }, 5000); }
 const mini = z => url("/api/g/miniatura", {id: z[0], z: st.d.zbior});
-function podglad(src) { $("podglad").firstElementChild.src = src; $("podglad").hidden = false; }
-$("podglad").onclick = () => { $("podglad").hidden = true; };
+function podglad(src, z) {   // [z] = zdjęcie z położeniem: pod spodem czas i „Pokaż na mapie”
+  $("podglad").firstElementChild.src = src; $("podglad").hidden = false; const p = $("podglad").lastElementChild; p.replaceChildren();
+  if (z) p.append(el("span", {textContent: z[4].replace("T", " ").slice(0, 16)}), el("button", {className: "pr", textContent: "Pokaż na mapie", onclick: () => wskaz(z, true)}), el("a", {className: "pr", textContent: "Mapy Google ↗", href: pinezka(z[1], z[2]), target: "_blank", rel: "noopener"}));
+}
+$("podglad").onclick = e => { if (e.target.tagName !== "A") $("podglad").hidden = true; };
 document.addEventListener("keydown", e => { if (e.key !== "Escape") return; if (!$("podglad").hidden) $("podglad").hidden = true; else if (st.szlak || st.miejsce) wroc(); });
 const duze = z => z[3] ? mini(z) : url("/api/g/podglad", {id: z[0], z: st.d.zbior});
 
@@ -58,11 +62,28 @@ let warstwa = L.layerGroup().addTo(mapa);
 new ResizeObserver(() => mapa.invalidateSize()).observe($("mapa"));
 const kolorSzlaku = s => przebyty(s) ? "#7c3aed" : MADERA && s.ref && !s.otwarty ? "#dc2626" : s.rodzaj === "trail" ? "#e8743b" : MADERA ? "#1f6b45" : "#0e6a8a";
 function rysujMape(warstwy, zakres) {
-  warstwa.remove(); warstwa = L.layerGroup(warstwy).addTo(mapa);
+  wskaz(null); warstwa.remove(); warstwa = L.layerGroup(warstwy).addTo(mapa);
   if (zakres) { const g = L.featureGroup(warstwy.filter(x => x.getBounds || x.getLatLng)); if (g.getLayers().length) mapa.fitBounds(g.getBounds().pad(.12), {maxZoom: 15}); }
 }
 const linia = (s, grubo) => L.polyline(s.linie, {color: kolorSzlaku(s), weight: grubo ? 6 : 4, opacity: .85}).bindTooltip(`${s.ref || ""} ${s.nazwa}`).on("click", () => otworzSzlak(s.id));
 const pin = (lat, lon, kolor, t, klik) => { const m = L.marker([lat, lon], {icon: L.divIcon({className: "", html: `<div class="pin" style="--kolor:${kolor};width:16px;height:16px"></div>`, iconSize: [16, 16]})}); m.bindTooltip(document.createTextNode(t).textContent.replace(/[<>&]/g, " ")); if (klik) m.on("click", klik); return m; };
+
+// zdjęcia na mapie: miniatura wskazuje swoje miejsce, punkt na mapie — swoją miniaturę
+let wskaznik = null;
+function wskaz(z, skocz) {
+  if (wskaznik) { wskaznik.remove(); wskaznik = null; } if (!z) return;
+  wskaznik = L.marker([z[1], z[2]], {icon: L.divIcon({className: "", html: '<div class="wskaz"></div>', iconSize: [34, 34]}), interactive: false, zIndexOffset: 900}).addTo(mapa);
+  if (skocz) mapa.setView([z[1], z[2]], Math.max(mapa.getZoom(), 15)); else if (!mapa.getBounds().contains([z[1], z[2]])) mapa.panTo([z[1], z[2]]);
+}
+function miniatury(l) {
+  return el("div", {className: "minis"}, l.map(x => { const i = el("img", {loading: "lazy", src: mini(x), title: x[4].replace("T", " ") + " · kliknij, żeby powiększyć", onclick: () => podglad(duze(x), x)}); i.dataset.z = x[0];
+    i.onmouseenter = () => wskaz(x); i.onmouseleave = () => wskaz(null); return i; }));
+}
+function punktyZdjec(l) {
+  return l.map(x => { const m = L.circleMarker([x[1], x[2]], {radius: 6, weight: 2, color: "#fff", fillColor: "#f59e0b", fillOpacity: 1}), mi = () => lewy.querySelector(`img[data-z="${x[0]}"]`);
+    m.bindTooltip(() => el("img", {src: mini(x), className: "dymek-foto"}), {direction: "top", opacity: 1}).on("click", () => podglad(duze(x), x));
+    m.on("mouseover", () => { const i = mi(); if (i) { i.classList.add("wsk"); i.scrollIntoView({block: "nearest", behavior: "smooth"}); } }).on("mouseout", () => mi()?.classList.remove("wsk")); return m; });
+}
 
 // ---------- listy ----------
 const lewy = $("lewy");
@@ -126,7 +147,7 @@ async function otworzSzlak(id) {
     el("div", {className: "liczby"}, el("div", {}, el("b", {textContent: km(kmRazem(s))}), el("span", {className: "mut maly", textContent: s.petla ? "pętla" : s.tamIzPowrotem ? "tam i z powrotem" : "w jedną stronę"})),
       el("div", {}, el("b", {textContent: s.czasMin ? czas(s.czasMin) : "–"}), el("span", {className: "mut maly", textContent: s.rodzaj === "trail" ? "czas biegu" : "czas przejścia"})),
       el("div", {}, el("b", {textContent: ["–", "łatwy", "średni", "trudny"][s.trudnosc || 0]}), el("span", {className: "mut maly", textContent: s.przewyzszenie ? `+${s.przewyzszenie} m podejść` : "trudność"}))),
-    el("div", {className: "przyc"}, start && el("a", {className: "pr gl", textContent: "Dojazd ↗", href: nawiguj(start.lat, start.lon), target: "_blank", rel: "noopener"}), MADERA && s.platny && el("a", {className: "pr", textContent: "Zarezerwuj ↗", href: "https://simplifica.madeira.gov.pt/services/78-82-259", target: "_blank", rel: "noopener"})),
+    el("div", {className: "przyc"}, start && el("a", {className: "pr gl", textContent: "Dojazd ↗", href: nawiguj(start.lat, start.lon), target: "_blank", rel: "noopener"}), doPlanu("szlak", s.id), MADERA && s.platny && el("a", {className: "pr", textContent: "Zarezerwuj ↗", href: "https://simplifica.madeira.gov.pt/services/78-82-259", target: "_blank", rel: "noopener"})),
     ...[s.opis && el("p", {textContent: s.opis}), s.rady && el("p", {className: "mut", textContent: s.rady}), s.uwaga && el("p", {}, el("b", {textContent: "Uwagi IFCN: "}), s.uwaga), s.dojscie && el("p", {}, el("b", {textContent: "Dojście: "}), s.dojscie), s.oplata && el("p", {}, el("b", {textContent: "Wstęp: "}), s.oplata)].filter(Boolean),
     el("h3", {textContent: "Twoje przejście"}), el("p", {className: "maly", textContent: {slad: "Rozpoznany ze śladu GPS.", recznie: "Oznaczony przez Ciebie.", czesciowo: `Ślad GPS pokrywa ${Math.round(s.przejscie.pokrycie * 100)}% trasy.`, zdjecia: "Prawdopodobnie: masz zdjęcia wzdłuż trasy.", marsz: "Prawdopodobnie: marsz z osi czasu Google.", brak: "Jeszcze nieprzebyty."}[s.przejscie.dowod] + (s.przejscie.daty.length ? " " + s.przejscie.daty.slice(0, 6).map(data).join(", ") : "")}),
     el("div", {className: "przyc"}, pr("Przebyty", true), pr("Nieprzebyty", false), pr("Rozpoznaj sam", null)),
@@ -137,7 +158,8 @@ async function otworzSzlak(id) {
   if (s.linie[0]) w.push(pin(...s.linie[0][0], "#16a34a", "Start")); rysujMape(w, true);
   try {
     const z = await api("/api/wyspa/zdjecia-szlaku", {w: W, id}); if (st.szlak !== id || !z.zdjecia.length) return;
-    foto.append(el("h3", {textContent: `Twoje zdjęcia przy szlaku (${z.zdjecia.length})`}), el("div", {className: "minis"}, z.zdjecia.slice(0, 60).map(x => el("img", {loading: "lazy", src: mini(x), title: x[4].replace("T", " "), onclick: () => podglad(duze(x))}))));
+    const l = z.zdjecia.slice(0, 120); L.layerGroup(punktyZdjec(l)).addTo(warstwa);
+    foto.append(el("h3", {textContent: `Twoje zdjęcia przy szlaku (${z.zdjecia.length})`}), el("p", {className: "mut maly", textContent: "Pomarańczowe punkty na mapie to miejsca, w których powstały. Najedź na zdjęcie, a mapa wskaże gdzie."}), miniatury(l));
   } catch (e) { /* bez zdjęć */ }
 }
 
@@ -152,7 +174,7 @@ function listaMiejsc(l, slownik, otworz, podp) {
 function otworzMiejsce(m, slownik) {
   st.miejsce = m; st.szlak = null;
   lewy.replaceChildren(el("button", {className: "link", textContent: "← Wróć do listy", onclick: wroc}), el("h2", {textContent: m.nazwa}), el("div", {className: "mut", textContent: [slownik[m.kategoria]?.[0], m.region, m.km && km(m.km), m.czas, "€".repeat(m.ceny || 0)].filter(Boolean).join(" · ")}),
-    m.lat != null ? el("div", {className: "przyc"}, el("a", {className: "pr gl", textContent: "Nawiguj ↗", href: nawiguj(m.lat, m.lon), target: "_blank", rel: "noopener"})) : "", el("p", {textContent: m.opis || "", style: "white-space:pre-line"}),
+    m.lat != null ? el("div", {className: "przyc"}, el("a", {className: "pr gl", textContent: "Nawiguj ↗", href: nawiguj(m.lat, m.lon), target: "_blank", rel: "noopener"}), el("a", {className: "pr", textContent: "Pinezka ↗", href: pinezka(m.lat, m.lon), target: "_blank", rel: "noopener"}), doPlanu("miejsce", String(m.id))) : "", el("p", {textContent: m.opis || "", style: "white-space:pre-line"}),
     ...(m.strony && m.strony.length ? [el("h3", {textContent: "Strony przewodnika"}), el("div", {className: "strony"}, m.strony.map(n => { const u = url("/api/wyspa/strona", {w: W, nr: n}), i = el("img", {loading: "lazy", src: u, alt: `Strona ${n}`, onclick: () => podglad(u)}); i.onerror = () => i.remove(); return i; }))] : []));
   lewy.scrollTop = 0; if (m.lat != null) rysujMape([pin(m.lat, m.lon, slownik[m.kategoria]?.[1] || "#777", m.nazwa)], true);
 }
@@ -161,25 +183,115 @@ function otworzMiejsce(m, slownik) {
 function mapaZdjec() {
   const z = st.d.zdjecia, lata = [...new Set(z.map(x => x[4].slice(0, 4)))].filter(Boolean).sort().reverse(), w = z.filter(x => !st.filtr || x[4].startsWith(st.filtr));
   lewy.replaceChildren(filtry([["", "Wszystkie"], ...lata.map(r => [r, r])], mapaZdjec), el("div", {className: "stan"}, el("span", {textContent: lp(w.length, "zdjęcie", "zdjęcia", "zdjęć") + " z lokalizacją"})),
-    w.length ? el("div", {className: "minis"}, w.slice(0, 300).map(x => el("img", {loading: "lazy", src: mini(x), title: x[4].replace("T", " "), onclick: () => podglad(duze(x))}))) : el("div", {className: "pusto", textContent: "Nie ma jeszcze zdjęć z tej wyspy w Przeglądarce."}));
+    w.length ? miniatury(w.slice(0, 300)) : el("div", {className: "pusto", textContent: "Nie ma jeszcze zdjęć z tej wyspy w Przeglądarce."}));
   const g = L.markerClusterGroup({maxClusterRadius: 45, chunkedLoading: true});
-  g.addLayers(w.map(x => L.marker([x[1], x[2]], {icon: L.divIcon({className: "", html: '<div class="pin" style="--kolor:var(--akcent2);width:14px;height:14px"></div>', iconSize: [14, 14]})}).bindPopup(() => el("img", {src: mini(x), onclick: () => podglad(duze(x))}), {minWidth: 200})));
+  g.addLayers(w.map(x => L.marker([x[1], x[2]], {icon: L.divIcon({className: "", html: '<div class="pin" style="--kolor:var(--akcent2);width:14px;height:14px"></div>', iconSize: [14, 14]})}).bindPopup(() => el("img", {src: mini(x), onclick: () => podglad(duze(x), x)}), {minWidth: 200})));
   rysujMape([g]); if (w.length) mapa.fitBounds(g.getBounds().pad(.05));
 }
+const dzienPL = d => new Date(d + "T12:00").toLocaleDateString("pl-PL", {weekday: "short", day: "numeric", month: "short"});
+const KOLDNI = ["#7c3aed", "#0e7490", "#c2410c", "#15803d", "#be185d", "#1d4ed8", "#a16207", "#475569"];
+const TYPY = {lotnisko: ["✈", "Lotnisko"], hotel: ["🏨", "Hotel"], inne: ["📍", "Inne miejsce"]};
+const uk = {godzin: 8, trudnosc: 2, tylkoNowe: true, przystanki: true, rodzaj: ""};   // jak układać wolne dni
+const wyc = () => st.d.wycieczki[st.wyc];
+async function zapiszW(id, v, uloz) {
+  try { const o = await api("/api/wyspa", {}, {wyspa: W, wycieczka: {id, v}, ...(uloz ? {uloz} : {})}); st.d.wycieczki = o.wycieczki; if (uloz) dymek(o.ulozono ? `Ułożono: ${lp(o.ulozono, "dzień", "dni", "dni")}.` : "Nic nie pasuje do tych ustawień. Zwiększ czas albo trudność."); return true; }
+  catch (e) { dymek(e.message); return false; }
+}
+async function zmienW(f, uloz) { const w = structuredClone(wyc()); f(w); const y = lewy.scrollTop; if (await zapiszW(st.wyc, w, uloz)) dymek(uloz ? $("dymek").textContent : "Zapisano. Telefon pokaże to po synchronizacji."); if (st.karta === "plan" && st.wyc) { wycieczka(); lewy.scrollTop = y; } }
 function plan() {
-  const l = st.d.plany.lista || [];
-  lewy.replaceChildren(...(l.length ? l.map(p => el("div", {className: "karta"}, el("b", {textContent: p.tytul}), el("div", {className: "mut maly", textContent: [p.prefs?.data && data(p.prefs.data), p.zrodlo, p.pogoda].filter(Boolean).join(" · ")}), p.opis ? el("p", {textContent: p.opis}) : "",
-    ...p.etapy.map(e => el("div", {className: "etap"}, el("b", {textContent: `${godz(e.przyjazd)}  ${e.nazwa}`}), el("div", {className: "mut maly", textContent: [e.dojazdMin && `dojazd ok. ${e.dojazdMin} min`, `na miejscu ${czas(e.trwa)}`].filter(Boolean).join(" · ")}), e.uwaga ? el("div", {className: "maly", textContent: e.uwaga}) : "", e.rodzaj === "szlak" ? el("button", {className: "link", textContent: "Zobacz szlak", onclick: () => otworzSzlak(e.id)}) : "")),
-    el("div", {className: "mut maly", textContent: `Powrót: ${godz(p.powrot)}`}), ...(p.ostrzezenia || []).map(o => el("p", {className: "maly", textContent: "⚠ " + o})))) : [el("div", {className: "pusto", textContent: `Nie ma jeszcze planu. Ułóż go w aplikacji ${MADERA ? "Moja Madera" : "Moja Majorka"} na telefonie (Plan dnia), a po synchronizacji pokaże się też tutaj.`})]));
-  const w = l.flatMap(p => p.etapy.flatMap(e => { const s = wszystkie().find(x => x.id === e.id); return [s && linia(s), pin(e.lat, e.lon, "#7c3aed", `${godz(e.przyjazd)} ${e.nazwa}`)].filter(Boolean); }));
-  rysujMape(w, w.length > 0);
+  if (st.wyc && wyc()) return wycieczka(); st.wyc = null;
+  const l = Object.entries(st.d.wycieczki).sort((a, b) => b[1].od.localeCompare(a[1].od)), dzis = new Date().toLocaleDateString("sv");
+  const nazwa = el("input", {className: "szukaj", placeholder: `Nazwa, np. ${MADERA ? "Madera" : "Majorka"} z rodziną`}), od = el("input", {type: "date", min: "2000-01-01", ariaLabel: "Od"}), doo = el("input", {type: "date", ariaLabel: "Do"});
+  od.onchange = () => { if (!doo.value || doo.value < od.value) { const d = new Date(od.value + "T12:00"); d.setDate(d.getDate() + 6); doo.value = d.toLocaleDateString("sv"); } };
+  const nowa = el("div", {className: "karta"}, el("b", {textContent: "Nowa wycieczka"}), nazwa, el("div", {className: "daty"}, od, "–", doo), el("button", {className: "pr gl", textContent: "Utwórz", onclick: async () => {
+    const id = "w" + Date.now().toString(36); if (await zapiszW(id, {nazwa: nazwa.value, od: od.value, do: doo.value})) { st.wyc = id; st.dzien = ""; plan(); } }}));
+  lewy.replaceChildren(...l.map(([id, w]) => el("button", {className: "karta", onclick: () => { st.wyc = id; st.dzien = ""; plan(); lewy.scrollTop = 0; }}, el("b", {textContent: w.nazwa}),
+      el("div", {className: "mut maly", textContent: `${data(w.od)} – ${data(w.do)} · ${lp(w.dni.length, "dzień", "dni", "dni")}${w.do < dzis ? " · zakończona" : ""}`}), el("div", {className: "maly", textContent: `Zaplanowane dni: ${w.dni.filter(d => d.przystanki.length).length} z ${w.dni.length}`}))),
+    nowa, ...planyTelefonu());
+  rysujMape(l.flatMap(([, w]) => mapaW(w)), l.length > 0);
+}
+function planyTelefonu() {   // propozycje jednego dnia ułożone w aplikacji
+  const l = st.d.plany.lista || []; if (!l.length) return [];
+  return [el("h3", {textContent: "Propozycje dnia z telefonu"}), ...l.map(p => el("details", {className: "karta"}, el("summary", {}, el("b", {textContent: p.tytul}), el("div", {className: "mut maly", textContent: [p.prefs?.data && data(p.prefs.data), p.zrodlo, p.pogoda].filter(Boolean).join(" · ")})), p.opis ? el("p", {textContent: p.opis}) : "",
+    ...p.etapy.map(e => el("div", {className: "etap"}, el("b", {textContent: `${godz(e.przyjazd)}  ${e.nazwa}`}), el("div", {className: "mut maly", textContent: opisEtapu(e)}), e.uwaga ? el("div", {className: "maly", textContent: e.uwaga}) : "")), el("div", {className: "mut maly", textContent: `Powrót: ${godz(p.powrot)}`})))];
+}
+const opisEtapu = e => [e.dojazdMin && `dojazd ok. ${czas(e.dojazdMin)}`, `na miejscu ${czas(e.trwa)}`, e.powrotNaStart && `powrót do auta ok. ${czas(e.powrotNaStart)}`].filter(Boolean).join(" · ");
+function mapaW(w, tylko) {
+  const m = w.miejsca.map(x => L.marker([x.lat, x.lon], {icon: L.divIcon({className: "", html: `<div class="miejsce-pin">${TYPY[x.typ][0]}</div>`, iconSize: [30, 30]})}).bindTooltip(document.createTextNode(x.nazwa).textContent.replace(/[<>&]/g, " ")));
+  w.dni.forEach((d, i) => { if (!d.plan || tylko && d.data !== tylko) return; const k = KOLDNI[i % KOLDNI.length], p = d.plan;
+    m.push(L.polyline([[p.skad.lat, p.skad.lon], ...p.etapy.map(e => [e.lat, e.lon]), [p.dokad.lat, p.dokad.lon]], {color: k, weight: 2, dashArray: "5 7", opacity: .7}));
+    p.etapy.forEach((e, n) => { const s = e.rodzaj === "szlak" && wszystkie().find(x => x.id === e.id); if (s) m.push(L.polyline(s.linie, {color: k, weight: 4, opacity: .85}));
+      m.push(L.marker([e.lat, e.lon], {icon: L.divIcon({className: "", html: `<div class="nr-pin" style="--kolor:${k}">${n + 1}</div>`, iconSize: [24, 24]})}).bindTooltip(`${dzienPL(d.data)}, ${godz(e.przyjazd)} ${e.nazwa.replace(/[<>&]/g, " ")}`)); }); });
+  return m;
+}
+// lista do wyboru przystanku: szlaki, ciekawe miejsca, przewodnik i własne miejsca wycieczki
+const doWyboru = w => [...wszystkie().map(s => ["szlak", s.id, `${s.ref ? s.ref + " " : ""}${s.nazwa}`]), ...st.d.miejsca.map(m => ["miejsce", m.id, m.nazwa]), ...w.miejsca.filter(m => m.typ === "inne").map(m => ["wlasne", m.id, m.nazwa]), ...st.d.przewodnik.filter(m => m.lat != null).map(m => ["miejsce", String(m.id), m.nazwa])];
+function wybor(op, w, na, opis) { const s = el("select", {onchange: () => na(s.value), ariaLabel: opis}, op.map(([k, n]) => el("option", {value: k, textContent: n}))); s.value = w; return s; }
+function wycieczka() {
+  const w = wyc(), pole = (typ, k, opis) => el("input", {type: typ, value: w[k], ariaLabel: opis, onchange: e => zmienW(x => { x[k] = e.target.value; })});
+  const wyniki = el("div"), q = el("input", {className: "szukaj", placeholder: "Nazwa hotelu lub miejsca, link z Map Google, współrzędne"}), typ = wybor(Object.entries(TYPY).map(([k, n]) => [k, n[1]]), w.miejsca.some(m => m.typ === "hotel") ? "inne" : "hotel", () => {}, "Rodzaj miejsca");
+  const dodaj = m => zmienW(x => { x.miejsca.push({id: "m" + Date.now().toString(36), typ: typ.value, nazwa: m.nazwa || (typ.value === "inne" ? "Moje miejsce" : TYPY[typ.value][1]), lat: m.lat, lon: m.lon});
+    if (typ.value === "hotel" && !x.miejsca.slice(0, -1).some(y => y.typ === "hotel")) for (const d of x.dni) { d.skad = d.dokad = ""; } });      // pierwszy hotel: dni zaczynają się i kończą w nim
+  const szukaj = async () => { if (q.value.trim().length < 3) return; wyniki.replaceChildren("Szukam…");
+    try { const o = await api("/api/wyspa", {}, {wyspa: W, szukaj: q.value}); wyniki.replaceChildren(...(o.miejsca.length ? o.miejsca.map(m => el("button", {className: "karta", onclick: () => dodaj(m)}, el("b", {textContent: "+ " + (m.nazwa || "Wklejone miejsce")}), el("div", {className: "mut maly", textContent: m.adres}))) : ["Nic nie znaleziono. Wklej link z Map Google albo wskaż miejsce na mapie."])); }
+    catch (e) { wyniki.replaceChildren(e.message); } };
+  q.onkeydown = e => { if (e.key === "Enter") szukaj(); };
+  const naMapie = el("button", {className: "pr", textContent: "Wskaż na mapie", onclick: () => { dymek("Kliknij miejsce na mapie."); $("mapa").classList.add("celuj"); mapa.off("click"); mapa.once("click", e => { $("mapa").classList.remove("celuj"); if (st.wyc && wyc() === w) dodaj({nazwa: q.value.trim(), lat: e.latlng.lat, lon: e.latlng.lng}); }); }});
+  const ust = (k, op, opis) => wybor(op, String(uk[k]), v => { uk[k] = isNaN(v) || v === "" ? v : +v; }, opis), pt = (k, t) => el("label", {className: "maly"}, el("input", {type: "checkbox", checked: uk[k], onchange: e => { uk[k] = e.target.checked; }}), " " + t);
+  lewy.replaceChildren(el("button", {className: "link", textContent: "← Wszystkie wycieczki", onclick: () => { st.wyc = null; plan(); lewy.scrollTop = 0; }}),
+    Object.assign(pole("text", "nazwa", "Nazwa wycieczki"), {className: "tytul-w"}), el("div", {className: "daty"}, pole("date", "od", "Od"), "–", pole("date", "do", "Do"), MADERA && el("label", {className: "maly"}, "Osoby ", el("input", {type: "number", min: 1, max: 12, value: w.osob, onchange: e => zmienW(x => { x.osob = +e.target.value; })}))),
+    el("h3", {textContent: "Lotnisko, hotel i Twoje miejsca"}), ...(w.miejsca.some(m => m.typ === "hotel") ? [] : [el("p", {className: "uwaga", textContent: "Dodaj hotel, żeby dojazdy liczyły się od niego."})]),
+    ...w.miejsca.map(m => el("div", {className: "miejsce-w"}, el("span", {textContent: TYPY[m.typ][0]}), el("input", {value: m.nazwa, ariaLabel: "Nazwa miejsca", onchange: e => zmienW(x => { x.miejsca.find(y => y.id === m.id).nazwa = e.target.value; })}),
+      el("a", {className: "link", textContent: "Pinezka ↗", href: pinezka(m.lat, m.lon), target: "_blank", rel: "noopener"}), el("button", {className: "link", textContent: "✕", title: "Usuń", "aria-label": `Usuń ${m.nazwa}`, onclick: () => zmienW(x => { x.miejsca = x.miejsca.filter(y => y.id !== m.id); })}))),
+    el("div", {className: "karta"}, el("b", {textContent: "Dodaj miejsce"}), q, el("div", {className: "przyc"}, typ, el("button", {className: "pr gl", textContent: "Szukaj", onclick: szukaj}), naMapie), wyniki),
+    el("h3", {textContent: "Dni"}), el("div", {className: "karta"}, el("b", {textContent: "Ułóż wolne dni za mnie"}), el("div", {className: "przyc"}, ust("godzin", [4, 5, 6, 7, 8, 9, 10, 11].map(h => [String(h), `do ${h} h dziennie`]), "Czas na dzień"), ust("trudnosc", [["1", "Łatwe"], ["2", "Do średnich"], ["3", "Wszystkie"]], "Trudność"), !MADERA && ust("rodzaj", [["", "Pieszo i trail"], ["pieszy", "Pieszo"], ["trail", "Trail"]], "Rodzaj")),
+      pt("tylkoNowe", "Tylko nieprzebyte szlaki"), el("br"), pt("przystanki", "Widoki, jedzenie i ciekawe miejsca po drodze"), el("div", {className: "przyc"}, el("button", {className: "pr gl", textContent: "Ułóż wolne dni", onclick: e => { e.target.disabled = true; e.target.textContent = "Układam…"; zmienW(() => {}, {...uk}); }})), el("div", {className: "mut maly", textContent: "Dzień przylotu i odlotu zostają wolne, ułożysz je osobno. Szlaki się nie powtarzają."})),
+    ...w.dni.map((d, i) => dzienW(w, d, i)),
+    el("div", {className: "przyc"}, el("button", {className: "pr", textContent: "Pobierz pinezki (KML)", title: "Plik do Moich Map Google: mymaps.google.com → Utwórz → Importuj", onclick: () => kml(w)}), el("button", {className: "pr", textContent: "Usuń wycieczkę", onclick: async e => { const b = e.target; if (!b.dataset.pewne) { b.dataset.pewne = 1; b.textContent = "Na pewno usunąć, także z telefonu?"; setTimeout(() => { delete b.dataset.pewne; b.textContent = "Usuń wycieczkę"; }, 5000); } else if (await zapiszW(st.wyc, null)) { st.wyc = null; plan(); } }})),
+    el("p", {className: "mut maly", textContent: "Dojazdy to szacunek z odległości, bez korków. Prognoza: Open-Meteo, do 15 dni naprzód. Wyszukiwanie: OpenStreetMap."}));
+  rysujMape(mapaW(w, st.dzien), true);
+}
+let niesiony = null;
+function dzienW(w, d, i) {
+  const p = d.plan, otw = st.dzien === d.data, k = KOLDNI[i % KOLDNI.length], zm = (f, u) => zmienW(x => f(x.dni[i], x), u), m = w.miejsca.map(x => [x.id, `${TYPY[x.typ][0]} ${x.nazwa}`]);
+  const wstaw = (n) => { if (!niesiony) return; const [a, b] = niesiony; niesiony = null; zmienW(x => { const [y] = x.dni[a].przystanki.splice(b, 1), c = x.dni[i].przystanki; if (!c.some(z => z.id === y.id)) c.splice(a === i && b < n ? n - 1 : n, 0, y); }); };
+  const kar = el("div", {className: "karta dzien-w", style: `--k:${k}`}, el("button", {className: "dzien-g", onclick: () => { st.dzien = otw ? "" : d.data; const y = lewy.scrollTop; wycieczka(); lewy.scrollTop = y; }, "aria-expanded": String(otw)}, el("b", {textContent: `${dzienPL(d.data)} · ${p ? p.tytul : i === 0 ? "Przylot" : i === w.dni.length - 1 ? "Odlot" : "wolny dzień"}`}),
+    p ? el("div", {className: "mut maly", textContent: [`${godz(d.wyjazd)}–${godz(p.powrot)}`, p.pogoda, p.kosztOsoba && `szlaki: ${(p.kosztOsoba * w.osob).toLocaleString("pl-PL", {minimumFractionDigits: 2})} €`].filter(Boolean).join(" · ")}) : null));
+  kar.ondragover = e => { if (niesiony) e.preventDefault(); }; kar.ondrop = e => { e.preventDefault(); wstaw(d.przystanki.length); };
+  if (!otw) return kar;
+  const wsz = doWyboru(w), lista = el("datalist", {id: "do-wyboru"}, wsz.map(x => el("option", {value: x[2]}))), pole = el("input", {className: "szukaj", placeholder: "Dodaj szlak albo miejsce…"}); pole.setAttribute("list", "do-wyboru");
+  pole.onchange = () => { const x = wsz.find(y => y[2] === pole.value); if (x) zm(y => { if (!y.przystanki.some(z => z.id === x[1])) y.przystanki.push({rodzaj: x[0], id: x[1]}); }); };
+  const cz = el("input", {type: "time", value: String(Math.floor(d.wyjazd / 60)).padStart(2, "0") + ":" + String(d.wyjazd % 60).padStart(2, "0"), ariaLabel: "Godzina wyjazdu", onchange: () => { const [g, mi] = cz.value.split(":"); if (cz.value) zm(y => { y.wyjazd = g * 60 + +mi; }); }});
+  kar.append(el("div", {className: "dzien-u"}, el("label", {}, "Wyjazd ", cz), el("label", {}, "z ", wybor(m, d.skad, v => zm(y => { y.skad = v; }), "Skąd")), el("label", {}, "do ", wybor(m, d.dokad, v => zm(y => { y.dokad = v; }), "Dokąd"))),
+    ...(p ? p.etapy : []).map((e, n) => { const x = el("div", {className: "etap", draggable: true}, el("b", {textContent: `${godz(e.przyjazd)}  ${e.nazwa}`}), el("div", {className: "mut maly", textContent: opisEtapu(e)}),
+        el("div", {className: "etap-a"}, e.rodzaj === "szlak" ? el("button", {className: "link", textContent: "Szlak", onclick: () => otworzSzlak(e.id)}) : null, el("a", {className: "link", textContent: "Pinezka ↗", href: pinezka(e.lat, e.lon), target: "_blank", rel: "noopener"}),
+          el("label", {className: "maly mut"}, el("input", {type: "number", min: 5, max: 900, step: 5, value: e.trwa, ariaLabel: "Minuty na miejscu", onchange: ev => zm(y => { y.przystanki.find(z => z.id === e.id).trwa = +ev.target.value; })}), " min"),
+          el("button", {className: "link", textContent: "↑", title: "Wcześniej", disabled: !n, onclick: () => zm(y => { const c = y.przystanki, a = c.findIndex(z => z.id === e.id); c.splice(a - 1, 0, c.splice(a, 1)[0]); })}), el("button", {className: "link", textContent: "↓", title: "Później", disabled: n === p.etapy.length - 1, onclick: () => zm(y => { const c = y.przystanki, a = c.findIndex(z => z.id === e.id); c.splice(a + 1, 0, c.splice(a, 1)[0]); })}),
+          el("button", {className: "link", textContent: "✕", title: "Usuń z dnia", onclick: () => zm(y => { y.przystanki = y.przystanki.filter(z => z.id !== e.id); })})));
+      const nr = d.przystanki.findIndex(z => z.id === e.id); x.ondragstart = ev => { niesiony = [i, nr]; ev.dataTransfer.effectAllowed = "move"; ev.dataTransfer.setData("text/plain", e.nazwa); }; x.ondragend = () => { niesiony = null; }; x.ondragover = ev => { if (niesiony) ev.preventDefault(); }; x.ondrop = ev => { ev.preventDefault(); ev.stopPropagation(); wstaw(nr); }; return x; }),
+    p ? el("div", {className: "mut maly", textContent: `Powrót: ${godz(p.powrot)} (${p.dokad.nazwa})`}) : "", ...(p ? p.ostrzezenia : []).map(o => el("p", {className: "maly", textContent: "⚠ " + o})), pole, lista,
+    el("div", {className: "przyc"}, el("button", {className: "pr", textContent: d.przystanki.length ? "Ułóż inaczej" : "Ułóż ten dzień", onclick: e => { e.target.disabled = true; zmienW(() => {}, {...uk, dzien: d.data, pomin: d.przystanki.map(z => z.id)}); }}),
+      p && el("a", {className: "pr", textContent: "Cała trasa ↗", href: `https://www.google.com/maps/dir/?api=1&origin=${p.skad.lat},${p.skad.lon}&destination=${p.dokad.lat},${p.dokad.lon}&waypoints=${p.etapy.map(e => `${e.lat},${e.lon}`).join("%7C")}&travelmode=driving`, target: "_blank", rel: "noopener"}),
+      d.przystanki.length ? el("button", {className: "pr", textContent: "Wyczyść", onclick: () => zm(y => { y.przystanki = []; })}) : null));
+  return kar;
+}
+function doPlanu(rodzaj, id) {   // „Dodaj do planu” przy szlaku i miejscu
+  const op = Object.entries(st.d.wycieczki).filter(([, w]) => w.do >= new Date().toLocaleDateString("sv")).flatMap(([k, w]) => w.dni.map((d, i) => [`${k}|${i}`, `${w.nazwa}: ${dzienPL(d.data)}`]));
+  if (!op.length) return null;
+  const s = wybor([["", "+ Dodaj do planu…"], ...op], "", async v => { const [k, i] = v.split("|"); if (!v) return; const w = structuredClone(st.d.wycieczki[k]), c = w.dni[i].przystanki; if (!c.some(x => x.id === id)) c.push({rodzaj, id}); if (await zapiszW(k, w)) dymek("Dodano do planu."); s.value = ""; }, "Dodaj do planu"); s.className = "pr"; return s;
+}
+function kml(w) {
+  const x = t => String(t).replace(/[<>&"']/g, c => `&#${c.charCodeAt(0)};`), p = (n, o, la, lo) => `<Placemark><name>${x(n)}</name><description>${x(o)}</description><Point><coordinates>${lo},${la},0</coordinates></Point></Placemark>`;
+  const t = `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${x(w.nazwa)}</name><Folder><name>Miejsca</name>${w.miejsca.map(m => p(m.nazwa, TYPY[m.typ][1], m.lat, m.lon)).join("")}</Folder>` +
+    w.dni.filter(d => d.plan).map(d => `<Folder><name>${x(dzienPL(d.data))}</name>${d.plan.etapy.map((e, i) => p(`${i + 1}. ${e.nazwa}`, `${godz(e.przyjazd)}, ${opisEtapu(e)}`, e.lat, e.lon)).join("")}</Folder>`).join("") + "</Document></kml>";
+  const a = el("a", {href: URL.createObjectURL(new Blob([t], {type: "application/vnd.google-earth.kml+xml"})), download: w.nazwa.replace(/[^\p{L}\p{N} _-]/gu, "") + ".kml"}); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
 // ---------- całość ----------
 const EKRANY = {szlaki: listaSzlakow, przebyte: listaPrzebytych, odkryj: () => listaMiejsc(st.d.miejsca, DZIALY, m => otworzMiejsce(m, DZIALY), "Szukaj miejsca"),
   przewodnik: () => st.d.przewodnik.length ? listaMiejsc(st.d.przewodnik, KAT, m => otworzMiejsce(m, KAT), "Szukaj w przewodniku") : (rysujMape([]), lewy.replaceChildren(el("div", {className: "pusto", textContent: "Nie ma przewodnika. Wczytaj plik PDF: Podróże → Dane i zdjęcia → Przewodnik PDF."}))), zdjecia: mapaZdjec, plan};
 function wroc() { st.szlak = st.miejsce = null; EKRANY[st.karta](); lewy.scrollTop = st.przew || 0; }
-function karta(k) { st.karta = k; st.filtr = st.q = ""; st.szlak = st.miejsce = null; for (const b of $("karty").children) b.setAttribute("aria-selected", b.dataset.k === k); lewy.scrollTop = 0; EKRANY[k](); }
+function karta(k) { st.karta = k; st.wyc = null; mapa.off("click"); $("mapa").classList.remove("celuj"); st.filtr = st.q = ""; st.szlak = st.miejsce = null; for (const b of $("karty").children) b.setAttribute("aria-selected", b.dataset.k === k); lewy.scrollTop = 0; EKRANY[k](); }
 lewy.addEventListener("scroll", () => { if (!st.szlak && !st.miejsce) st.przew = lewy.scrollTop; }, {passive: true});
 function postep() { const n = st.d.pr.filter(przebyty).length; $("postep").hidden = false; $("postep").style.setProperty("--p", 100 * n / st.d.pr.length + "%"); $("postep").lastElementChild.textContent = `${n} z ${st.d.pr.length} przebytych`; }
 $("karty").append(...KARTY.map(([k, n]) => { const b = el("button", {textContent: n, onclick: () => karta(k), role: "tab"}); b.dataset.k = k; return b; }));

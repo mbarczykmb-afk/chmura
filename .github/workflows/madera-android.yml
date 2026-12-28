@@ -1,4 +1,4 @@
-name: Aplikacje na telefon (Android)
+name: Aplikacja na telefon (Android)
 
 on:
   push:
@@ -14,14 +14,12 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    # Osobne aplikacje: błąd jednej nie zatrzymuje pozostałych
+    # Jedna aplikacja (moduł :telefon) z wyspami z biblioteki :wyspy
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { tag: madera, nazwa: "Moja Madera", plik: MojaMadera, modul: app, dane: app/src/madera, odmiana: Madera, apk: madera/release/app-madera-release.apk }
-          - { tag: majorka, nazwa: "Moja Majorka", plik: MojaMajorka, modul: app, dane: app/src/majorka, odmiana: Majorka, apk: majorka/release/app-majorka-release.apk }
-          - { tag: telefon, nazwa: "Katalogator", plik: Katalogator-telefon, modul: telefon, dane: telefon/src/main, odmiana: "", apk: release/telefon-release.apk }
+          - { tag: telefon, nazwa: "Katalogator", plik: Katalogator-telefon, modul: telefon, dane: telefon/src/main, apk: release/telefon-release.apk }
     defaults: { run: { working-directory: android-madera } }
     env:
       KLUCZ_B64: ${{ secrets.MADERA_KLUCZ_B64 }}
@@ -35,13 +33,13 @@ jobs:
       - name: Android SDK
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" > /dev/null || true
       - name: Testy
-        run: gradle --console=plain :${{ matrix.modul }}:test${{ matrix.odmiana }}DebugUnitTest
+        run: gradle --console=plain :wyspy:testDebugUnitTest :${{ matrix.modul }}:testDebugUnitTest
       - name: Wersja i opis zmian
         id: w
         run: |
           python3 - <<'PY'
           import json, os, re
-          w = re.search(r'${{ matrix.odmiana && format('create\("{0}"\).*?', matrix.tag) || '' }}versionName = "([^"]+)"', open("${{ matrix.modul }}/build.gradle.kts").read())[1]
+          w = re.search(r'versionName = "([^"]+)"', open("${{ matrix.modul }}/build.gradle.kts").read())[1]
           z = json.load(open("${{ matrix.dane }}/assets/zmiany.json"))[0]
           assert z["wersja"] == w, "Pierwszy wpis w zmiany.json musi opisywać bieżącą wersję"
           open("opis.md", "w").write("${{ matrix.nazwa }} na Androida — pobierz plik APK i otwórz go na telefonie.\n\n" + "\n".join("- " + x for x in z["zmiany"]) + "\n")
@@ -52,7 +50,7 @@ jobs:
         if: env.KLUCZ_B64 != ''
         run: |
           echo "$KLUCZ_B64" | base64 -d > "$RUNNER_TEMP/madera.jks"
-          MADERA_KLUCZ="$RUNNER_TEMP/madera.jks" gradle --console=plain :${{ matrix.modul }}:assemble${{ matrix.odmiana }}Release
+          MADERA_KLUCZ="$RUNNER_TEMP/madera.jks" gradle --console=plain :${{ matrix.modul }}:assembleRelease
           cp ${{ matrix.modul }}/build/outputs/apk/${{ matrix.apk }} "${{ matrix.plik }}-${{ steps.w.outputs.wersja }}.apk"
       - name: Czy ta wersja jest już wydana
         if: env.KLUCZ_B64 != ''

@@ -8,7 +8,7 @@ android {
     namespace = "pl.katalogator.telefon"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig {
-        applicationId = "pl.katalogator.telefon"; versionCode = 3; versionName = "0.2.1"
+        applicationId = "pl.katalogator.telefon"; versionCode = 4; versionName = "1.0.0"
         minSdk = 26
         targetSdk = 35
     }
@@ -38,6 +38,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":wyspy"))
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended:1.7.8")

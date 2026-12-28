@@ -17,7 +17,7 @@ import urllib.request
 from functools import lru_cache
 from pathlib import Path
 
-from . import madera, plik_json, podroze, slady
+from . import madera, plik_json, podroze, slady, wycieczki
 
 LOG = logging.getLogger("katalogator.wyspa")
 DANE = Path(__file__).parent / "dane" / "wyspy"
@@ -163,7 +163,7 @@ def _plik(katalog, wyspa: str) -> Path:
 
 def wspolny(katalog, wyspa: str) -> dict:
     d = plik_json.czytaj(_plik(katalog, wyspa)) or {}
-    return {"oznaczenia": d.get("oznaczenia") or {}, "plany": d.get("plany") or {"t": 0, "lista": []}}
+    return {"oznaczenia": d.get("oznaczenia") or {}, "plany": d.get("plany") or {"t": 0, "lista": []}, "wycieczki": d.get("wycieczki") or {}}
 
 
 def scal(katalog, wyspa: str, dane: dict) -> dict:
@@ -183,6 +183,13 @@ def scal(katalog, wyspa: str, dane: dict) -> dict:
             t = min(int(p.get("t") or 0), limit)
             if t > d["plany"]["t"]:
                 d["plany"] = {"t": t, "lista": p["lista"][:10]}
+        wyc = dane.get("wycieczki")
+        for id_, x in (list(wyc.items())[:100] if isinstance(wyc, dict) else ()):   # każda wycieczka osobno; usunięta zostaje jako v = null
+            if not (isinstance(x, dict) and re.fullmatch(r"[\w\-]{1,40}", str(id_)) and (x.get("v") is None or isinstance(x["v"], dict)) and len(json.dumps(x)) < 400_000):
+                continue
+            t = min(int(x.get("t") or 0), limit)
+            if t > (d["wycieczki"].get(id_) or {}).get("t", -1):
+                d["wycieczki"][id_] = {"v": x.get("v"), "t": t}
         f = _plik(katalog, wyspa)
         f.parent.mkdir(parents=True, exist_ok=True)
         plik_json.zapisz(f, d)
@@ -246,7 +253,7 @@ def _zdjecia(stan, wyspa: str) -> tuple[str, list]:
     return "przegladarka", []
 
 
-def dane(stan, wyspa: str) -> dict:
+def _przejscia(stan, wyspa: str) -> tuple:
     kat, d = stan.katalog, szlaki(wyspa)
     wsp = wspolny(kat, wyspa)
     z, zdj = _zdjecia(stan, wyspa)
@@ -261,6 +268,12 @@ def dane(stan, wyspa: str) -> dict:
         reczne = {k: x["v"] for k, x in wsp["oznaczenia"].items() if x["v"] is not None}
         prz = przejscia(d["pr"] + d["inne"], wyp, zdj, reczne)
         _pamiec[wyspa] = (klucz, prz, wyp)
+    return d, wsp, z, zdj, prz, wyp
+
+
+def dane(stan, wyspa: str) -> dict:
+    kat = stan.katalog
+    d, wsp, z, zdj, prz, wyp = _przejscia(stan, wyspa)
     st = _status(kat, wyspa, d)
 
     def szlak(s):
@@ -268,7 +281,7 @@ def dane(stan, wyspa: str) -> dict:
                 **st["szlaki"].get(s.get("ref"), {}), "linie": s["punkty"], "przejscie": prz[s["id"]], "reczne": (wsp["oznaczenia"].get(s["id"]) or {}).get("v")}
     return {"wyspa": wyspa, "status": st["pobrano"], "pr": [szlak(s) for s in d["pr"]], "inne": [szlak(s) for s in d["inne"]],
             "miejsca": miejsca(wyspa), "wyprawy": [{k: t[k] for k in ("id", "tytul", "od", "do")} for t in wyp["wyprawy"]],
-            "zbior": z, "zdjecia": zdj, "przewodnik": madera.miejsca(kat, wyspa)["miejsca"], "plany": wsp["plany"]}
+            "zbior": z, "zdjecia": zdj, "przewodnik": madera.miejsca(kat, wyspa)["miejsca"], "plany": wsp["plany"], "wycieczki": _aktywne(wsp), "lotnisko": wycieczki.LOTNISKA[wyspa]}
 
 
 def przy_szlaku(stan, wyspa: str, id_: str) -> dict:
@@ -280,3 +293,28 @@ def przy_szlaku(stan, wyspa: str, id_: str) -> dict:
 
 def oznacz(stan, wyspa: str, id_: str, v) -> None:
     scal(stan.katalog, wyspa, {"oznaczenia": {id_: {"v": v if v in (True, False) else None, "t": int(time.time() * 1000)}}})
+
+
+# --- wycieczki: plan na kilka dni ------------------------------------------------------------------------------------------
+def _aktywne(wsp: dict) -> dict:
+    return {k: x["v"] for k, x in wsp["wycieczki"].items() if x.get("v")}
+
+
+def planer(stan, wyspa: str, od: str, do: str) -> wycieczki.Planer:
+    d, _, _, _, prz, _ = _przejscia(stan, wyspa)
+    st = _status(stan.katalog, wyspa, d)["szlaki"]
+    return wycieczki.Planer(wyspa, [{**s, **st.get(s.get("ref"), {})} for s in d["pr"] + d["inne"]], miejsca(wyspa), madera.miejsca(stan.katalog, wyspa)["miejsca"],
+                            {k for k, x in prz.items() if x["dowod"] in ("slad", "recznie")}, wycieczki.prognozy(wyspa, od, do))
+
+
+def zapisz_wycieczke(stan, wyspa: str, id_: str, v: dict | None, uloz: dict | None = None) -> dict:
+    """Zapis z zakładki na komputerze: godziny i koszty liczą się od nowa. `uloz` = {dzien, godzin, trudnosc…} dobiera szlaki."""
+    n = None
+    if v is not None:
+        w = wycieczki.uporzadkuj(wyspa, v)
+        p = planer(stan, wyspa, w["od"], w["do"])
+        if uloz is not None:
+            n = wycieczki.wypelnij(p, w, uloz, str(uloz.get("dzien") or ""))
+        v = wycieczki.policz(p, w)
+    wsp = scal(stan.katalog, wyspa, {"wycieczki": {id_: {"v": v, "t": int(time.time() * 1000)}}})
+    return {"wycieczki": _aktywne(wsp), "ulozono": n}

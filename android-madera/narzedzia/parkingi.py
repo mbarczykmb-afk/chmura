@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 D = Path(sys.argv[1]); D.mkdir(parents=True, exist_ok=True)
-PLIK = Path(__file__).parent.parent / "app/src/madera/assets/szlaki.json"
+PLIK = Path(__file__).parent.parent / "wyspy/src/main/assets/madera/szlaki.json"
 PROMIEN = 700            # m od początku / końca szlaku
 SLOWA = {"surface": "parking", "street_side": "miejsca przy drodze", "lane": "miejsca przy drodze", "underground": "parking podziemny", "multi-storey": "parking piętrowy", "layby": "zatoka przy drodze", "on_kerb": "miejsca przy drodze"}
 

@@ -20,6 +20,7 @@ import sys
 import threading
 import time
 import webbrowser
+import zipfile
 import http.cookies
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -144,6 +145,15 @@ class Stan:
                           "geotagSource": "exif_camera" if gps else "", "fromLibrary": True})
         return wynik
 
+    def zdjecia_z_gps(self) -> list[tuple]:
+        """(data, lat, lon) zdjęć i filmów z Przeglądarki, z których powstają brakujące wyprawy."""
+        db = self.przegladarka.galeria._db()
+        try:
+            return [tuple(r) for r in db.execute("SELECT data, lat, lon FROM pliki WHERE rodzaj IN ('zdjecie', 'film') AND lat IS NOT NULL "
+                                                 "AND lon IS NOT NULL AND data IS NOT NULL AND zrodlo_daty IS NOT 'plik'")]
+        finally:
+            db.close()
+
     def podroze_miniatura(self, id_: int) -> bytes | None:
         """Miniatura zdjęcia wyprawy: numery z podroze_zdjecia pochodzą z bazy Przeglądarki, nie z bazy projektu."""
         db = skaner.otworz_baze(self.przegladarka.baza)   # tylko odczyt — patrz _wiersz_zdjecia
@@ -169,7 +179,7 @@ class Stan:
 
     def podroze_info(self) -> dict:
         return {**podroze.stan(self.katalog, self.podroze_ust(), self.podroze_korzenie()), "slady": slady.stan(self.katalog),
-                "podroze_telefon": bool(self.podroze_ust().get("podroze_telefon")),
+                "os_czasu": wyprawy.znajdz_os_czasu(), "podroze_telefon": bool(self.podroze_ust().get("podroze_telefon")),
                 "madera": {**madera.stan(self.katalog), "telefon": bool(self.podroze_ust().get("madera_telefon"))}}
 
     def podroze_akcja(self, dane: dict) -> dict:
@@ -203,6 +213,14 @@ class Stan:
             w = wyprawy.generuj_w_tle(self.katalog, str(dane.get("plik") or ""), bool(dane.get("osm")))
             if "blad" in w:
                 return w
+        elif akcja == "brakujace":   # wyprawy, których nie ma w Podróżach: ze zdjęć z GPS, śladów i nowszego pliku osi czasu
+            try:
+                return wyprawy.brakujace(self.katalog, self.zdjecia_z_gps(), str(dane.get("plik") or ""))
+            except (ValueError, OSError, zipfile.BadZipFile) as e:
+                return {"blad": f"Nie udało się: {e}"}
+        elif akcja == "dodaj-wyprawy":
+            w = wyprawy.dodaj(self.katalog, dane.get("id") or [])
+            return w if "blad" in w else {**self.podroze_info(), **w}
         elif akcja == "przerwij-generowanie":
             wyprawy.przerwij()
         elif akcja == "przewodnik":   # 🌴 PDF z przewodnikiem po Maderze → miejsca dla aplikacji na telefon
@@ -2241,6 +2259,14 @@ def _handler(stan: Stan, token: str, zamknij):
                 w = str(dane.get("wyspa") or "")
                 if w not in madera.OBSZARY:
                     return self._wyslij({"blad": "Nieznana wyspa."}, kod=HTTPStatus.NOT_FOUND)
+                try:   # 🧳 wycieczki: plan na kilka dni
+                    if "szukaj" in dane:
+                        return self._wyslij({"miejsca": wyspa.wycieczki.szukaj(w, dane["szukaj"])})
+                    if "wycieczka" in dane:
+                        x = dane["wycieczka"]
+                        return self._wyslij(wyspa.zapisz_wycieczke(stan, w, str(x["id"]), x.get("v"), dane.get("uloz")))
+                except ValueError as e:
+                    return self._wyslij({"blad": str(e)}, kod=HTTPStatus.BAD_REQUEST)
                 if dane.get("status"):
                     s = wyspa.pobierz_status(stan.katalog)
                     if "blad" in s:

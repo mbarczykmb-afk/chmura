@@ -1,4 +1,12 @@
 [
+  {"wersja": "1.0.0", "data": "2026-12-28", "zmiany": [
+    "Jedna aplikacja zamiast trzech: na starcie wybierasz Przeglądarkę, Podróże, Dograj, Moją Maderę albo Moją Majorkę",
+    "Z każdego miejsca wrócisz na ekran startowy: przyciskiem Start (domek) albo systemowym „wstecz”",
+    "Wycieczki: plan na kilka dni z lotniskiem, hotelem i własnymi miejscami, wspólny z komputerem, z pinezkami do Google Maps",
+    "Po 10 nowych miejsc historycznych i 10 ciekawostek na Maderze i na Majorce",
+    "Nowe logo i ekran startowy",
+    "Wymaga Katalogatora 1.69 na komputerze"
+  ]},
   {"wersja": "0.2.1", "data": "2026-12-28", "zmiany": [
     "Po aktualizacji programu na komputerze aplikacja od razu pokazuje nowe przyciski, np. „Wyślij”",
     "Ostrzega, gdy Katalogator na komputerze jest za stary, i pokazuje jego wersję w ustawieniach połączenia"

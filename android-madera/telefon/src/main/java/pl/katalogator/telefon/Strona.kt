@@ -1,6 +1,7 @@
 package pl.katalogator.telefon
 
 import android.annotation.SuppressLint
+import pl.katalogator.madera.BladKatalogatora
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
@@ -46,7 +47,7 @@ private fun utworz(ctx: Context) = WebView(ctx).apply {
 
 /** [widoczna] = false: strona zostaje w pamięci (miejsce na osi czasu, otwarta wyprawa), tylko jej nie widać. */
 @Composable
-fun EkranStrony(vm: AppVM, adres: AdresStrony, widoczna: Boolean, odswiez: Int, pelnyEkran: (View?, (() -> Unit)?) -> Unit, ustawienia: () -> Unit) {
+fun EkranStrony(vm: AppVM, adres: AdresStrony, widoczna: Boolean, odswiez: Int, pelnyEkran: (View?, (() -> Unit)?) -> Unit, doStartu: () -> Unit, ustawienia: () -> Unit) {
     val ctx = LocalContext.current; var etap by remember { mutableStateOf<Etap>(Etap.Laduje) }; var proba by remember { mutableIntStateOf(0) }; var nowa by remember { mutableIntStateOf(0) }
     val baza = remember { mutableStateOf<HttpUrl?>(null) }; var wybor by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
     val pliki = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { l -> wybor?.onReceiveValue(l.toTypedArray()); wybor = null }
@@ -100,7 +101,7 @@ fun EkranStrony(vm: AppVM, adres: AdresStrony, widoczna: Boolean, odswiez: Int, 
     }
     LaunchedEffect(web, tlo) { web.setBackgroundColor(tlo) }
     LaunchedEffect(web, widoczna) { if (widoczna) web.onResume() else web.onPause() }
-    BackHandler(widoczna && etap == Etap.Gotowa) { web.evaluateJavascript(wstecz) { if (it != "1") (ctx as? android.app.Activity)?.moveTaskToBack(true) } }
+    BackHandler(widoczna) { if (etap == Etap.Gotowa) web.evaluateJavascript(wstecz) { if (it != "1") doStartu() } else doStartu() }
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         key(web) { AndroidView({ web }, Modifier.fillMaxSize(), update = { it.visibility = if (widoczna && etap == Etap.Gotowa) View.VISIBLE else View.INVISIBLE }) }

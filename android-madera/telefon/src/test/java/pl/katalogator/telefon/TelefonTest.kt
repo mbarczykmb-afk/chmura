@@ -8,6 +8,8 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import pl.katalogator.madera.JSON
+import pl.katalogator.madera.Klient
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.*
 import okhttp3.mockwebserver.Dispatcher
@@ -83,6 +85,15 @@ class WysylanieTest {
         assertEquals(BuildConfig.VERSION_NAME, JSON.decodeFromString<List<Zmiany>>(File("src/main/assets/zmiany.json").readText()).first().wersja)
         assertNull(Aktualizacje.wybierz("[{\"tag_name\":\"madera-v9.0.0\",\"assets\":[{\"name\":\"a.apk\",\"browser_download_url\":\"x\"}]}]", "0.1.0"))
     }
+    @Test fun nowa_wersja_i_zmiany() {
+        fun w(t: String, opis: String, plik: String = "a.apk") = "{\"tag_name\":\"$t\",\"html_url\":\"s\",\"body\":\"$opis\",\"assets\":[{\"name\":\"$plik\",\"browser_download_url\":\"https://x/$t\"}]}"
+        val j = "[${w("v1.99.0", "- Windows")},${w("telefon-v0.9.0", "- dziewiąta")},${w("telefon-v0.10.0", "Zmiany:\\n- dziesiąta\\n* druga")},${w("telefon-v2.0.0", "- bez pliku", "x.txt")},${w("telefon-v0.1.0", "- stara")}]"
+        val n = Aktualizacje.wybierz(j, "0.1.0")!!
+        assertEquals("0.10.0", n.wersja); assertEquals(listOf("dziesiąta", "druga", "dziewiąta"), n.zmiany); assertEquals("https://x/telefon-v0.10.0", n.apk)
+        assertNull(Aktualizacje.wybierz(j, "0.10.0")); assertNull(Aktualizacje.wybierz("[]", "0.1.0"))
+        val z = JSON.decodeFromString<List<Zmiany>>(File("src/main/assets/zmiany.json").readText())
+        assertEquals("najnowszy wpis w zmiany.json = wersja aplikacji", BuildConfig.VERSION_NAME, z.first().wersja); assertTrue(z.all { it.zmiany.isNotEmpty() })
+    }
     /** Z prawdziwym Katalogatorem: KATALOGATOR_TEST=http://127.0.0.1:8799 (PIN 2468). */
     @Test fun z_prawdziwym_katalogatorem() = runBlocking<Unit> {
         val a = System.getenv("KATALOGATOR_TEST"); org.junit.Assume.assumeTrue(a != null); val k = Klient(a!!, "", "2468")
@@ -101,12 +112,22 @@ class EkranyTelefonuTest {
     private val app get() = RuntimeEnvironment.getApplication() as Application
     private val gotowy = StanKomputera(foldery = listOf("D:\\Zdjęcia"), ostatniSkan = System.currentTimeMillis() / 1000.0 - 90_000)
     private fun zrzut(n: String) { r.waitForIdle(); r.onRoot().captureRoboImage("build/ekrany/telefon-$n.png") }
-    private fun start(ciemny: Boolean = false, s: Stan): AppVM { val vm = AppVM(app); vm.podstaw(s); r.setContent { Motyw(ciemny) { Glowny(vm) { a -> Box(Modifier.fillMaxSize()) { Text("strona ${a.strona}") } } } }; r.waitForIdle(); return vm }
+    private fun start(ciemny: Boolean = false, s: Stan, prosba: Int = 0): AppVM { val vm = AppVM(app); vm.podstaw(s); r.setContent { Motyw(ciemny) { Glowny(vm, prosba) { a -> Box(Modifier.fillMaxSize()) { Text("strona ${a.strona}") } } } }; r.waitForIdle(); return vm }
     private fun AppVM.pokaz(s: Stan) { podstaw(s); r.waitForIdle() }
 
-    @Test fun pierwsze_uruchomienie() { start(s = Stan()); r.onNodeWithText("Połącz").assertIsNotEnabled(); r.onNodeWithText("Adres komputera").performTextInput("192.168.1.10"); r.onNodeWithText("PIN z Katalogatora").performTextInput("1357"); r.onNodeWithText("Połącz").assertIsEnabled(); zrzut("1-polaczenie") }
+    @Test fun pierwsze_uruchomienie() { val vm = start(s = Stan()); zrzut("0-start-bez-komputera"); r.onNodeWithText("Moja Madera").assertExists(); r.onNodeWithText("Podróże").performClick(); r.waitForIdle(); r.onNodeWithText("Połącz").assertIsNotEnabled(); r.onNodeWithText("Adres komputera").performTextInput("192.168.1.10"); r.onNodeWithText("PIN z Katalogatora").performTextInput("1357"); r.onNodeWithText("Połącz").assertIsEnabled(); zrzut("1-polaczenie")
+        vm.pokaz(Stan(polaczony = true)); r.onNodeWithText("strona podroze/").assertExists() }      // po połączeniu od razu tam, dokąd się szło
+    @Test fun ekran_startowy_i_powrot() {
+        start(s = Stan(polaczony = true, droga = "Tailscale")); zrzut("11-start"); r.onNodeWithText("Przeglądarka").performClick(); r.waitForIdle(); r.onNodeWithText("strona galeria", substring = true).assertExists()
+        r.onAllNodesWithText("Dograj").onLast().performClick(); r.waitForIdle(); r.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }; r.waitForIdle(); r.onNodeWithText("Moja Majorka").assertExists()
+        r.onNodeWithText("Dograj").performClick(); r.waitForIdle(); r.onNodeWithText("Start").performClick(); r.waitForIdle(); r.onNodeWithText("Moja Majorka").assertExists()
+        r.onNodeWithText("Moja Majorka").performClick(); assertEquals("pl.katalogator.madera.WyspaActivity", org.robolectric.Shadows.shadowOf(app).nextStartedActivity.component!!.className)
+    }
+    @Test fun start_ciemny_i_ustawienia_z_wyspy() { start(true, Stan(polaczony = true)); zrzut("12-start-ciemny") }
+    @Test fun ustawienia_na_prosbe_wyspy() { start(s = Stan(polaczony = true), prosba = 1); r.onNodeWithText("Adres komputera").assertExists() }
+    @Test @Config(sdk = [34], qualifiers = "w900dp-h700dp-land-xhdpi") fun start_tablet() { start(s = Stan(polaczony = true)); zrzut("13-start-tablet") }
     @Test fun zakladki_i_dograj() {
-        val b = Stan(polaczony = true, komputer = gotowy); val vm = start(s = b)
+        val b = Stan(polaczony = true, komputer = gotowy); val vm = start(s = b); r.onNodeWithText("Przeglądarka").performClick(); r.waitForIdle()
         r.onNodeWithText("strona galeria?z=przegladarka&pilot=1").assertExists(); r.onNodeWithText("Podróże").performClick(); r.onNodeWithText("strona podroze/").assertExists()
         r.onAllNodesWithText("Dograj").onLast().performClick(); vm.pokaz(b); r.onNodeWithText("Dograj nowe").assertIsEnabled(); zrzut("2-dograj")
         vm.pokaz(b.copy(komputer = gotowy.copy(trwa = true, etap = "sprawdzanie folderów", zrobione = 420, wszystkie = 1300))); r.onNodeWithText("Sprawdzanie folderów · 420 z 1300").assertExists(); zrzut("3-dogrywa")
@@ -123,9 +144,9 @@ class EkranyTelefonuTest {
         r.setContent { Motyw { BladStrony(PODROZE, 403, "Włącz na komputerze", {}, {}) } }; r.onNodeWithText("Włącz Podróże dla telefonu").assertExists(); zrzut("8-zgoda")
     }
     @Test fun za_stary_komputer() {
-        assertEquals("1.66.0", wersjaPilota("{\"wersja\":\"1.66.0\",\"kroki\":[]}")); assertEquals("", wersjaPilota("x")); assertFalse(Stan(wersjaKomputera = "1.68.1").staryKomputer); assertFalse(Stan().staryKomputer)
-        val vm = start(s = Stan(polaczony = true, wersjaKomputera = "1.66.0")); r.onNodeWithText("Na komputerze działa Katalogator 1.66.0", substring = true).assertExists(); zrzut("10-stary"); assertTrue(vm.czyWyczyscicStrony()); assertFalse(vm.czyWyczyscicStrony())
-        vm.pokaz(Stan(polaczony = true, wersjaKomputera = "1.68.1")); r.onNodeWithText("Na komputerze działa", substring = true).assertDoesNotExist()
+        assertEquals("1.66.0", wersjaPilota("{\"wersja\":\"1.66.0\",\"kroki\":[]}")); assertEquals("", wersjaPilota("x")); assertFalse(Stan(wersjaKomputera = "1.69.0").staryKomputer); assertFalse(Stan().staryKomputer)
+        val vm = start(s = Stan(polaczony = true, wersjaKomputera = "1.66.0")); r.onNodeWithText("Przeglądarka").performClick(); r.waitForIdle(); r.onNodeWithText("Na komputerze działa Katalogator 1.66.0", substring = true).assertExists(); zrzut("10-stary"); assertTrue(vm.czyWyczyscicStrony()); assertFalse(vm.czyWyczyscicStrony())
+        vm.pokaz(Stan(polaczony = true, wersjaKomputera = "1.69.0")); r.onNodeWithText("Na komputerze działa", substring = true).assertDoesNotExist()
     }
     @Test fun starszy_program() { r.setContent { Motyw { BladStrony(PODROZE, 403, "Podróże są dostępne tylko na komputerze.", {}, {}) } }; r.onNodeWithText("Potrzebny nowszy Katalogator").assertExists() }
     @Test @Config(sdk = [34], qualifiers = "w900dp-h700dp-land-xhdpi") fun tablet() { start(s = Stan(polaczony = true, komputer = gotowy)).let { vm -> r.onAllNodesWithText("Dograj").onLast().performClick(); vm.pokaz(Stan(polaczony = true, komputer = gotowy)) }; zrzut("9-tablet") }

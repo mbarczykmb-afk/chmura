@@ -2,9 +2,6 @@ package pl.katalogator.telefon
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-
-val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true }
 
 /** Podsumowanie po dograniu (/api/przegladarka → po_skanie). */
 @Serializable data class PoSkanie(val czas: Double = 0.0, val nowe: Int = 0, val kategorie: Map<String, Int> = emptyMap())

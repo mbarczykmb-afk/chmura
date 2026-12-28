@@ -13,16 +13,19 @@ from PIL import Image
 from katalogator import aplikacja, galeria, madera, pilot, wyspa
 from test_madera import stan  # noqa: F401 — biblioteka z jednym zdjęciem z Madery
 
-APKA = Path(__file__).parents[1] / "android-madera" / "app" / "src"
+APKA = Path(__file__).parents[1] / "android-madera" / "wyspy" / "src" / "main" / "assets"
 
 
 @pytest.mark.parametrize("w", madera.OBSZARY)
 def test_te_same_dane_co_w_aplikacji_na_telefonie(w):
     for n in ("szlaki", "miejsca"):
-        assert (wyspa.DANE / f"{w}-{n}.json").read_text(encoding="utf-8") == (APKA / w / "assets" / f"{n}.json").read_text(encoding="utf-8"), \
+        assert (wyspa.DANE / f"{w}-{n}.json").read_text(encoding="utf-8") == (APKA / w / f"{n}.json").read_text(encoding="utf-8"), \
             f"Zmiana w {n}.json musi trafić i do aplikacji {w}, i do katalogator/dane/wyspy"
     d = wyspa.szlaki(w)
     assert len(d["pr"]) > 40 and all(madera.na_wyspie(*p, w) for s in d["pr"] for o in s["punkty"] for p in o)
+
+
+OCZEKIWANE, POWROT = [(50, 33, 590, 165, 0), (55, 36, 810, 30, 0), (20, 11, 860, 40, 0)], 905
 
 
 def _przejscia(slad, typ="Hike", zdjecia=(), reczne=None):
@@ -53,9 +56,67 @@ def test_wspolne_oznaczenia_nowsze_wygrywa(tmp_path):
     assert wyspa.scal(tmp_path, "madera", {"oznaczenia": {"c": {"t": 3}}})["oznaczenia"]["c"] == {"v": None, "t": 3}   # telefon pomija puste „v”
     d = wyspa.scal(tmp_path, "madera", {"oznaczenia": {"../x": {"v": True, "t": 99}, "d": {"v": "tak", "t": 9}, "e": 1, "f": {"v": True, "t": 10 ** 15}}})
     assert set(d["oznaczenia"]) == {"a", "b", "c", "f"} and d["oznaczenia"]["f"]["t"] < (time.time() + 120) * 1000    # zegar z przyszłości
-    assert wyspa.wspolny(tmp_path, "majorka") == {"oznaczenia": {}, "plany": {"t": 0, "lista": []}}
+    assert wyspa.wspolny(tmp_path, "majorka") == {"oznaczenia": {}, "plany": {"t": 0, "lista": []}, "wycieczki": {}}
     wyspa.scal(tmp_path, "majorka", {"plany": {"t": 7, "lista": [{"tytul": "x"}]}})
     assert wyspa.scal(tmp_path, "majorka", {"plany": {"t": 6, "lista": []}})["plany"]["lista"] == [{"tytul": "x"}]
+
+
+@pytest.fixture
+def bez_sieci(monkeypatch):
+    monkeypatch.setattr(wyspa.wycieczki, "prognozy", lambda *a: {})
+
+
+def test_wycieczka_na_kilka_dni(stan, bez_sieci):  # noqa: F811
+    hotel = {"id": "h", "typ": "hotel", "nazwa": "Hotel testowy", "lat": 32.65, "lon": -16.9086}
+    v = {"nazwa": "Madera zimą", "od": "2027-01-10", "do": "2027-01-14", "miejsca": [hotel, {"id": "zle", "lat": "x"}, {"id": "m1", "nazwa": "Punkt", "lat": 32.7, "lon": -16.95}]}
+    w = wyspa.zapisz_wycieczke(stan, "madera", "w1", v)["wycieczki"]["w1"]
+    assert [m["typ"] for m in w["miejsca"]] == ["lotnisko", "hotel", "inne"] and len(w["dni"]) == 5
+    assert [(d["skad"], d["dokad"]) for d in w["dni"]] == [("lotnisko", "h"), ("h", "h"), ("h", "h"), ("h", "h"), ("h", "lotnisko")] and w["dni"][0]["plan"] is None
+    w["dni"][1]["przystanki"] = [{"rodzaj": "szlak", "id": "pr-8"}, {"rodzaj": "wlasne", "id": "m1", "trwa": 30}, {"rodzaj": "miejsce", "id": "mad-3"}, {"rodzaj": "miejsce", "id": "nie-ma"}]
+    o = wyspa.zapisz_wycieczke(stan, "madera", "w1", w, {"godzin": 8, "trudnosc": 3})
+    w = o["wycieczki"]["w1"]
+    p = w["dni"][1]["plan"]
+    assert o["ulozono"] == 2 and [e["id"] for e in p["etapy"]] == ["pr-8", "m1", "mad-3"] and p["etapy"][1]["trwa"] == 30 and p["kosztOsoba"] == 4.5
+    # te same liczby sprawdza PlanTest.kt w aplikacji
+    assert [(e["dojazdMin"], e["dojazdKm"], e["przyjazd"], e["trwa"], e["powrotNaStart"]) for e in p["etapy"]] == [tuple(x) for x in OCZEKIWANE] and p["powrot"] == POWROT
+    szl = [e["id"] for d in w["dni"][1:4] for e in d["plan"]["etapy"] if e["rodzaj"] == "szlak"]
+    assert len(szl) == len(set(szl)) >= 3 and all(d["plan"]["powrot"] <= d["wyjazd"] + 480 for d in w["dni"][2:4])     # bez powtórek i w wybranym czasie
+    assert not w["dni"][0]["przystanki"] and not w["dni"][4]["przystanki"]                                          # przylot i odlot zostają wolne
+    # krótsza wycieczka zachowuje dni, a usunięta znika tu i na telefonie
+    w = wyspa.zapisz_wycieczke(stan, "madera", "w1", {**w, "do": "2027-01-12"})["wycieczki"]["w1"]
+    assert len(w["dni"]) == 3 and w["dni"][1]["przystanki"][0]["id"] == "pr-8"
+    t = wyspa.wspolny(stan.katalog, "madera")["wycieczki"]["w1"]["t"]
+    assert wyspa.scal(stan.katalog, "madera", {"wycieczki": {"w1": {"v": None, "t": t - 1}, "../x": {"v": {}, "t": 5}}})["wycieczki"].keys() == {"w1"}
+    assert wyspa.zapisz_wycieczke(stan, "madera", "w1", None)["wycieczki"] == {} and wyspa.wspolny(stan.katalog, "madera")["wycieczki"]["w1"]["v"] is None
+    for zle in ({"od": "2027-01-10", "do": "2027-01-01"}, {"od": "", "do": ""}, {"od": "2027-01-01", "do": "2027-06-01"}):
+        with pytest.raises(ValueError):
+            wyspa.wycieczki.uporzadkuj("madera", zle)
+
+
+def test_brakujace_wyprawy_z_przegladarki(stan):  # noqa: F811
+    w = stan.podroze_akcja({"akcja": "brakujace"})
+    assert w["brakujace"] == [] and "blad" in stan.podroze_akcja({"akcja": "dodaj-wyprawy", "id": ["x"]})
+    assert "blad" in stan.podroze_akcja({"akcja": "brakujace", "plik": "nie-ma.json"})
+
+
+def test_ulozone_dni_majorki(stan, bez_sieci):  # noqa: F811
+    v = {"od": "2027-03-01", "do": "2027-03-08", "miejsca": [{"id": "h", "typ": "hotel", "nazwa": "Hotel", "lat": 39.5112, "lon": 2.5374}]}
+    o = wyspa.zapisz_wycieczke(stan, "majorka", "w", v, {"godzin": 9, "trudnosc": 3})
+    assert o["ulozono"] == 6 and all(d["plan"]["kosztOsoba"] == 0 for d in o["wycieczki"]["w"]["dni"][1:7]) and o["wycieczki"]["w"]["miejsca"][0]["nazwa"] == "Lotnisko Palma (PMI)"
+
+
+def test_polozenie_z_map_google(monkeypatch):
+    w = wyspa.wycieczki
+    for t, p in (("32.65, -16.91", (32.65, -16.91)), ("https://www.google.com/maps/place/Hotel+Przyk%C5%82ad/@32.64,-16.92,17z/data=!3m1!4b1!4m6!3d32.6431!4d-16.9222", (32.6431, -16.9222)),
+                 ("https://maps.google.com/?q=39.5,2.5", (39.5, 2.5)), ("https://www.google.com/maps/search/?api=1&query=32.7%2C-16.9", (32.7, -16.9)),
+                 ("https://consent.google.com/ml?continue=https://www.google.com/maps/place/x/data%3D!3d32.6!4d-16.8", (32.6, -16.8))):
+        assert w.wspolrzedne(t) == p, t
+    assert w.wspolrzedne("Hotel 5 gwiazdek") is None and w.szukaj("madera", "x") == []
+    assert w.szukaj("madera", "https://www.google.com/maps/place/Hotel+Przyk%C5%82ad/@32.64,-16.92,17z/data=!3d32.6431!4d-16.9222")[0]["nazwa"] == "Hotel Przykład"
+    assert w._mapy_google("https://maps.app.goo.gl/abc") and w._mapy_google("https://www.google.com.br/maps")
+    assert not any(map(w._mapy_google, ("http://127.0.0.1/", "https://google.com.zly.pl/", "https://zly.pl/?google.com", "file:///etc/passwd", "https://goo.gl.zly.pl/")))
+    monkeypatch.setattr(w, "_rozwin", lambda a: (32.7, -16.8) if a == "https://maps.app.goo.gl/abc" else None)
+    assert w.szukaj("madera", "Domek https://maps.app.goo.gl/abc") == [{"nazwa": "Domek", "adres": "32.70000, -16.80000", "lat": 32.7, "lon": -16.8}]
 
 
 def test_status_ifcn():

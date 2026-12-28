@@ -67,6 +67,36 @@ async function otworzPodroze() {
   if (pod.d.ma_dane && !pod.d.import.trwa) pokazRamkePodrozy(); else pokazKonfiguracjePodrozy();
 }
 
+// 🧩 Brakujące wyprawy: program szuka ich w zdjęciach z lokalizacją, śladach GPS i pliku osi czasu, a Ty wybierasz, które dodać.
+window.addEventListener("message", e => {
+  if (e.origin === location.origin && e.source === $("podroze-ramka").contentWindow && e.data && e.data.typ === "podroze-brakujace") brakujaceWyprawy();
+});
+async function brakujaceWyprawy() {
+  if (document.getElementById("brak-okno")) return;
+  const okno = el("dialog", {id: "brak-okno", className: "okno-brak"}), lista = el("div"), plik = el("input", {type: "text", placeholder: "C:\\…\\Timeline.json (opcjonalnie)", id: "brak-plik"});
+  const zamknij = () => { okno.close(); okno.remove(); }, dodaj = przyc("Dodaj zaznaczone", async () => {
+    dodaj.disabled = true; const id = [...lista.querySelectorAll("input:checked")].map(x => x.value);
+    try { const w = await api("/api/podroze", {akcja: "dodaj-wyprawy", id}); pod.d = w; pod.zaladowana = false; zamknij(); toast(`Dodano wyprawy: ${w.dodano}.`); pokazRamkePodrozy(); } catch (e) { toast(e.message); dodaj.disabled = false; }
+  }, "glowny");
+  dodaj.hidden = true;
+  const szukaj = async () => {
+    lista.replaceChildren(el("div", {className: "info", textContent: "⏳ Przeglądam zdjęcia i ślady…"})); dodaj.hidden = true;
+    try {
+      const w = await api("/api/podroze", {akcja: "brakujace", plik: plik.value.trim()});
+      lista.replaceChildren(...w.brakujace.map(b => el("label", {className: "brak-poz"}, el("input", {type: "checkbox", value: b.id, checked: true}), el("span", {}, el("b", {textContent: `${b.ikona} ${b.tytul}`}),
+        el("small", {className: "info", textContent: `${b.od} – ${b.do} · ${b.dni === 1 ? "1 dzień" : b.dni + " dni"} · ${b.zrodlo === "zdjecia" ? `ze zdjęć i śladów GPS (${b.zdjec} zdjęć)` : "z osi czasu Google"}`})))),
+        w.brakujace.length ? "" : el("div", {className: "ok", textContent: "Nie brakuje żadnej wyprawy, którą da się rozpoznać z tych danych."}), ...w.uwagi.map(u => el("div", {className: "info", textContent: u})));
+      dodaj.hidden = !w.brakujace.length;
+    } catch (e) { lista.replaceChildren(el("div", {className: "zle", textContent: e.message})); }
+  };
+  okno.append(el("h3", {textContent: "🧩 Brakujące wyprawy"}), el("div", {className: "info", textContent: "Wyprawa to pobyt dalej niż 100 km od domu. Dotychczasowe wyprawy zostają bez zmian, a poprzedni plik jest zapisywany jako kopia. " +
+      "Jeśli wyjazdu nie ma na liście, dograj jego zdjęcia w Przeglądarce (muszą mieć lokalizację) albo podaj nowy eksport osi czasu: Mapy Google w telefonie → Ustawienia → Twoja oś czasu → Eksportuj."}),
+    lista, wiersz(etyk("Oś czasu"), plik, przyc("Szukaj ponownie", szukaj)), wiersz(dodaj, przyc("Zamknij", zamknij)));
+  okno.addEventListener("cancel", e => { e.preventDefault(); zamknij(); }); document.body.append(okno); okno.showModal();
+  if (pod.d && pod.d.os_czasu) plik.value = pod.d.os_czasu;
+  await szukaj();
+}
+
 // Sekcja Podróży — w zakładce (gdy brak danych) i w Ustawieniach.
 function sekcjaPodrozy(d, odswiez) {
   const s = sekcja("✈ Podróże — dziennik wypraw");
@@ -118,6 +148,8 @@ function sekcjaPodrozy(d, odswiez) {
         if (d.ma_dane && !await oknoTak("Wygenerować wyprawy od nowa?\n\nDotychczasowy plik wypraw zostanie zapisany jako kopia (sample-trips.json.poprzedni).")) return;
         zmien({akcja: "generuj", plik: plikOsi.value.trim(), osm: osm.checked});
       }, "glowny")));
+
+  s.append(wiersz(przyc("🧩 Dodaj brakujące wyprawy", brakujaceWyprawy, "glowny", "Szuka wyjazdów w zdjęciach z lokalizacją, śladach GPS i osi czasu")));
 
   // 🖼 zdjęcia
   s.append(el("h4", {textContent: "Zdjęcia", style: "margin:10px 0 0"}));

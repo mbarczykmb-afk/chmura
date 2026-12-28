@@ -15,13 +15,15 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.materialkolor.PaletteStyle
+import pl.katalogator.madera.R as Czcionki
 import com.materialkolor.rememberDynamicColorScheme
 
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
-private val Kroj = FontFamily(listOf(400, 500, 600, 700).map { Font(R.font.tekst, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it))) })
+private fun kroj(plik: Int) = FontFamily(listOf(400, 500, 600, 700, 800).map { Font(plik, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it))) })
+private val Kroj = kroj(Czcionki.font.tekst); private val Naglowki = kroj(Czcionki.font.bricolage)
 private val Typografia = Typography().let { b ->
     fun TextStyle.k(w: Int? = null) = copy(fontFamily = Kroj, fontWeight = w?.let(::FontWeight) ?: fontWeight)
-    fun TextStyle.n() = copy(fontFamily = Kroj, fontWeight = FontWeight(700), letterSpacing = letterSpacing * 0f, lineHeight = fontSize * 1.2f)
+    fun TextStyle.n() = copy(fontFamily = Naglowki, fontWeight = FontWeight(700), letterSpacing = letterSpacing * 0f, lineHeight = fontSize * 1.2f)
     b.copy(displaySmall = b.displaySmall.n(), headlineLarge = b.headlineLarge.n(), headlineMedium = b.headlineMedium.n(), headlineSmall = b.headlineSmall.n(), titleLarge = b.titleLarge.n(), titleMedium = b.titleMedium.k(600),
         titleSmall = b.titleSmall.k(600), bodyLarge = b.bodyLarge.k(), bodyMedium = b.bodyMedium.k(), bodySmall = b.bodySmall.k(), labelLarge = b.labelLarge.k(600), labelMedium = b.labelMedium.k(600), labelSmall = b.labelSmall.k(600))
 }

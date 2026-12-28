@@ -1,6 +1,9 @@
 package pl.katalogator.telefon
 
 import android.content.ClipData
+import pl.katalogator.madera.BladKatalogatora
+import pl.katalogator.madera.JSON
+import pl.katalogator.madera.Klient
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider

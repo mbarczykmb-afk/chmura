@@ -1,6 +1,8 @@
 package pl.katalogator.telefon
 
 import android.app.*
+import pl.katalogator.madera.BladKatalogatora
+import pl.katalogator.madera.Klient
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent

@@ -12,13 +12,14 @@ import json
 import logging
 import math
 import os
+import shutil
 import threading
 import time
 import urllib.parse
 import urllib.request
 import zipfile
 from collections import Counter
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 from . import miejsca, plik_json, podroze
@@ -161,7 +162,7 @@ def wykryj_dom(zd: list[dict]):
     return (sum(e["lat"] for e in w) / len(w), sum(e["lon"] for e in w) / len(w))
 
 
-def wyprawy_z_zdarzen(zd: list[dict], dom, promien_km: float = PROMIEN_KM) -> list[list[dict]]:
+def wyprawy_z_zdarzen(zd: list[dict], dom, promien_km: float = PROMIEN_KM, min_zdarzen: int = MIN_ZDARZEN) -> list[list[dict]]:
     for e in zd:
         if e["type"] == "place":
             e["dom_km"] = odl_km(dom, (e["lat"], e["lon"]))
@@ -172,7 +173,7 @@ def wyprawy_z_zdarzen(zd: list[dict], dom, promien_km: float = PROMIEN_KM) -> li
     wyprawy, biezaca = [], []
 
     def zamknij():
-        if biezaca and (len(biezaca) >= MIN_ZDARZEN or any(x.get("activityType") == "FLYING" for x in biezaca)):
+        if biezaca and (len(biezaca) >= min_zdarzen or any(x.get("activityType") == "FLYING" for x in biezaca)):
             wyprawy.append(list(biezaca))
     for e in daleko:
         if biezaca:
@@ -235,6 +236,16 @@ def _osm(lat: float, lon: float) -> dict | None:
     except Exception as e:  # noqa: BLE001 — brak sieci / limit: miejsce zostaje z nazwą offline
         LOG.info("OSM: %s", e)
         return None
+
+
+def _wyspa(ev_list: list[dict]) -> str:
+    """Madera albo Majorka, gdy to tam spędzono większość wyprawy."""
+    from .madera import OBSZARY, na_wyspie
+    m = [e for e in ev_list if e["type"] == "place" and not e.get("home")]
+    for w in OBSZARY:
+        if m and sum(na_wyspie(e["lat"], e["lon"], w) for e in m) * 2 > len(m):
+            return w.capitalize()
+    return ""
 
 
 # --- budowa wypraw --------------------------------------------------------------------------------------------------------------
@@ -305,6 +316,8 @@ def zbuduj(wyprawy: list[list[dict]], dom, cache: dict, postep=None, przerwij_fn
             ikona = "📍"
         else:
             cel, odznaka, ikona = "Wyprawa", "Podróż", "🗺️"
+        if w := _wyspa(ev_list):   # „Madera”, a nie „Portugalia (Funchal)”
+            cel, odznaka = w, f"{w} • za granicą"
         tytul = f"{cel} ({MIESIACE[dt0.month - 1].capitalize()} {dt0.year})"
         gradient = GRADIENTY[sum(map(ord, cel)) % len(GRADIENTY)]
 
@@ -367,7 +380,7 @@ def zbuduj(wyprawy: list[list[dict]], dom, cache: dict, postep=None, przerwij_fn
 
 # --- całość -----------------------------------------------------------------------------------------------------------------------
 GENEROWANE = {"id", "title", "destination", "badge", "icon", "gradient", "dates", "startDate", "endDate", "durationDays",
-              "totalKmWalk", "totalKmDrive", "totalKmFlight", "placesCount", "highlights", "days"}
+              "totalKmWalk", "totalKmDrive", "totalKmFlight", "placesCount", "highlights", "days", "zrodlo"}
 
 
 def generuj(katalog, plik: str, osm: bool = False, postep=None, przerwij_fn=None, dom=None) -> dict:
@@ -399,13 +412,19 @@ def generuj(katalog, plik: str, osm: bool = False, postep=None, przerwij_fn=None
     cel = d / "sample-trips.json"
     if cel.is_file():   # dopiski z poprzednich wypraw o tej samej dacie początku
         try:
-            stare = {t.get("startDate"): t for t in (plik_json.czytaj(cel) or {}).get("trips", []) if isinstance(t, dict)}
+            wszystkie = [t for t in (plik_json.czytaj(cel) or {}).get("trips", []) if isinstance(t, dict)]
         except (OSError, ValueError):
-            stare = {}
+            wszystkie = []
+        stare = {t.get("startDate"): t for t in wszystkie}
         for t in trasy:
             s = stare.get(t["startDate"])
             if s:
                 t.update({k: v for k, v in s.items() if k not in GENEROWANE})
+        # plik osi czasu obejmuje tylko swój okres: wyprawy spoza niego i te dodane ze zdjęć zostają
+        od, do = min(e["date"] for e in zd), max(e["date"] for e in zd)
+        trasy += [t for t in wszystkie if t.get("startDate") and not any(_nachodzi(t, n) for n in trasy)
+                  and (t.get("zrodlo") == "zdjecia" or t["startDate"] > do or str(t.get("endDate") or t["startDate"]) < od)]
+        trasy.sort(key=lambda t: t["startDate"], reverse=True)
         try:
             os.replace(cel, d / "sample-trips.json.poprzedni")
         except OSError:
@@ -419,6 +438,141 @@ def generuj(katalog, plik: str, osm: bool = False, postep=None, przerwij_fn=None
     except Exception:  # noqa: BLE001
         LOG.exception("Wyprawy: składanie śladów")
     return {"wyprawy": len(trasy), "zdarzen": len(zd), "dom": dom}
+
+
+# --- brakujące wyprawy: z nowszego pliku osi czasu, zdjęć z lokalizacją i śladów GPS ------------------------------------------------
+def _nachodzi(a: dict, b: dict) -> bool:
+    """Czy to ta sama wyprawa: wspólne co najmniej dwa dni albo połowa krótszej (sam dzień powrotu i wyjazdu to dwie różne)."""
+    try:
+        a0, a1, b0, b1 = (date.fromisoformat(str(x)[:10]) for x in (a["startDate"], a.get("endDate") or a["startDate"], b["startDate"], b.get("endDate") or b["startDate"]))
+    except (KeyError, ValueError):
+        return False
+    wsp_dni = (min(a1, b1) - max(a0, b0)).days + 1
+    return wsp_dni >= 2 or (wsp_dni == 1 and min((a1 - a0).days, (b1 - b0).days) <= 1)
+
+
+def znajdz_os_czasu() -> str:
+    """Najnowszy eksport osi czasu z typowych folderów (Pobrane, Pulpit) — podpowiedź."""
+    pliki = []
+    for f in ("Downloads", "Pobrane", "Desktop", "Pulpit", "OneDrive/Desktop", "OneDrive/Pulpit"):
+        for w in ("Timeline*.json", "O[sś] czasu*.json", "location-history*.json"):
+            try:
+                pliki += [(p.stat().st_mtime, str(p)) for p in (Path.home() / f).glob(w)]
+            except OSError:
+                pass
+    return max(pliki)[1] if pliki else ""
+
+
+def zdarzenia_ze_zdjec(zdjecia, aktywnosci=()) -> list[dict]:
+    """Zdjęcia (data, lat, lon) z jednego miejsca (do 1 km, tego samego dnia) → wizyta; marsz ze śladem GPS → przejście."""
+    wynik: list[dict] = []
+    for data, lat, lon in sorted(z for z in zdjecia if z[0] and len(z[0]) >= 16 and z[1] is not None and z[2] is not None and (z[1] or z[2])):
+        data = data[:19].replace(" ", "T")
+        o = wynik[-1] if wynik else None
+        if o and o["date"] == data[:10] and odl_km((o["lat"], o["lon"]), (lat, lon)) <= 1.0:
+            o["endTime"] = data
+            o["zdjec"] += 1
+        else:
+            wynik.append({"type": "place", "startTime": data, "endTime": data, "date": data[:10], "lat": lat, "lon": lon, "home": False,
+                          "placeId": "", "zdjec": 1})
+    for start, km, typ, slad in aktywnosci:
+        if len(slad) > 1:
+            t0 = str(start)[:19]
+            wynik.append({"type": "activity", "startTime": t0, "endTime": t0, "date": t0[:10], "distanceMeters": km * 1000,
+                          "activityType": "CYCLING" if "ride" in typ.lower() else "WALKING", "startCoords": tuple(slad[0][:2]),
+                          "endCoords": tuple(slad[-1][:2]), "pathPoints": [tuple(p[:2]) for p in slad[::max(1, len(slad) // 300)]]})
+    return sorted(wynik, key=lambda e: e["startTime"])
+
+
+def dom_ze_zdjec(zd: list[dict]):
+    """Okolica, w której zdjęcia powstawały w największej liczbie różnych dni."""
+    dni: dict[tuple, set] = {}
+    for e in zd:
+        if e["type"] == "place":
+            dni.setdefault((round(e["lat"] / 0.2), round(e["lon"] / 0.3)), set()).add(e["date"])
+    if not dni:
+        return None
+    k = max(dni, key=lambda x: len(dni[x]))
+    w = [e for e in zd if e["type"] == "place" and (round(e["lat"] / 0.2), round(e["lon"] / 0.3)) == k]
+    return (sum(e["lat"] for e in w) / len(w), sum(e["lon"] for e in w) / len(w))
+
+
+_znalezione: dict[str, dict] = {}
+
+
+def brakujace(katalog, zdjecia, plik: str = "") -> dict:
+    """Wyprawy, których nie ma w Podróżach. Niczego nie zapisuje: wynik czeka na dodaj()."""
+    d = podroze.folder_danych(katalog)
+    stare = plik_json.czytaj(d / "sample-trips.json") or {}
+    lista = [t for t in (stare.get("trips") if isinstance(stare, dict) else stare) or [] if isinstance(t, dict)]
+    cache = plik_json.czytaj(d / "places_cache.json") or {}
+    dm = stare.get("dom") if isinstance(stare, dict) else None
+    dom = (dm["lat"], dm["lon"]) if dm else None
+    nowe: list[dict] = []
+    uwagi = []
+    plik = str(plik or "").strip().strip('"')
+    if plik:
+        zd = zdarzenia(wczytaj(plik))
+        dom = wykryj_dom(zd) or dom
+        if dom:
+            pewne = [t for t in lista if t.get("zrodlo") != "zdjecia"]
+            nowe += [{**t, "zrodlo": "os-czasu"} for t in zbuduj(wyprawy_z_zdarzen(zd, dom), dom, cache) if not any(_nachodzi(t, s) for s in pewne)]
+        if zd:
+            uwagi.append(f"Plik osi czasu kończy się {max(e['date'] for e in zd)}.")
+    from . import slady
+    akt = [(a["start"], a.get("km") or 0, a.get("typ") or "", slady._wczytaj_slad(katalog, a["zrodlo"], a["id"]))
+           for a in slady._indeks(katalog).values() if a.get("slad")]
+    zd = zdarzenia_ze_zdjec(zdjecia, akt)
+    dom = dom or dom_ze_zdjec(zd)
+    if dom:
+        for g in wyprawy_z_zdarzen(zd, dom, min_zdarzen=1):
+            n, dni = sum(e.get("zdjec", 0) for e in g), len({e["date"] for e in g})
+            if not (n >= 5 and (dni >= 2 or n >= 20) or dni >= 2 and any(e["type"] == "activity" for e in g)):
+                continue   # kilka zdjęć z trasy to nie wyprawa
+            t = zbuduj([g], dom, cache)[0]
+            if not any(_nachodzi(t, s) for s in lista + nowe):
+                nowe.append({**t, "zrodlo": "zdjecia", "zdjec": n})
+    nowe.sort(key=lambda t: t["startDate"], reverse=True)
+    _znalezione.clear()
+    for i, t in enumerate(nowe):
+        t["id"] = f"trip-{t['startDate']}-n{i}-{int(time.time())}"
+        _znalezione[t["id"]] = t
+    ost = max((z[0] for z in zdjecia if z[0]), default="")
+    if ost:
+        uwagi.append(f"Ostatnie zdjęcie z lokalizacją w Przeglądarce: {ost[:10]}.")
+    return {"brakujace": [{"id": t["id"], "tytul": t["title"], "od": t["startDate"], "do": t["endDate"], "dni": t["durationDays"],
+                           "ikona": t["icon"], "zrodlo": t["zrodlo"], "zdjec": t.get("zdjec", 0)} for t in nowe], "uwagi": uwagi, "plik": plik}
+
+
+def dodaj(katalog, idy) -> dict:
+    """Dopisuje znalezione wyprawy. Istniejące zostają bez zmian; wyprawę ze zdjęć zastępuje dokładniejsza z osi czasu."""
+    nowe = [dict(_znalezione[i]) for i in idy or [] if i in _znalezione]
+    if not nowe:
+        return {"blad": "Najpierw wyszukaj brakujące wyprawy."}
+    d = podroze.folder_danych(katalog)
+    d.mkdir(parents=True, exist_ok=True)
+    cel = d / "sample-trips.json"
+    with podroze._blokada:
+        if podroze._import["trwa"]:
+            return {"blad": "Poczekaj, aż skończy się import."}
+        stare = plik_json.czytaj(cel) or {}
+        dane = stare if isinstance(stare, dict) else {"trips": stare}
+        lista = []
+        for t in dane.get("trips") or []:
+            n = next((n for n in nowe if t.get("zrodlo") == "zdjecia" and _nachodzi(t, n)), None)
+            if n:
+                n.update({k: v for k, v in t.items() if k not in GENEROWANE and k != "zdjec"})
+            else:
+                lista.append(t)
+        lista = sorted(lista + nowe, key=lambda t: str(t.get("startDate")), reverse=True)
+        if cel.is_file():
+            shutil.copyfile(cel, d / "sample-trips.json.poprzedni")
+        plik_json.zapisz(cel, {**dane, "trips": lista, "totalTrips": len(lista)}, 1)
+    _znalezione.clear()
+    podroze._licznik.clear()
+    from . import slady
+    slady.zloz(katalog)
+    return {"dodano": len(nowe)}
 
 
 def generuj_w_tle(katalog, plik: str, osm: bool = False) -> dict:

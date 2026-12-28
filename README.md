@@ -174,6 +174,8 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.69.0:** 🧳 **Wycieczki** w Moja Madera i Moja Majorka: plan na kilka dni na komputerze i na telefonie, z lotniskiem, hotelem i własnymi miejscami (nazwa, link z Map Google albo punkt na mapie). Program sam ułoży wolne dni, a każdy punkt ma pinezkę do Map Google; wszystkie naraz pobierzesz jako plik KML. 📍 Zdjęcia przy szlaku są teraz na mapie: najedź na miniaturę, a zobaczysz, gdzie powstała. ✈ Podróże: przycisk **Dodaj brakujące wyprawy** znajduje wyjazdy w zdjęciach z lokalizacją, śladach GPS i nowszym eksporcie osi czasu; dotychczasowe wyprawy zostają. 🏛 Po 10 nowych miejsc historycznych i 10 ciekawostek na każdej wyspie. 🎨 Nowa ikona programu.
+
 **1.68.1:** 📱 Po aktualizacji programu telefon od razu pokazuje nowy wygląd i przyciski (wcześniej nawet przez godzinę używał zapamiętanej strony).
 
 **1.68.0:** 📤 **Wyślij** zaznaczone zdjęcia: na telefonie do WhatsAppa, Messengera czy e-maila, na komputerze przez okno udostępniania Windows albo „Kopiuj” i Ctrl+V w rozmowie. Do wyboru mniejsze kopie bez lokalizacji albo oryginały. 🌴 Nowe zakładki **Moja Madera** i **Moja Majorka**: szlaki, przebyte trasy, ciekawe miejsca, przewodnik, zdjęcia i plan dnia. Oznaczenia tras i plan są wspólne z aplikacjami na telefonie. 📱 Przeglądarka na telefonie: zdjęcia bez kółek i koszy, suwak wielkości miniatur (także dwoma palcami), większe kafelki.

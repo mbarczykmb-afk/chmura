@@ -1,5 +1,6 @@
 package pl.katalogator.telefon
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import androidx.activity.ComponentActivity
@@ -19,6 +20,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -28,54 +31,64 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import pl.katalogator.madera.WyspaActivity
 
 class MainActivity : ComponentActivity() {
+    private var prosba by mutableIntStateOf(0)      // wyspa poprosiła o ustawienia połączenia
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState); enableEdgeToEdge()
-        setContent { Motyw { Glowny(viewModel()) } }
+        if (savedInstanceState == null) sprawdz(intent)
+        setContent { Motyw { Glowny(viewModel(), prosba) } }
     }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); sprawdz(intent) }
+    private fun sprawdz(i: Intent) { if (i.getBooleanExtra(USTAWIENIA, false)) prosba++ }
 }
 
-private enum class Zakladka(val nazwa: String, val ikona: androidx.compose.ui.graphics.vector.ImageVector) { PRZEGLADARKA("Przeglądarka", Icons.Default.PhotoLibrary), PODROZE("Podróże", Icons.Default.TravelExplore), DOGRAJ("Dograj", Icons.Default.Bolt) }
+enum class Zakladka(val nazwa: String, val ikona: ImageVector) { START("Start", Icons.Default.Home), PRZEGLADARKA("Przeglądarka", Icons.Default.PhotoLibrary), PODROZE("Podróże", Icons.Default.TravelExplore), DOGRAJ("Dograj", Icons.Default.Bolt) }
 private enum class Nad { NIC, USTAWIENIA, WYBOR }
 
 /** [strona] podmieniają testy (WebView nie rysuje się w Robolectric). */
 @Composable
-fun Glowny(vm: AppVM, strona: (@Composable (AdresStrony) -> Unit)? = null) {
-    val st by vm.stan.collectAsStateWithLifecycle()
-    var zak by rememberSaveable { mutableStateOf(Zakladka.PRZEGLADARKA) }; var nad by rememberSaveable { mutableStateOf(Nad.NIC) }; var odswiezPrz by rememberSaveable { mutableIntStateOf(0) }
-    var otwarte by remember { mutableStateOf(setOf(zak)) }; var film by remember { mutableStateOf<Pair<View, () -> Unit>?>(null) }
+fun Glowny(vm: AppVM, prosbaUstawien: Int = 0, strona: (@Composable (AdresStrony) -> Unit)? = null) {
+    val st by vm.stan.collectAsStateWithLifecycle(); val ctx = LocalContext.current
+    var wybrana by rememberSaveable { mutableStateOf(Zakladka.START) }; var nad by rememberSaveable { mutableStateOf(Nad.NIC) }; var odswiezPrz by rememberSaveable { mutableIntStateOf(0) }
+    var cel by rememberSaveable { mutableStateOf<Zakladka?>(null) }      // dokąd przejść po połączeniu z komputerem
+    val zak = if (st.polaczony) wybrana else Zakladka.START
+    var otwarte by remember { mutableStateOf(setOf(wybrana)) }; var film by remember { mutableStateOf<Pair<View, () -> Unit>?>(null) }
     val dymek = remember { SnackbarHostState() }
     LaunchedEffect(st.komunikat) { st.komunikat?.let { dymek.showSnackbar(it, duration = SnackbarDuration.Long); vm.przeczytano() } }
-    if (zak == Zakladka.DOGRAJ && st.polaczony) LifecycleResumeEffect(Unit) { vm.sledz(); onPauseOrDispose { } }
+    LaunchedEffect(prosbaUstawien) { if (prosbaUstawien > 0) nad = Nad.USTAWIENIA }
+    if (zak == Zakladka.DOGRAJ) LifecycleResumeEffect(Unit) { vm.sledz(); onPauseOrDispose { } }
     val ustawienia = { nad = Nad.USTAWIENIA }
-    if (!st.polaczony) return Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { EkranPolaczenia(st, vm, null); SnackbarHost(dymek, Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding()); OknoWersji(st, vm) }
+    val przejdz: (Zakladka) -> Unit = { if (st.polaczony || it == Zakladka.START) { wybrana = it; otwarte = otwarte + it } else { cel = it; nad = Nad.USTAWIENIA } }
+    val doStartu = { przejdz(Zakladka.START) }
+    LaunchedEffect(st.polaczony) { cel?.let { if (st.polaczony) { cel = null; nad = Nad.NIC; przejdz(it) } } }
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        val szeroko = maxWidth >= 600.dp
-        val przejdz: (Zakladka) -> Unit = { zak = it; otwarte = otwarte + it }
+        val szeroko = maxWidth >= 600.dp; val pasek = zak != Zakladka.START
         Row(Modifier.fillMaxSize()) {
-            if (szeroko) WideNavigationRail(Modifier.fillMaxHeight()) { Zakladka.entries.forEach { z -> WideNavigationRailItem(railExpanded = false, selected = z == zak, onClick = { przejdz(z) }, icon = { Icon(z.ikona, null) }, label = { Text(z.nazwa) }) } }
-            Scaffold(Modifier.weight(1f), snackbarHost = { SnackbarHost(dymek) }, contentWindowInsets = WindowInsets(0),
+            if (szeroko && pasek) WideNavigationRail(Modifier.fillMaxHeight()) { Zakladka.entries.forEach { z -> WideNavigationRailItem(railExpanded = false, selected = z == zak, onClick = { przejdz(z) }, icon = { Icon(z.ikona, null) }, label = { Text(z.nazwa) }) } }
+            Scaffold(Modifier.weight(1f), snackbarHost = { SnackbarHost(dymek, if (pasek) Modifier else Modifier.navigationBarsPadding()) }, contentWindowInsets = WindowInsets(0),
                 topBar = { if (zak == Zakladka.DOGRAJ) TopAppBar({ Text("Dograj", Modifier.semantics { heading() }) }, actions = { IconButton(ustawienia) { Icon(Icons.Default.Settings, "Połączenie i ustawienia") } }) },
-                bottomBar = { if (!szeroko) ShortNavigationBar { Zakladka.entries.forEach { z -> ShortNavigationBarItem(selected = z == zak, onClick = { przejdz(z) }, icon = { Icon(z.ikona, null) }, label = { Text(z.nazwa, maxLines = 1, softWrap = false) }) } } }) { m ->
+                bottomBar = { if (!szeroko && pasek) ShortNavigationBar { Zakladka.entries.forEach { z -> ShortNavigationBarItem(selected = z == zak, onClick = { przejdz(z) }, icon = { Icon(z.ikona, null) }, label = { Text(z.nazwa, maxLines = 1, softWrap = false) }) } } }) { m ->
                 Column(Modifier.padding(m).fillMaxSize()) {
-                    if (zak == Zakladka.PRZEGLADARKA && st.staryKomputer) Text("Na komputerze działa Katalogator ${st.wersjaKomputera}. Zaktualizuj go do $POTRZEBNA lub nowszego, żeby mieć „Wyślij” i nowy wygląd.",
+                    if (zak == Zakladka.PRZEGLADARKA && st.staryKomputer) Text("Na komputerze działa Katalogator ${st.wersjaKomputera}. Zaktualizuj go do $POTRZEBNA lub nowszego, żeby mieć wszystkie funkcje.",
                         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.tertiaryContainer).statusBarsPadding().padding(16.dp, 10.dp), color = MaterialTheme.colorScheme.onTertiaryContainer, style = MaterialTheme.typography.bodyMedium)
-                Box(Modifier.fillMaxSize()) {
-                    for ((z, a) in listOf(Zakladka.PRZEGLADARKA to PRZEGLADARKA, Zakladka.PODROZE to PODROZE)) if (z in otwarte) key(z) {
-                        Box(Modifier.fillMaxSize().then(if (z == zak) Modifier.then(if (z == Zakladka.PRZEGLADARKA && st.staryKomputer) Modifier else Modifier.statusBarsPadding()).imePadding() else Modifier)) {
-                            if (strona != null) { if (z == zak) strona(a) }
-                            else EkranStrony(vm, a, z == zak && nad == Nad.NIC, if (a == PRZEGLADARKA) odswiezPrz else 0, { v, koniec -> film = if (v != null && koniec != null) v to koniec else null }, ustawienia)
+                    Box(Modifier.fillMaxSize()) {
+                        for ((z, a) in listOf(Zakladka.PRZEGLADARKA to PRZEGLADARKA, Zakladka.PODROZE to PODROZE)) if (z in otwarte && st.polaczony) key(z) {
+                            Box(Modifier.fillMaxSize().then(if (z != zak) Modifier else if (z == Zakladka.PRZEGLADARKA && st.staryKomputer) Modifier.imePadding() else Modifier.statusBarsPadding().imePadding())) {
+                                if (strona != null) { if (z == zak) strona(a) }
+                                else EkranStrony(vm, a, z == zak && nad == Nad.NIC, if (a == PRZEGLADARKA) odswiezPrz else 0, { v, koniec -> film = if (v != null && koniec != null) v to koniec else null }, doStartu, ustawienia)
+                            }
                         }
+                        if (zak == Zakladka.START) EkranStartowy(st, przejdz, { WyspaActivity.otworz(ctx, it) }, ustawienia)
+                        if (zak == Zakladka.DOGRAJ) { BackHandler(onBack = doStartu)
+                            EkranDograj(st, { vm.dograj() }, { vm.przerwijSkan() }, { vm.sledz() }, { odswiezPrz++; przejdz(Zakladka.PRZEGLADARKA) }, { nad = Nad.WYBOR }, vm::przerwijWysylanie) }
                     }
-                    if (zak == Zakladka.DOGRAJ) { BackHandler { przejdz(Zakladka.PRZEGLADARKA) }
-                        EkranDograj(st, { vm.dograj() }, { vm.przerwijSkan() }, { vm.sledz() }, { odswiezPrz++; przejdz(Zakladka.PRZEGLADARKA) }, { nad = Nad.WYBOR }, vm::przerwijWysylanie) }
-                }
                 }
             }
         }
-        if (nad != Nad.NIC) { BackHandler { nad = Nad.NIC }
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { if (nad == Nad.WYBOR) EkranWyboru(st, vm) { nad = Nad.NIC } else EkranPolaczenia(st, vm) { nad = Nad.NIC } } }
+        if (nad != Nad.NIC) { val zamknij = { nad = Nad.NIC; cel = null }; BackHandler(onBack = zamknij)
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { if (nad == Nad.WYBOR) EkranWyboru(st, vm, zamknij) else EkranPolaczenia(st, vm, zamknij) } }
         OknoWersji(st, vm)
         st.przygotowanie?.let { (i, n) -> AlertDialog({}, { TextButton(vm::przerwijUdostepnianie) { Text("Anuluj") } }, title = { Text("Przygotowuję do wysłania") },
             text = { Column { LinearWavyProgressIndicator({ i / n.toFloat() }, Modifier.fillMaxWidth()); Text("$i z $n", Modifier.padding(top = 8.dp)) } }) }
@@ -83,14 +96,13 @@ fun Glowny(vm: AppVM, strona: (@Composable (AdresStrony) -> Unit)? = null) {
     }
 }
 
-/** [wroc] = null: pierwsze uruchomienie, zanim aplikacja pozna komputer. */
 @Composable
-fun EkranPolaczenia(st: Stan, vm: AppVM, wroc: (() -> Unit)?) {
+fun EkranPolaczenia(st: Stan, vm: AppVM, wroc: () -> Unit) {
     var adres by rememberSaveable { mutableStateOf(st.adres.removePrefix("http://").trimEnd('/')) }; var adres2 by rememberSaveable { mutableStateOf(st.adres2.removePrefix("http://").trimEnd('/')) }; var pin by rememberSaveable { mutableStateOf(st.pin) }
     Column(Modifier.fillMaxSize()) {
-        TopAppBar({ Text(if (wroc == null) "Katalogator" else "Połączenie i ustawienia", Modifier.semantics { heading() }) }, navigationIcon = { if (wroc != null) IconButton(wroc) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Wróć") } })
+        TopAppBar({ Text("Połączenie i ustawienia", Modifier.semantics { heading() }) }, navigationIcon = { IconButton(wroc) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Wróć") } })
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(16.dp).widthIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (wroc == null) Text("Zdjęcia i podróże zostają na Twoim komputerze, a telefon łączy się z nim bezpośrednio. Na komputerze otwórz Ustawienia → Telefon, włącz udostępnianie i przepisz stamtąd adres oraz PIN.")
+            if (!st.polaczony) Text("Zdjęcia i podróże zostają na Twoim komputerze, a telefon łączy się z nim bezpośrednio. Na komputerze otwórz Ustawienia → Telefon, włącz udostępnianie i przepisz stamtąd adres oraz PIN.")
             val uri = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false)
             OutlinedTextField(adres, { adres = it }, Modifier.fillMaxWidth(), label = { Text("Adres komputera") }, singleLine = true, supportingText = { Text("Domowy 192.168… albo Tailscale 100.… Port 8765 dopisze się sam.") }, keyboardOptions = uri)
             OutlinedTextField(adres2, { adres2 = it }, Modifier.fillMaxWidth(), label = { Text("Drugi adres (opcjonalnie)") }, singleLine = true, supportingText = { Text("Aplikacja sama wybierze ten, który działa: w domu albo przez Tailscale.") }, keyboardOptions = uri)

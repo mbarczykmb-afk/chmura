@@ -1,0 +1,4 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- folder z wyciętym zdjęciem: ikona jednobarwna (motyw z tapety) -->
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M32,36h14l6,7h24a5,5 0,0 1,5 5v24a5,5 0,0 1,-5 5H32a5,5 0,0 1,-5 -5V41a5,5 0,0 1,5 -5zM36,70h36L61,56l-6,7l-7,-9zM63,52a3.5,3.5 0,1 0,7 0a3.5,3.5 0,1 0,-7 0z" />
+</vector>

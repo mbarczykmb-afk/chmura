@@ -1,6 +1,11 @@
 package pl.katalogator.telefon
 
 import android.app.Application
+import pl.katalogator.madera.BladKatalogatora
+import pl.katalogator.madera.Gospodarz
+import pl.katalogator.madera.JSON
+import pl.katalogator.madera.Klient
+import pl.katalogator.madera.przygotujMapy
 import android.content.Context
 import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
@@ -8,20 +13,29 @@ import androidx.lifecycle.viewModelScope
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.decode.VideoFrameDecoder
+import coil.disk.DiskCache
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.io.File
 
-class Aplikacja : Application(), ImageLoaderFactory {
+class Aplikacja : Application(), ImageLoaderFactory, Gospodarz {
     val ust by lazy { getSharedPreferences("ust", Context.MODE_PRIVATE) }
-    val klient by lazy { Klient(ust.getString("adres", "")!!, ust.getString("token", "")!!, ust.getString("pin", "")!!) { ust.edit().putString("token", it).apply() }.also { it.zapasowy = ust.getString("adres2", "")!! } }
+    override val klient by lazy { Klient(ust.getString("adres", "")!!, ust.getString("token", "")!!, ust.getString("pin", "")!!) { ust.edit().putString("token", it).apply() }.also { it.zapasowy = ust.getString("adres2", "")!! } }
     val wyslane by lazy { Wyslane(filesDir) }
     val wysylacz by lazy { Wysylacz(klient, wyslane) { Galeria.otworz(this, it) } }
-    override fun newImageLoader() = ImageLoader.Builder(this).components { add(VideoFrameDecoder.Factory()) }.crossfade(true).build()
+    override val wersja get() = BuildConfig.VERSION_NAME
+    override fun ustawieniaPolaczenia(ctx: Context) = ctx.startActivity(Intent(ctx, MainActivity::class.java).putExtra(USTAWIENIA, true).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
+    override fun drugiAdres(adres: String) = ust.edit().putString("adres2", adres).apply()
+    override fun onCreate() { super.onCreate(); przygotujMapy(this, wersja) }
+    // miniatury z komputera zostają w telefonie: wyspy pokazują zdjęcia także w górach bez zasięgu
+    override fun newImageLoader() = ImageLoader.Builder(this).okHttpClient { klient.http }.components { add(VideoFrameDecoder.Factory()) }
+        .diskCache { DiskCache.Builder().directory(File(filesDir, "obrazy")).maxSizeBytes(600L shl 20).build() }.respectCacheHeaders(false).crossfade(true).build()
 }
 
-const val POTRZEBNA = "1.68"
+const val USTAWIENIA = "ustawienia"
+const val POTRZEBNA = "1.69"
 fun wersjaPilota(json: String) = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(json).let { (it as kotlinx.serialization.json.JsonObject)["wersja"] as? kotlinx.serialization.json.JsonPrimitive }?.content }.getOrNull().orEmpty()
 
 fun opisBledu(e: Throwable) = when (e) {

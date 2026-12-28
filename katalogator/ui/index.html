@@ -183,6 +183,7 @@ details.reczne summary{cursor:pointer;margin-bottom:6px}
 #strona-ust[hidden]{display:none}
 #podroze-nakladka{position:fixed;inset:0;top:var(--nag,0px);z-index:1500;background:var(--bg);display:flex;flex-direction:column}
 #podroze-nakladka[hidden]{display:none}
+.okno-brak{border:1px solid var(--lin);border-radius:16px;background:var(--panel);color:var(--fg);padding:20px 22px;width:min(620px,94vw);max-height:86vh;overflow:auto}.okno-brak::backdrop{background:rgba(0,0,0,.5)}.okno-brak h3{margin:0 0 6px}.brak-poz{display:flex;gap:11px;align-items:flex-start;padding:9px 4px;border-bottom:1px solid var(--lin)}.brak-poz small{display:block}.okno-brak .wiersz,.okno-brak>div+div{margin-top:12px}
 #wyspa-nakladka{position:fixed;inset:0;top:var(--nag,0px);z-index:1500;background:var(--bg)}#wyspa-nakladka iframe{width:100%;height:100%;border:0;display:block}#wyspa-nakladka[hidden],#wyspa-nakladka iframe[hidden]{display:none}
 #podroze-pasek{display:flex;align-items:center;gap:10px;padding:7px 14px;font-size:13.5px;border-bottom:1px solid var(--lin);background:var(--panel)}
 #podroze-pasek b{color:var(--akc)}
@@ -666,8 +667,8 @@ body.zdalnie #zamknij,body.zdalnie #telefon-btn{display:none}
     <button role="tab" data-tryb="porzadkowanie" title="Porządkowanie: kopiuje lub przenosi pliki do uporządkowanej biblioteki (Rok → Miesiąc → Miejsce)"><i class="ikl" data-ik="porzadek"></i><span class="t"> Porządkowanie</span></button>
     <button role="tab" data-tryb="sprzatanie" title="Sprzątanie na miejscu: duplikaty i śmieci w istniejących folderach — bez kopiowania i bez nowego drzewa"><i class="ikl" data-ik="sprzatanie"></i><span class="t"> Sprzątanie</span></button>
     <button role="tab" data-tryb="podroze" title="Podróże: Twoje wyprawy na mapie — trasy GPS, szczyty, rezerwacje, zdjęcia z biblioteki"><i class="ikl" data-ik="podroze"></i><span class="t"> Podróże</span></button>
-    <button role="tab" data-tryb="madera" title="Moja Madera: szlaki PR ze statusem, przebyte trasy, ciekawe miejsca i przewodnik — to samo co w aplikacji na telefonie">🌴<span class="t"> Moja Madera</span></button>
-    <button role="tab" data-tryb="majorka" title="Moja Majorka: trasy piesze i trailowe, ciekawe miejsca — to samo co w aplikacji na telefonie">🏖<span class="t"> Moja Majorka</span></button>
+    <button role="tab" data-tryb="madera" title="Moja Madera: szlaki PR ze statusem, przebyte trasy, ciekawe miejsca i przewodnik — to samo co w aplikacji na telefonie"><i class="ikl" data-ik="madera"></i><span class="t"> Moja Madera</span></button>
+    <button role="tab" data-tryb="majorka" title="Moja Majorka: trasy piesze i trailowe, ciekawe miejsca — to samo co w aplikacji na telefonie"><i class="ikl" data-ik="majorka"></i><span class="t"> Moja Majorka</span></button>
     <button role="tab" data-tryb="ustawienia" title="Ustawienia: programu, bieżącego projektu, Przeglądarki i zakładek — wszystkie w jednym miejscu, do zmiany"><i class="ikl" data-ik="ustawienia"></i><span class="t"> Ustawienia</span></button>
   </nav>
   <button class="projekt-btn" id="projekt-btn" title="Zmień projekt"><i class="ikl" data-ik="folder"></i> <span id="projekt-nazwa">…</span> ▾</button>

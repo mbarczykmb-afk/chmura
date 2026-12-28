@@ -103,3 +103,55 @@ def test_generowanie_przez_api(tmp_path):
         assert info["ma_dane"] and info["wyprawy"] == 2 and "Gotowe" in info["import"]["komunikat"], info["import"]
     finally:
         serwer.shutdown()
+
+
+def _zdjecia(d0, dni, c, na_dzien=6):
+    return [((d0 + timedelta(days=d, minutes=40 * i)).strftime("%Y-%m-%dT%H:%M:%S"), c[0] + i * 0.02, c[1]) for d in range(dni) for i in range(na_dzien)]
+
+
+def test_brakujace_wyprawy_ze_zdjec_i_nowszej_osi(tmp_path):
+    kat = tmp_path / "dane"
+    p = tmp_path / "Timeline.json"
+    p.write_text(json.dumps(_os_czasu()), encoding="utf-8")
+    wyprawy.generuj(kat, str(p))
+    plik = podroze.folder_danych(kat) / "sample-trips.json"
+    dane = json.loads(plik.read_text(encoding="utf-8"))
+    dane["trips"][0]["bookings"] = ["x"]
+    plik.write_text(json.dumps(dane), encoding="utf-8")
+    funchal = (32.65, -16.91)
+    zdj = [z for d in range(0, 60, 3) for z in _zdjecia(datetime(2025, 11, 1, 12) + timedelta(days=d - 60), 1, DOM, 2)]      # codzienność w domu
+    zdj += _zdjecia(datetime(2025, 12, 14, 9), 7, funchal) + _zdjecia(datetime(2025, 10, 10, 9), 2, (41.9, 12.49))             # Madera brakuje, Rzym już jest
+    zdj += _zdjecia(datetime(2025, 11, 20, 9), 1, (54.35, 18.65), 3) + [(None, 1.0, 1.0), ("2025-12-24T10:00:00", None, None)]  # trzy zdjęcia z trasy
+    w = wyprawy.brakujace(kat, zdj)
+    assert [(x["tytul"], x["od"], x["do"], x["zrodlo"], x["zdjec"]) for x in w["brakujace"]] == [("Madera (Grudzień 2025)", "2025-12-14", "2025-12-20", "zdjecia", 42)]
+    assert len(json.loads(plik.read_text(encoding="utf-8"))["trips"]) == 2                                   # samo szukanie nic nie zmienia
+    assert wyprawy.dodaj(kat, ["zmyślone"]).get("blad")
+    assert wyprawy.dodaj(kat, [w["brakujace"][0]["id"]]) == {"dodano": 1}
+    trips = json.loads(plik.read_text(encoding="utf-8"))["trips"]
+    assert [t["startDate"] for t in trips] == ["2025-12-14", "2025-10-10", "2025-08-01"] and trips[1]["bookings"] == ["x"]
+    assert trips[0]["days"][0]["path"] and trips[0]["durationDays"] == 7 and wyprawy.brakujace(kat, zdj)["brakujace"] == []
+
+    # później przychodzi nowszy eksport osi czasu: dokładniejsza wyprawa zastępuje tę ze zdjęć, dopiski zostają
+    trips[0]["photos"] = [{"id": "f"}]
+    plik.write_text(json.dumps({**dane, "trips": trips}), encoding="utf-8")
+    t = datetime(2025, 12, 14, 6, tzinfo=timezone.utc)
+    nowsza = _os_czasu()["semanticSegments"] + [_ruch(t, 5, DOM, funchal, "FLYING", 3600000)] + [_wizyta(t + timedelta(days=i, hours=6), 5, funchal) for i in range(7)]
+    p.write_text(json.dumps({"semanticSegments": nowsza}), encoding="utf-8")
+    w = wyprawy.brakujace(kat, zdj, str(p))
+    assert [(x["od"], x["zrodlo"]) for x in w["brakujace"]] == [("2025-12-14", "os-czasu")] and "2025-12-20" in w["uwagi"][0]
+    wyprawy.dodaj(kat, [w["brakujace"][0]["id"]])
+    trips = json.loads(plik.read_text(encoding="utf-8"))["trips"]
+    assert len(trips) == 3 and trips[0]["photos"] == [{"id": "f"}] and trips[0]["totalKmFlight"] == 3600
+
+    # plik obejmujący tylko lato nie kasuje jesieni ani zimy
+    p.write_text(json.dumps({"semanticSegments": _os_czasu()["semanticSegments"][:13]}), encoding="utf-8")
+    wyprawy.generuj(kat, str(p))
+    assert [t["startDate"] for t in json.loads(plik.read_text(encoding="utf-8"))["trips"]] == ["2025-12-14", "2025-10-10", "2025-08-01"]
+
+
+def test_ta_sama_wyprawa_czy_dwie():
+    def w(a, b):
+        return {"startDate": a, "endDate": b}
+    assert wyprawy._nachodzi(w("2025-12-14", "2025-12-20"), w("2025-12-15", "2025-12-19"))
+    assert not wyprawy._nachodzi(w("2025-12-14", "2025-12-20"), w("2025-12-20", "2025-12-27"))      # powrót i wyjazd tego samego dnia
+    assert wyprawy._nachodzi(w("2025-12-14", "2025-12-20"), w("2025-12-20", "2025-12-20"))

@@ -357,6 +357,10 @@ function setupEventListeners() {
   });
 
   // Odśwież dane podróży (przycisk)
+  // 🧩 brakujące wyprawy: okno wyszukiwania otwiera program (na telefonie strona nie jest w ramce i przycisku nie ma)
+  const btnBrak = document.getElementById('nowe-brakujace');
+  if (btnBrak && window.parent !== window) { btnBrak.hidden = false; btnBrak.addEventListener('click', () => window.parent.postMessage({ typ: 'podroze-brakujace' }, location.origin)); }
+
   const btnReindexAll = document.getElementById('btn-reindex-all');
   if (btnReindexAll) {
     btnReindexAll.addEventListener('click', async () => {
