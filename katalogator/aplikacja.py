@@ -29,7 +29,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import (__version__, aktualizacje, analiza, duplikaty, dyski, filmy, galeria, indeks, kopia, logi, lokalizacja, most, naprawa, odzyskiwanie, pilot, planista, projekty, przegladarka,
                przychodzace, raport, kategorie, skaner, sprzatanie, stabilnosc, twarze, usuwanie, wykonawca, wysylanie)
-from . import bez_gps, madera, podroze, slady, tresc, wyprawy, wyspa
+from . import bez_gps, madera, podroze, serwis, slady, tresc, wyprawy, wyspa
 from .logi import LOG
 
 UI = Path(__file__).parent / "ui"
@@ -59,6 +59,8 @@ class Stan:
         # wspólny indeks odczytów: Porządkowanie, Sprzątanie i Przeglądarka czytają każdy plik z dysku raz
         indeks.ustaw(Path(katalog) / "wspolny_indeks.db")
         self.przegladarka = przegladarka.Przegladarka(katalog)  # dyski do oglądania, osobna baza
+        self.przegladarka.po_koncu = self._po_dograniu
+        serwis.sledz_zmiany(katalog)
         twarze.KATALOG_MODELI = Path(katalog) / "modele"  # model rozpoznawania twarzy (pobierany raz)
         bez_gps.KATALOG = Path(katalog)  # 📍 zdjęcia bez GPS: ślady, oś czasu Podróży, model GeoCLIP
         tresc.KATALOG_MODELI = Path(katalog) / "modele"  # 🧠 wyszukiwanie po treści (CLIP)
@@ -145,6 +147,16 @@ class Stan:
                           "geotagSource": "exif_camera" if gps else "", "fromLibrary": True})
         return wynik
 
+    def _po_dograniu(self, po: dict | None) -> None:
+        """✈ Zakończone wyjazdy ze świeżo dogranych zdjęć trafiają do Podróży same (można wyłączyć w ustawieniach Podróży)."""
+        if self.podroze_ust().get("auto_wyprawy", True) and po and po.get("nowe"):
+            try:
+                n = wyprawy.dodaj_samo(self.katalog, self.zdjecia_z_gps())
+                if n:
+                    LOG.info("Podróże: dopisano wyprawy po dograniu zdjęć: %s", n)
+            except Exception:  # noqa: BLE001 — dodatek po skanie nie może go zepsuć
+                LOG.exception("Podróże: automatyczne wyprawy")
+
     def zdjecia_z_gps(self) -> list[tuple]:
         """(data, lat, lon) zdjęć i filmów z Przeglądarki, z których powstają brakujące wyprawy."""
         db = self.przegladarka.galeria._db()
@@ -179,7 +191,7 @@ class Stan:
 
     def podroze_info(self) -> dict:
         return {**podroze.stan(self.katalog, self.podroze_ust(), self.podroze_korzenie()), "slady": slady.stan(self.katalog),
-                "os_czasu": wyprawy.znajdz_os_czasu(), "podroze_telefon": bool(self.podroze_ust().get("podroze_telefon")),
+                "os_czasu": wyprawy.znajdz_os_czasu(), "auto_wyprawy": bool(self.podroze_ust().get("auto_wyprawy", True)), "podroze_telefon": bool(self.podroze_ust().get("podroze_telefon")),
                 "madera": {**madera.stan(self.katalog), "telefon": bool(self.podroze_ust().get("madera_telefon"))}}
 
     def podroze_akcja(self, dane: dict) -> dict:
@@ -195,6 +207,8 @@ class Stan:
             ust["korzenie"] = nowe
         if "madera_telefon" in dane:
             ust["madera_telefon"] = bool(dane["madera_telefon"])
+        if "auto_wyprawy" in dane:
+            ust["auto_wyprawy"] = bool(dane["auto_wyprawy"])
         if "podroze_telefon" in dane:
             ust["podroze_telefon"] = bool(dane["podroze_telefon"])
         if ust != self.podroze_ust():
@@ -221,6 +235,17 @@ class Stan:
         elif akcja == "dodaj-wyprawy":
             w = wyprawy.dodaj(self.katalog, dane.get("id") or [])
             return w if "blad" in w else {**self.podroze_info(), **w}
+        elif akcja == "usun-wyprawe":
+            w = wyprawy.usun(self.katalog, str(dane.get("id") or ""))
+            return w if "blad" in w else {**self.podroze_info(), **w}
+        elif akcja == "nazwa-wyprawy":
+            w = wyprawy.nazwij(self.katalog, str(dane.get("id") or ""), str(dane.get("tytul") or ""))
+            if "blad" in w:
+                return w
+        elif isinstance(dane.get("koszty"), dict):
+            w = wyprawy.zapisz_koszty(self.katalog, dane["koszty"])
+            if "blad" in w:
+                return w
         elif akcja == "przerwij-generowanie":
             wyprawy.przerwij()
         elif akcja == "przewodnik":   # 🌴 PDF z przewodnikiem po Maderze → miejsca dla aplikacji na telefon
@@ -1981,6 +2006,10 @@ def _handler(stan: Stan, token: str, zamknij):
                                      "foldery": len(prz.get("foldery") or [])},
                     "kopia": stan.kopia_info(), "most": stan.most_info(),
                     "zdalna": ust.get("zdalna_biblioteka") or ""})
+            if u.path == "/api/diagnostyka":
+                return self._wyslij({"kontrole": serwis.diagnostyka(stan)})
+            if u.path == "/api/historia-ustawien":
+                return self._wyslij({"historia": serwis.historia_opis(stan.katalog)})
             if u.path == "/api/podroze":
                 return self._wyslij(stan.podroze_info())
             if u.path.startswith("/api/wyspa"):   # 🌴 zakładki Moja Madera / Moja Majorka
@@ -2156,6 +2185,18 @@ def _handler(stan: Stan, token: str, zamknij):
                                     kod=HTTPStatus.BAD_REQUEST if blad else HTTPStatus.OK)
             if u.path == "/api/kopia/problem":
                 w = stan.kopia_problem(str(dane.get("sciezka") or ""), str(dane.get("akcja") or ""))
+                return self._wyslij(w, kod=HTTPStatus.BAD_REQUEST if "blad" in w else HTTPStatus.OK)
+            if u.path == "/api/kopia-ustawien":   # 💾 plik z ustawieniami: bez PIN-ów i kluczy
+                import base64
+                if "przywroc" in dane:
+                    try:
+                        w = serwis.przywroc(stan.katalog, base64.b64decode(str(dane["przywroc"]).split(",")[-1]))
+                    except ValueError:
+                        w = {"blad": "To nie jest kopia ustawień Katalogatora."}
+                    return self._wyslij(w, kod=HTTPStatus.BAD_REQUEST if "blad" in w else HTTPStatus.OK)
+                return self._wyslij({"zip": base64.b64encode(serwis.kopia(stan.katalog, dane.get("okno"))).decode()})
+            if u.path == "/api/historia-ustawien":
+                w = serwis.cofnij(stan.katalog, str(dane.get("cofnij") or ""))
                 return self._wyslij(w, kod=HTTPStatus.BAD_REQUEST if "blad" in w else HTTPStatus.OK)
             if u.path == "/api/autostart":
                 blad = ustaw_autostart(bool(dane.get("wlacz")))

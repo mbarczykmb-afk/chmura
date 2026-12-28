@@ -10,6 +10,7 @@ prądu może zostawić plik w połowie zapisu. Zasady:
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 import time
@@ -40,9 +41,27 @@ def czytaj(plik: Path, proby: int = 6):
         return None
 
 
+PO_ZAPISIE: dict = {}   # {folder danych: funkcja(plik, stare, nowe)} — historia zmian ustawień (serwis.py)
+
+
 def zapisz(plik: Path, dane, wciecie: int | None = 2) -> None:
     plik = Path(plik)
-    tekst = json.dumps(dane, ensure_ascii=False, indent=wciecie)
+    if not PO_ZAPISIE:
+        return _zapisz_plik(plik, json.dumps(dane, ensure_ascii=False, indent=wciecie))
+    with BLOKADA:
+        try:
+            stare = czytaj(plik) if plik.stat().st_size < 2 << 20 else None
+        except (OSError, ValueError):
+            stare = None
+        _zapisz_plik(plik, json.dumps(dane, ensure_ascii=False, indent=wciecie))
+        for f in list(PO_ZAPISIE.values()) if stare is not None else ():
+            try:
+                f(plik, stare, dane)
+            except Exception:  # noqa: BLE001 — historia jest dodatkiem, zapis już się udał
+                logging.getLogger("katalogator.ustawienia").exception("Historia ustawień")
+
+
+def _zapisz_plik(plik: Path, tekst: str) -> None:
     with BLOKADA:
         tmp = plik.with_name(f"{plik.name}.{threading.get_ident()}.tmp")
         with open(tmp, "w", encoding="utf-8") as f:

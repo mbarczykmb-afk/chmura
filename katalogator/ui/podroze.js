@@ -69,7 +69,12 @@ async function otworzPodroze() {
 
 // 🧩 Brakujące wyprawy: program szuka ich w zdjęciach z lokalizacją, śladach GPS i pliku osi czasu, a Ty wybierasz, które dodać.
 window.addEventListener("message", e => {
-  if (e.origin === location.origin && e.source === $("podroze-ramka").contentWindow && e.data && e.data.typ === "podroze-brakujace") brakujaceWyprawy();
+  if (e.origin !== location.origin || e.source !== $("podroze-ramka").contentWindow || !e.data) return;
+  if (e.data.typ === "podroze-brakujace") brakujaceWyprawy();
+  if (e.data.typ === "podroze-usun") oknoTak(`Usunąć wyprawę „${e.data.tytul}”?\n\nZdjęcia i ślady GPS zostają. Automat nie doda jej drugi raz.`, {ok: "Usuń"}).then(async t => { if (!t) return;
+    try { pod.d = await api("/api/podroze", {akcja: "usun-wyprawe", id: e.data.id}); pod.zaladowana = false; pokazRamkePodrozy(); toast("Usunięto wyprawę."); } catch (x) { toast(x.message); } });
+  if (e.data.typ === "podroze-nazwa") api("/api/podroze", {akcja: "nazwa-wyprawy", id: e.data.id, tytul: e.data.tytul}).then(() => toast("Zapisano nazwę."), x => toast(x.message));
+  if (e.data.typ === "podroze-koszty") api("/api/podroze", {koszty: e.data.koszty}).catch(x => toast(x.message));
 });
 async function brakujaceWyprawy() {
   if (document.getElementById("brak-okno")) return;
@@ -150,6 +155,8 @@ function sekcjaPodrozy(d, odswiez) {
       }, "glowny")));
 
   s.append(wiersz(przyc("🧩 Dodaj brakujące wyprawy", brakujaceWyprawy, "glowny", "Szuka wyjazdów w zdjęciach z lokalizacją, śladach GPS i osi czasu")));
+  const auto = el("input", {type: "checkbox", id: "podroze-auto", checked: !!d.auto_wyprawy}); auto.onchange = () => zmien({auto_wyprawy: auto.checked}, auto.checked ? "Zakończone wyjazdy będą dopisywać się same." : "Wyłączono.");
+  s.append(wiersz(el("label", {}, auto, " Po dograniu zdjęć dopisuj zakończone wyjazdy samodzielnie")));
 
   // 🖼 zdjęcia
   s.append(el("h4", {textContent: "Zdjęcia", style: "margin:10px 0 0"}));

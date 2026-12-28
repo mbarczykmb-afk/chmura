@@ -34,7 +34,9 @@ async function otworzUstawienia(czesc) {
 const ustOtwarte = () => !$("strona-ust").hidden;
 async function rysujStroneUstawien() {
   rysujUstProjekt(); rysujUstZakl();
+  rysujKontrole(false);
   await Promise.all([rysujUstawienia(), rysujUstPrzeg(), rysujUstPodroze()]);
+  szukajUstawien();
 }
 async function rysujUstawienia() {
   let d;
@@ -55,6 +57,9 @@ async function rysujUstawienia() {
                       trybStartu() === m ? "akt" : ""));
   }
   t.append(sekcja("🏠 Po uruchomieniu", wiersz(el("span", {className: "info", textContent: "Co pokazać zaraz po starcie programu"}), segS)));
+
+  t.append(sekcja("🧒 Tryb prosty", pole("Pokazuj tylko najważniejsze: Przeglądarka, Sprzątanie, Podróże i wyspy. Porządkowanie, projekty i dostęp z internetu są schowane, nic się nie kasuje",
+    document.documentElement.hasAttribute("data-prosty"), async v => ustawProsty(v))));
 
   // 🚀 start
   if (d.autostart_mozliwy) t.append(sekcja("🚀 Start",
@@ -83,7 +88,7 @@ async function rysujUstawienia() {
            }))));
 
   // 🌍 most do domu (ten komputer w domu) i zdalna biblioteka (komputer w pracy)
-  t.append(sekcjaMostu(d.most), sekcjaZdalnej(d.zdalna));
+  const zaaw = [sekcjaMostu(d.most), sekcjaZdalnej(d.zdalna)]; zaaw.forEach(x => x.classList.add("zaaw")); t.append(...zaaw);
 
   // ⟳ aktualizacje
   t.append(sekcja("⟳ Aktualizacje",
@@ -93,7 +98,7 @@ async function rysujUstawienia() {
            przyc("Sprawdź teraz", () => sprawdzAktualizacje(true)))));
 
   // 💾 kopia zapasowa
-  t.append(await sekcjaKopii(d.kopia));
+  t.append(await sekcjaKopii(d.kopia), sekcjaPlikuUstawien(), await sekcjaHistorii());
   strona.scrollTop = przewin;
 }
 

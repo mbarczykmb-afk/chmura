@@ -281,7 +281,7 @@ def dane(stan, wyspa: str) -> dict:
                 **st["szlaki"].get(s.get("ref"), {}), "linie": s["punkty"], "przejscie": prz[s["id"]], "reczne": (wsp["oznaczenia"].get(s["id"]) or {}).get("v")}
     return {"wyspa": wyspa, "status": st["pobrano"], "pr": [szlak(s) for s in d["pr"]], "inne": [szlak(s) for s in d["inne"]],
             "miejsca": miejsca(wyspa), "wyprawy": [{k: t[k] for k in ("id", "tytul", "od", "do")} for t in wyp["wyprawy"]],
-            "zbior": z, "zdjecia": zdj, "przewodnik": madera.miejsca(kat, wyspa)["miejsca"], "plany": wsp["plany"], "wycieczki": _aktywne(wsp), "lotnisko": wycieczki.LOTNISKA[wyspa]}
+            "zbior": z, "zdjecia": zdj, "przewodnik": madera.miejsca(kat, wyspa)["miejsca"], "plany": wsp["plany"], "wycieczki": _aktywne(wsp, wyspa), "lotnisko": wycieczki.LOTNISKA[wyspa]}
 
 
 def przy_szlaku(stan, wyspa: str, id_: str) -> dict:
@@ -296,8 +296,15 @@ def oznacz(stan, wyspa: str, id_: str, v) -> None:
 
 
 # --- wycieczki: plan na kilka dni ------------------------------------------------------------------------------------------
-def _aktywne(wsp: dict) -> dict:
-    return {k: x["v"] for k, x in wsp["wycieczki"].items() if x.get("v")}
+def _aktywne(wsp: dict, wyspa: str) -> dict:
+    wynik = {}
+    for k, x in wsp["wycieczki"].items():
+        if x.get("v"):
+            try:
+                wynik[k] = wycieczki.uzupelnij(wyspa, x["v"])
+            except (ValueError, TypeError, AttributeError) as e:   # niepełna wycieczka nie może zatrzymać całej zakładki
+                LOG.warning("Wycieczka %s pominięta: %s", k, e)
+    return wynik
 
 
 def planer(stan, wyspa: str, od: str, do: str) -> wycieczki.Planer:
@@ -317,4 +324,4 @@ def zapisz_wycieczke(stan, wyspa: str, id_: str, v: dict | None, uloz: dict | No
             n = wycieczki.wypelnij(p, w, uloz, str(uloz.get("dzien") or ""))
         v = wycieczki.policz(p, w)
     wsp = scal(stan.katalog, wyspa, {"wycieczki": {id_: {"v": v, "t": int(time.time() * 1000)}}})
-    return {"wycieczki": _aktywne(wsp), "ulozono": n}
+    return {"wycieczki": _aktywne(wsp, wyspa), "ulozono": n}

@@ -21,7 +21,7 @@ import java.io.IOException
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
-val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true }
+val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; encodeDefaults = true }      // komputer dostaje komplet pól
 
 /** Aplikacja, w której mieszkają wyspy: wspólne połączenie z komputerem i ekran jego ustawień. */
 interface Gospodarz { val klient: Klient; val wersja: String; fun ustawieniaPolaczenia(ctx: Context); fun drugiAdres(adres: String) {} }

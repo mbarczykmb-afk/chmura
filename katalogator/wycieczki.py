@@ -383,3 +383,19 @@ def szukaj(wyspa: str, tekst: str) -> list[dict]:
                     for x in json.loads(r.read(1 << 20))]
     except (OSError, ValueError, KeyError) as e:
         raise ValueError(f"Nie udało się wyszukać miejsca ({e}). Możesz wkleić link albo współrzędne z Map Google.") from e
+
+
+def uzupelnij(wyspa: str, v: dict) -> dict:
+    """Wycieczka zapisana na telefonie: aplikacja pomija pola z wartością domyślną, a strona oczekuje kompletu."""
+    w = uporzadkuj(wyspa, v)
+    m = {x["id"]: x for x in w["miejsca"]}
+    plany = {d.get("data"): d.get("plan") for d in v.get("dni") or [] if isinstance(d, dict)}
+    for d in w["dni"]:
+        p = plany.get(d["data"])
+        if not isinstance(p, dict) or not d["przystanki"]:
+            d["plan"] = None
+            continue
+        etapy = [{"dojazdMin": 0, "dojazdKm": 0, "przyjazd": 0, "trwa": 0, "uwaga": "", "powrotNaStart": 0, **e} for e in p.get("etapy") or []]
+        d["plan"] = {"tytul": "", "opis": "", "powrotDojazd": 0, "powrot": 0, "kosztOsoba": 0, "prefs": {}, "rady": [], "ostrzezenia": [], "zrodlo": "", "pogoda": "",
+                     **{k: {n: m[d[k]][n] for n in ("nazwa", "lat", "lon")} for k in ("skad", "dokad")}, **p, "etapy": etapy}
+    return w

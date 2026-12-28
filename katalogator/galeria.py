@@ -2326,7 +2326,7 @@ class SerwerGalerii:
             # klucz mostu / PIN albo otwiera dostęp z internetu (most, zdalna pomoc), autostart, kopia, odzyskiwanie
             ZABRONIONE = ("/api/zamknij", "/api/wyspa", "/api/aktualizacja/instaluj", "/api/podroze", "/api/most", "/api/telefon",
                           "/api/ustawienia-programu", "/api/zdalna", "/api/autostart", "/api/kopia", "/api/odzysk",
-                          "/api/twarze/silnik", "/api/projekty/usun")
+                          "/api/twarze/silnik", "/api/projekty/usun", "/api/kopia-ustawien", "/api/historia-ustawien", "/api/diagnostyka", "/api/reguly")
 
             def _pelny(self):
                 return s.pilot.pelny() if s.pilot is not None else None

@@ -970,6 +970,7 @@ function saveTripTitleEdit() {
   const newTitle = inputEditTitle.value.trim();
   if (newTitle) {
     trip.title = newTitle;
+    if (window.parent !== window) window.parent.postMessage({ typ: 'podroze-nazwa', id: trip.id, tytul: newTitle }, location.origin);   // zapis w danych programu
     document.getElementById('detail-title').textContent = newTitle;
     document.getElementById('breadcrumb-title').textContent = newTitle;
     formEditTitle.classList.add('hidden');

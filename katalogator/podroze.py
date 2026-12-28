@@ -24,7 +24,7 @@ UI_PODROZE = Path(__file__).parent / "ui" / "podroze"
 
 # Pliki danych aplikacji (serwowane z folderu danych); sample-trips.json to jedyny obowiązkowy
 DANE_PLIKI = ("sample-trips.json", "sample-data.js", "user-photos-index.js", "matched_user_photos.json",
-              "user_photos_dec2025.json", "user_photos_zakopane.json", "places_cache.json", "sample-madera.json")
+              "user_photos_dec2025.json", "user_photos_zakopane.json", "places_cache.json", "sample-madera.json", "koszty.json")
 ZDJECIA = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp",
            ".gif": "image/gif", ".bmp": "image/bmp"}   # bez SVG: otwarty wprost mógłby uruchomić skrypt
 _TYPY_STATYCZNE = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",

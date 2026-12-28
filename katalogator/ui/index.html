@@ -183,6 +183,9 @@ details.reczne summary{cursor:pointer;margin-bottom:6px}
 #strona-ust[hidden]{display:none}
 #podroze-nakladka{position:fixed;inset:0;top:var(--nag,0px);z-index:1500;background:var(--bg);display:flex;flex-direction:column}
 #podroze-nakladka[hidden]{display:none}
+#ust-szukaj{border:1px solid var(--lin);background:var(--panel);color:var(--fg);border-radius:10px;padding:9px 12px;font:inherit;width:100%}
+.kontrola{display:grid;grid-template-columns:22px 1fr;gap:3px 10px;padding:9px 2px;border-bottom:1px solid var(--lin)}.kontrola i{width:12px;height:12px;border-radius:50%;margin-top:5px;background:#16a34a}.kontrola.k-uwaga i{background:#d97706}.kontrola.k-blad i{background:#dc2626}.kontrola small{grid-column:2;color:var(--mut)}
+[data-prosty] .tryby [data-tryb=porzadkowanie],[data-prosty] #projekt-btn,[data-prosty] .zaaw,[data-prosty] #ust-g-projekt,[data-prosty] #ust-g-zakl,[data-prosty] .ust-spis a[href="#ust-g-projekt"],[data-prosty] .ust-spis a[href="#ust-g-zakl"]{display:none!important}
 .okno-brak{border:1px solid var(--lin);border-radius:16px;background:var(--panel);color:var(--fg);padding:20px 22px;width:min(620px,94vw);max-height:86vh;overflow:auto}.okno-brak::backdrop{background:rgba(0,0,0,.5)}.okno-brak h3{margin:0 0 6px}.brak-poz{display:flex;gap:11px;align-items:flex-start;padding:9px 4px;border-bottom:1px solid var(--lin)}.brak-poz small{display:block}.okno-brak .wiersz,.okno-brak>div+div{margin-top:12px}
 #wyspa-nakladka{position:fixed;inset:0;top:var(--nag,0px);z-index:1500;background:var(--bg)}#wyspa-nakladka iframe{width:100%;height:100%;border:0;display:block}#wyspa-nakladka[hidden],#wyspa-nakladka iframe[hidden]{display:none}
 #podroze-pasek{display:flex;align-items:center;gap:10px;padding:7px 14px;font-size:13.5px;border-bottom:1px solid var(--lin);background:var(--panel)}
@@ -712,10 +715,14 @@ body.zdalnie #zamknij,body.zdalnie #telefon-btn{display:none}
 
 <div id="strona-ust" hidden>
   <nav class="ust-spis" aria-label="Części ustawień">
+    <input type="search" id="ust-szukaj" placeholder="Szukaj w ustawieniach" aria-label="Szukaj w ustawieniach">
+    <a href="#ust-g-dziala">Czy wszystko działa</a>
     <a href="#ust-g-program">Program</a><a href="#ust-g-projekt">Projekt</a><a href="#ust-g-przeg">Przeglądarka</a>
     <a href="#ust-g-zakl">Porządkowanie i Sprzątanie</a><a href="#ust-g-podroze">Podróże</a>
   </nav>
   <div class="ust-kol">
+    <div id="ust-brak" class="pusto" hidden>Nie ma takiego ustawienia.</div>
+    <section class="ust-grupa" id="ust-g-dziala"><h2>Czy wszystko działa</h2><div class="ust" id="ust-dziala"></div></section>
     <section class="ust-grupa" id="ust-g-program"><h2>Program</h2>
       <p class="opis">Dotyczy całego Katalogatora, niezależnie od projektu.</p>
       <div class="ust" id="ust-tresc">Wczytuję…</div></section>
@@ -1288,7 +1295,7 @@ function rysujPasekZadania() {
   document.title = (proc === null ? "" : Math.floor(proc) + "% · ") + b.tytul + " — " + tytulProjektu;
 }
 window.addEventListener("focus", () => { gotoweWTle = false; if (!stan.biezace) document.title = tytulProjektu; });
-$("pz-przerwij").onclick = () => api("/api/przerwij", {});
+$("pz-przerwij").onclick = () => przerwijZadanie();
 
 // ---------- przeglądarka biblioteki (oś czasu + mapa) ----------
 // Biblioteka / Przeglądarka otwiera się pod nagłówkiem — przełącznik trybów zostaje widoczny
@@ -1556,7 +1563,7 @@ $("skanuj-szybko").onclick = async () => {   // ⚡ tylko foldery ze zmienioną 
   try { stan = await api("/api/skanuj", {szybko: true}); bylSkan = true; rysuj(); }
   catch (e) { $("komunikat").className = "komunikat blad"; $("komunikat").textContent = e.message; }
 };
-$("przerwij").onclick = () => api("/api/przerwij", {});
+$("przerwij").onclick = () => przerwijZadanie();
 $("odswiez").onclick = pokazRaport;
 $("zamknij").onclick = async () => {
   if (stan.skan && stan.skan.trwa && !await oknoTak("Skan trwa. Przerwać i zamknąć? Postęp zostanie zapisany.")) return;
@@ -1644,7 +1651,7 @@ function rysujZadanie(nazwa, kontener) {
       <div class="gdzie"></div><div class="wiersz" style="margin-top:8px;justify-content:space-between;align-items:center">
       <span class="gdzie">${z.bajty ? rozmiar(z.bajty) : ""}</span><button class="maly">Przerwij</button></div></div>`;
     el.querySelector(".gdzie").textContent = z.etap || "";
-    el.querySelector("button").onclick = () => api("/api/przerwij", {});
+    el.querySelector("button").onclick = () => przerwijZadanie();
   } else if (z.komunikat) {
     el.innerHTML = `<div class="komunikat ${z.blad ? "blad" : "ok"}"></div>`;
     el.firstChild.textContent = z.komunikat + (z.blad ? " " + z.blad : "");
@@ -1769,7 +1776,13 @@ $("szukaj-dup").onclick = async () => {
   try { stan = await api("/api/duplikaty/szukaj", {}); bylDup = true; rysuj(); }
   catch (e) { $("komunikat-dup").className = "komunikat blad"; $("komunikat-dup").textContent = e.message; }
 };
-$("przerwij-dup").onclick = () => api("/api/przerwij", {});
+$("przerwij-dup").onclick = () => przerwijZadanie();
+// Pytanie przed przerwaniem: jedno przypadkowe kliknięcie nie zatrzyma wielogodzinnej pracy
+async function przerwijZadanie() {
+  const b = stan.biezace, przenosi = b && /porzad|wykon|przenos|cofa/i.test(`${b.nazwa} ${b.etap || ""}`);
+  if (await oknoTak(przenosi ? "Przerwać przenoszenie plików?\n\nPliki już przeniesione zostaną na nowych miejscach, a reszta tam, gdzie jest teraz. Nic nie zginie, dokończysz później tym samym przyciskiem."
+    : "Przerwać bieżące zadanie?\n\nTo, co już zrobione, zostaje. Następnym razem program dokończy resztę.", {ok: "Przerwij", anuluj: "Pracuj dalej"})) api("/api/przerwij", {});
+}
 const trwaleDup = () => $("dup-trwale").checked;
 try { $("dup-trwale").checked = localStorage.getItem("katalogator_dup_trwale") === "1"; } catch (e) { /* bez pamięci */ }
 $("dup-trwale").onchange = () => {
@@ -1896,6 +1909,7 @@ function rysujDup() {
 <script src="/ui/pomoc.js"></script>
 <script src="/ui/pomocnik.js"></script>
 <script src="/ui/ustawienia.js"></script>
+<script src="/ui/ustawienia-serwis.js"></script>
 <script src="/ui/podroze.js"></script>
 <script src="/ui/odzysk.js"></script>
 </body>

@@ -93,6 +93,20 @@ def test_wycieczka_na_kilka_dni(stan, bez_sieci):  # noqa: F811
             wyspa.wycieczki.uporzadkuj("madera", zle)
 
 
+def test_wycieczka_z_telefonu_ma_wszystkie_pola(stan, bez_sieci):  # noqa: F811
+    """Aplikacja 1.0.0 pomija w JSON pola z wartością domyślną (puste przystanki, „inne”, wyjazd 9:00) — strona ich potrzebuje."""
+    dz = {"data": "2027-01-11", "skad": "lotnisko", "dokad": "lotnisko", "przystanki": [{"rodzaj": "szlak", "id": "pr-8"}],
+          "plan": {"tytul": "x", "etapy": [{"rodzaj": "szlak", "id": "pr-8", "nazwa": "PR", "lat": 32.7, "lon": -16.7}], "prefs": {}}}
+    v = {"nazwa": "Z telefonu", "od": "2027-01-10", "do": "2027-01-12", "miejsca": [{"id": "lotnisko", "typ": "lotnisko", "nazwa": "L", "lat": 32.69, "lon": -16.77}, {"id": "a", "nazwa": "A", "lat": 32.7, "lon": -16.9}],
+         "dni": [{"data": "2027-01-10"}, dz]}
+    wyspa.scal(stan.katalog, "madera", {"wycieczki": {"w": {"v": v, "t": 5}, "zepsuta": {"v": {"od": "x"}, "t": 5}}})
+    w = wyspa.dane(stan, "madera")["wycieczki"]
+    assert list(w) == ["w"] and w["w"]["osob"] == 2 and [m["typ"] for m in w["w"]["miejsca"]] == ["lotnisko", "inne"]
+    assert [(d["wyjazd"], len(d["przystanki"])) for d in w["w"]["dni"]] == [(540, 0), (540, 1), (540, 0)] and w["w"]["dni"][0]["plan"] is None
+    p = w["w"]["dni"][1]["plan"]
+    assert p["ostrzezenia"] == [] and p["kosztOsoba"] == 0 and p["etapy"][0]["dojazdMin"] == 0 and p["skad"]["nazwa"] == "L"
+
+
 def test_brakujace_wyprawy_z_przegladarki(stan):  # noqa: F811
     w = stan.podroze_akcja({"akcja": "brakujace"})
     assert w["brakujace"] == [] and "blad" in stan.podroze_akcja({"akcja": "dodaj-wyprawy", "id": ["x"]})

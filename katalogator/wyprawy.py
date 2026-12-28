@@ -19,7 +19,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 from collections import Counter
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from . import miejsca, plik_json, podroze
@@ -420,6 +420,7 @@ def generuj(katalog, plik: str, osm: bool = False, postep=None, przerwij_fn=None
             s = stare.get(t["startDate"])
             if s:
                 t.update({k: v for k, v in s.items() if k not in GENEROWANE})
+                t["title"] = s.get("wlasnyTytul") or t["title"]
         # plik osi czasu obejmuje tylko swój okres: wyprawy spoza niego i te dodane ze zdjęć zostają
         od, do = min(e["date"] for e in zd), max(e["date"] for e in zd)
         trasy += [t for t in wszystkie if t.get("startDate") and not any(_nachodzi(t, n) for n in trasy)
@@ -530,8 +531,14 @@ def brakujace(katalog, zdjecia, plik: str = "") -> dict:
             if not (n >= 5 and (dni >= 2 or n >= 20) or dni >= 2 and any(e["type"] == "activity" for e in g)):
                 continue   # kilka zdjęć z trasy to nie wyprawa
             t = zbuduj([g], dom, cache)[0]
-            if not any(_nachodzi(t, s) for s in lista + nowe):
-                nowe.append({**t, "zrodlo": "zdjecia", "zdjec": n})
+            t = {**t, "zrodlo": "zdjecia", "zdjec": n}
+            stara = next((s for s in lista if _nachodzi(t, s)), None)
+            if stara and stara.get("zrodlo") == "zdjecia" and n > int(stara.get("zdjec") or 0) and t["startDate"] <= stara["startDate"] and t["endDate"] >= str(stara.get("endDate")):
+                nowe.append({**t, "uzupelnia": True})   # doszły kolejne zdjęcia z tego samego wyjazdu
+            elif not stara and not any(_nachodzi(t, s) for s in nowe):
+                nowe.append(t)
+    odrz = plik_json.czytaj(d.parent / "odrzucone.json") or []
+    nowe = [t for t in nowe if not any(_nachodzi(t, o) for o in odrz)]   # usunięte przez Ciebie nie wracają
     nowe.sort(key=lambda t: t["startDate"], reverse=True)
     _znalezione.clear()
     for i, t in enumerate(nowe):
@@ -541,7 +548,7 @@ def brakujace(katalog, zdjecia, plik: str = "") -> dict:
     if ost:
         uwagi.append(f"Ostatnie zdjęcie z lokalizacją w Przeglądarce: {ost[:10]}.")
     return {"brakujace": [{"id": t["id"], "tytul": t["title"], "od": t["startDate"], "do": t["endDate"], "dni": t["durationDays"],
-                           "ikona": t["icon"], "zrodlo": t["zrodlo"], "zdjec": t.get("zdjec", 0)} for t in nowe], "uwagi": uwagi, "plik": plik}
+                           "ikona": t["icon"], "zrodlo": t["zrodlo"], "zdjec": t.get("zdjec", 0), "uzupelnia": bool(t.pop("uzupelnia", False))} for t in nowe], "uwagi": uwagi, "plik": plik}
 
 
 def dodaj(katalog, idy) -> dict:
@@ -562,6 +569,7 @@ def dodaj(katalog, idy) -> dict:
             n = next((n for n in nowe if t.get("zrodlo") == "zdjecia" and _nachodzi(t, n)), None)
             if n:
                 n.update({k: v for k, v in t.items() if k not in GENEROWANE and k != "zdjec"})
+                n["title"] = t.get("wlasnyTytul") or n["title"]
             else:
                 lista.append(t)
         lista = sorted(lista + nowe, key=lambda t: str(t.get("startDate")), reverse=True)
@@ -573,6 +581,63 @@ def dodaj(katalog, idy) -> dict:
     from . import slady
     slady.zloz(katalog)
     return {"dodano": len(nowe)}
+
+
+def dodaj_samo(katalog, zdjecia) -> int:
+    """Po dograniu zdjęć: zakończone wyjazdy trafiają do Podróży same (ostatni dzień musi być sprzed co najmniej dwóch dni)."""
+    granica = (date.today() - timedelta(days=2)).isoformat()
+    w = brakujace(katalog, zdjecia)["brakujace"]
+    idy = [x["id"] for x in w if x["do"] <= granica]
+    return dodaj(katalog, idy).get("dodano", 0) if idy else 0
+
+
+def usun(katalog, id_: str) -> dict:
+    """Usuwa wyprawę z Podróży (zdjęcia i ślady zostają) i zapamiętuje, żeby automat jej nie przywracał."""
+    d = podroze.folder_danych(katalog)
+    with podroze._blokada:
+        dane = plik_json.czytaj(d / "sample-trips.json") or {}
+        lista = dane.get("trips") if isinstance(dane, dict) else dane
+        t = next((x for x in lista or [] if str(x.get("id")) == id_), None)
+        if not t:
+            return {"blad": "Nie ma takiej wyprawy."}
+        shutil.copyfile(d / "sample-trips.json", d / "sample-trips.json.poprzedni")
+        reszta = [x for x in lista if x is not t]
+        plik_json.zapisz(d / "sample-trips.json", {**(dane if isinstance(dane, dict) else {}), "trips": reszta, "totalTrips": len(reszta)}, 1)
+        o = plik_json.czytaj(d.parent / "odrzucone.json") or []
+        plik_json.zapisz(d.parent / "odrzucone.json", [*o, {"startDate": t["startDate"], "endDate": t.get("endDate") or t["startDate"], "title": t.get("title", "")}][-300:])
+    podroze._licznik.clear()
+    return {"usunieto": t.get("title", "")}
+
+
+def nazwij(katalog, id_: str, tytul: str) -> dict:
+    """Twoja nazwa wyprawy: zostaje także po ponownym wygenerowaniu z osi czasu (pole wlasnyTytul)."""
+    tytul, plik = tytul.strip()[:120], podroze.folder_danych(katalog) / "sample-trips.json"
+    with podroze._blokada:
+        d = plik_json.czytaj(plik) or {}
+        t = next((x for x in (d.get("trips") if isinstance(d, dict) else d) or [] if str(x.get("id")) == id_), None)
+        if not t or not tytul:
+            return {"blad": "Nie udało się zapisać nazwy."}
+        t["title"] = t["wlasnyTytul"] = tytul
+        plik_json.zapisz(plik, d, 1)
+    return {"ok": True}
+
+
+def zapisz_koszty(katalog, d: dict) -> dict:
+    """Koszty jednej wyprawy: {data: początek, osoby: [..], lista: [{co, kwota, kto, dla: [..]}]}. Klucz = data początku, bo numer wyprawy się zmienia."""
+    try:
+        data = date.fromisoformat(str(d.get("data"))[:10]).isoformat()
+        osoby = list(dict.fromkeys(str(o).strip()[:40] for o in (d.get("osoby") or [])[:20] if str(o).strip()))
+        lista = [{"co": str(x.get("co") or "")[:80], "kwota": round(float(x["kwota"]), 2), "kto": str(x.get("kto") or ""), "dla": [o for o in x.get("dla") or [] if o in osoby]}
+                 for x in (d.get("lista") or [])[:500] if x.get("kto") in osoby and 0 < float(x.get("kwota") or 0) < 1e7]
+    except (ValueError, TypeError, AttributeError):
+        return {"blad": "Nieprawidłowe koszty."}
+    p = podroze.folder_danych(katalog) / "koszty.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with podroze._blokada:
+        w = plik_json.czytaj(p) or {}
+        w[data] = {"osoby": osoby, "lista": lista}
+        plik_json.zapisz(p, w)
+    return {"ok": True}
 
 
 def generuj_w_tle(katalog, plik: str, osm: bool = False) -> dict:

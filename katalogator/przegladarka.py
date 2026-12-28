@@ -27,6 +27,7 @@ class Przegladarka:
         self.baza = self.katalog / "katalog.db"
         self.blokada = threading.Lock()
         self.przerwij = threading.Event()
+        self.po_koncu = None       # funkcja(podsumowanie) po udanym skanie, np. nowe wyprawy w Podróżach
         self.stan = {"trwa": False, "etap": "", "zrobione": 0, "wszystkie": 0, "folder": "", "komunikat": "",
                      "blad": "", "czeka": "", "po_skanie": None}
         self.tempo = stabilnosc.Tempo()
@@ -299,6 +300,8 @@ class Przegladarka:
             with self.blokada:
                 self.stan.update(trwa=False, komunikat=k, etap="", czeka="", po_skanie=po)
             self._twarze_po_skanie(db)
+            if self.po_koncu:
+                self.po_koncu(po)
         except skaner.Przerwano:
             db.commit()
             with self.blokada:
