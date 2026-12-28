@@ -21,6 +21,9 @@ class Aplikacja : Application(), ImageLoaderFactory {
     override fun newImageLoader() = ImageLoader.Builder(this).components { add(VideoFrameDecoder.Factory()) }.crossfade(true).build()
 }
 
+const val POTRZEBNA = "1.68"
+fun wersjaPilota(json: String) = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(json).let { (it as kotlinx.serialization.json.JsonObject)["wersja"] as? kotlinx.serialization.json.JsonPrimitive }?.content }.getOrNull().orEmpty()
+
 fun opisBledu(e: Throwable) = when (e) {
     is BladKatalogatora -> e.message!!
     is java.net.ConnectException, is java.net.SocketTimeoutException, is java.net.NoRouteToHostException, is java.net.SocketException ->
@@ -30,11 +33,12 @@ fun opisBledu(e: Throwable) = when (e) {
 }
 
 data class Stan(
-    val adres: String = "", val adres2: String = "", val pin: String = "", val polaczony: Boolean = false, val droga: String? = null, val trwa: String? = null, val komunikat: String? = null,
+    val adres: String = "", val adres2: String = "", val pin: String = "", val polaczony: Boolean = false, val droga: String? = null, val wersjaKomputera: String = "", val trwa: String? = null, val komunikat: String? = null,
     val komputer: StanKomputera? = null, val bladKomputera: String? = null, val zlecono: Boolean = false,
     val pliki: List<Plik>? = null, val zgoda: Boolean = false, val czesciowo: Boolean = false, val dni: Int = 7, val filmy: Boolean = false, val tylkoAparat: Boolean = true, val odznaczone: Set<String> = emptySet(),
     val wysylka: Postep = Postep(), val przygotowanie: Pair<Int, Int>? = null, val nowaWersja: NowaWersja? = null, val coNowego: List<Zmiany> = emptyList(), val teraz: Long = System.currentTimeMillis(),
 ) {
+    val staryKomputer get() = wersjaKomputera.isNotEmpty() && Aktualizacje.porownaj(wersjaKomputera, POTRZEBNA) < 0
     /** Kandydaci do wysłania według filtrów (już wysłanych tu nie ma). */
     val lista: List<Plik> by lazy { pliki.orEmpty().filter { (filmy || !it.film) && (!tylkoAparat || it.aparat) && (dni == 0 || it.czas >= teraz - dni * 86_400_000L) } }
     val wybrane: List<Plik> by lazy { lista.filter { it.klucz !in odznaczone } }
@@ -57,7 +61,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     fun polacz(adres: String, adres2: String, pin: String) = viewModelScope.launch(Dispatchers.IO) {
         klient.adres = Klient.normalizuj(adres); klient.zapasowy = Klient.normalizuj(adres2); klient.pin = pin.trim(); klient.token = ""; klient.zapomnijPolaczenie()
         _stan.update { it.copy(adres = klient.adres, adres2 = klient.zapasowy, pin = klient.pin, polaczony = false, trwa = "Łączę się z komputerem…", komunikat = null) }
-        val blad = runCatching { klient.zaloguj(); klient.pobierz("api/pilot") }.exceptionOrNull()
+        val blad = runCatching { klient.zaloguj(); zapamietajWersje(klient.pobierz("api/pilot")) }.exceptionOrNull()
         ust.edit().putString("adres", klient.adres).putString("adres2", klient.zapasowy).putString("pin", klient.pin).putString("token", klient.token).apply()
         _stan.update { it.copy(trwa = null, polaczony = blad == null, droga = klient.polaczenie(), komunikat = blad?.let(::opisBledu)) }
         if (blad == null) sledz()
@@ -65,7 +69,14 @@ class AppVM(app: Application) : AndroidViewModel(app) {
 
     /** Sprawdza stronę przed otwarciem w zakładce: loguje, wybiera działający adres i oddaje go. */
     suspend fun przygotuj(sprawdz: String): Result<Pair<okhttp3.HttpUrl, String>> = withContext(Dispatchers.IO) {
-        runCatching { klient.pobierz(sprawdz); _stan.update { it.copy(droga = klient.polaczenie()) }; klient.czynnyAdres()!! to klient.token }
+        runCatching { val o = klient.pobierz(sprawdz); if (sprawdz == PRZEGLADARKA.sprawdz) zapamietajWersje(o); _stan.update { it.copy(droga = klient.polaczenie()) }; klient.czynnyAdres()!! to klient.token }
+    }
+
+    private fun zapamietajWersje(pilot: String) { val w = wersjaPilota(pilot); if (w.isNotEmpty()) _stan.update { it.copy(wersjaKomputera = w) } }
+    /** Nowa wersja programu albo aplikacji: strony zapamiętane przez telefon są już nieaktualne. */
+    fun czyWyczyscicStrony(): Boolean {
+        val teraz = "${BuildConfig.VERSION_NAME}/${_stan.value.wersjaKomputera}"; if (ust.getString("strony", "") == teraz) return false
+        ust.edit().putString("strony", teraz).apply(); return true
     }
 
     // --- dograj ---

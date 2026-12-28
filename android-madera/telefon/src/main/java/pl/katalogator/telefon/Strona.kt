@@ -94,6 +94,7 @@ fun EkranStrony(vm: AppVM, adres: AdresStrony, widoczna: Boolean, odswiez: Int, 
         vm.przygotuj(adres.sprawdz).onSuccess { (b, t) ->
             baza.value = b
             CookieManager.getInstance().apply { setCookie("$b", "kat_s=$t; Path=/; HttpOnly; SameSite=Lax"); flush() }      // to samo ciasteczko, które program daje po PIN-ie
+            if (vm.czyWyczyscicStrony()) web.clearCache(true)
             web.loadUrl("$b${adres.strona}")
         }.onFailure { etap = Etap.Blad((it as? BladKatalogatora)?.kod ?: 0, opisBledu(it)) }
     }

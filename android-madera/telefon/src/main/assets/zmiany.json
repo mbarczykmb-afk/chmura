@@ -1,4 +1,8 @@
 [
+  {"wersja": "0.2.1", "data": "2026-12-28", "zmiany": [
+    "Po aktualizacji programu na komputerze aplikacja od razu pokazuje nowe przyciski, np. „Wyślij”",
+    "Ostrzega, gdy Katalogator na komputerze jest za stary, i pokazuje jego wersję w ustawieniach połączenia"
+  ]},
   {"wersja": "0.2.0", "data": "2026-12-28", "zmiany": [
     "Wyślij: zaznaczone zdjęcia prosto do WhatsAppa, Messengera, e-maila… (mniejsze kopie bez lokalizacji albo oryginały)",
     "Czytelniejsza Przeglądarka: bez kółek i koszy na zdjęciach. Przytrzymaj zdjęcie, żeby zacząć zaznaczać",

@@ -58,15 +58,19 @@ fun Glowny(vm: AppVM, strona: (@Composable (AdresStrony) -> Unit)? = null) {
             Scaffold(Modifier.weight(1f), snackbarHost = { SnackbarHost(dymek) }, contentWindowInsets = WindowInsets(0),
                 topBar = { if (zak == Zakladka.DOGRAJ) TopAppBar({ Text("Dograj", Modifier.semantics { heading() }) }, actions = { IconButton(ustawienia) { Icon(Icons.Default.Settings, "Połączenie i ustawienia") } }) },
                 bottomBar = { if (!szeroko) ShortNavigationBar { Zakladka.entries.forEach { z -> ShortNavigationBarItem(selected = z == zak, onClick = { przejdz(z) }, icon = { Icon(z.ikona, null) }, label = { Text(z.nazwa, maxLines = 1, softWrap = false) }) } } }) { m ->
-                Box(Modifier.padding(m).fillMaxSize()) {
+                Column(Modifier.padding(m).fillMaxSize()) {
+                    if (zak == Zakladka.PRZEGLADARKA && st.staryKomputer) Text("Na komputerze działa Katalogator ${st.wersjaKomputera}. Zaktualizuj go do $POTRZEBNA lub nowszego, żeby mieć „Wyślij” i nowy wygląd.",
+                        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.tertiaryContainer).statusBarsPadding().padding(16.dp, 10.dp), color = MaterialTheme.colorScheme.onTertiaryContainer, style = MaterialTheme.typography.bodyMedium)
+                Box(Modifier.fillMaxSize()) {
                     for ((z, a) in listOf(Zakladka.PRZEGLADARKA to PRZEGLADARKA, Zakladka.PODROZE to PODROZE)) if (z in otwarte) key(z) {
-                        Box(Modifier.fillMaxSize().then(if (z == zak) Modifier.statusBarsPadding().imePadding() else Modifier)) {
+                        Box(Modifier.fillMaxSize().then(if (z == zak) Modifier.then(if (z == Zakladka.PRZEGLADARKA && st.staryKomputer) Modifier else Modifier.statusBarsPadding()).imePadding() else Modifier)) {
                             if (strona != null) { if (z == zak) strona(a) }
                             else EkranStrony(vm, a, z == zak && nad == Nad.NIC, if (a == PRZEGLADARKA) odswiezPrz else 0, { v, koniec -> film = if (v != null && koniec != null) v to koniec else null }, ustawienia)
                         }
                     }
                     if (zak == Zakladka.DOGRAJ) { BackHandler { przejdz(Zakladka.PRZEGLADARKA) }
                         EkranDograj(st, { vm.dograj() }, { vm.przerwijSkan() }, { vm.sledz() }, { odswiezPrz++; przejdz(Zakladka.PRZEGLADARKA) }, { nad = Nad.WYBOR }, vm::przerwijWysylanie) }
+                }
                 }
             }
         }
@@ -93,7 +97,7 @@ fun EkranPolaczenia(st: Stan, vm: AppVM, wroc: (() -> Unit)?) {
             OutlinedTextField(pin, { pin = it }, Modifier.fillMaxWidth(), label = { Text("PIN z Katalogatora") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
             st.trwa?.let { Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) { LinearWavyProgressIndicator(Modifier.fillMaxWidth()); Text(it, Modifier.padding(top = 6.dp)) } }
             Button({ vm.polacz(adres, adres2, pin) }, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = adres.isNotBlank() && pin.isNotBlank() && st.trwa == null) { Text("Połącz", style = MaterialTheme.typography.titleMedium) }
-            if (st.polaczony) Text("Połączono" + st.droga?.let { ": $it" }.orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (st.polaczony) Text("Połączono" + st.droga?.let { ": $it" }.orEmpty() + (if (st.wersjaKomputera.isNotEmpty()) "\nKatalogator na komputerze: ${st.wersjaKomputera}" + (if (st.staryKomputer) " (za stary, potrzebny $POTRZEBNA)" else "") else ""), color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text("Wersja ${BuildConfig.VERSION_NAME}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant); TextButton({ vm.sprawdzWersje() }) { Text("Sprawdź aktualizacje") } }
             Spacer(Modifier.navigationBarsPadding())

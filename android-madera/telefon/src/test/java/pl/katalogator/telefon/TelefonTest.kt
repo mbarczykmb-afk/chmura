@@ -122,6 +122,11 @@ class EkranyTelefonuTest {
     @Test fun bledy_stron() {
         r.setContent { Motyw { BladStrony(PODROZE, 403, "Włącz na komputerze", {}, {}) } }; r.onNodeWithText("Włącz Podróże dla telefonu").assertExists(); zrzut("8-zgoda")
     }
+    @Test fun za_stary_komputer() {
+        assertEquals("1.66.0", wersjaPilota("{\"wersja\":\"1.66.0\",\"kroki\":[]}")); assertEquals("", wersjaPilota("x")); assertFalse(Stan(wersjaKomputera = "1.68.1").staryKomputer); assertFalse(Stan().staryKomputer)
+        val vm = start(s = Stan(polaczony = true, wersjaKomputera = "1.66.0")); r.onNodeWithText("Na komputerze działa Katalogator 1.66.0", substring = true).assertExists(); zrzut("10-stary"); assertTrue(vm.czyWyczyscicStrony()); assertFalse(vm.czyWyczyscicStrony())
+        vm.pokaz(Stan(polaczony = true, wersjaKomputera = "1.68.1")); r.onNodeWithText("Na komputerze działa", substring = true).assertDoesNotExist()
+    }
     @Test fun starszy_program() { r.setContent { Motyw { BladStrony(PODROZE, 403, "Podróże są dostępne tylko na komputerze.", {}, {}) } }; r.onNodeWithText("Potrzebny nowszy Katalogator").assertExists() }
     @Test @Config(sdk = [34], qualifiers = "w900dp-h700dp-land-xhdpi") fun tablet() { start(s = Stan(polaczony = true, komputer = gotowy)).let { vm -> r.onAllNodesWithText("Dograj").onLast().performClick(); vm.pokaz(Stan(polaczony = true, komputer = gotowy)) }; zrzut("9-tablet") }
 }
