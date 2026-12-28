@@ -227,10 +227,10 @@ def test_przegladarka_samo_odswieza(tmp_path):
     p.ustaw_foldery([str(tmp_path / "a")])
     assert p.do_odswiezenia()                          # nigdy nie skanowano
     p.skanuj()
-    for _ in range(100):
-        if not p.opis()["trwa"]:
-            break
+    koniec = time.time() + 60                         # wolny serwer testowy: czekamy na koniec skanu, a nie stałe 5 s
+    while p.opis()["trwa"] and time.time() < koniec:
         time.sleep(0.05)
+    assert not p.opis()["trwa"] and not p.opis()["blad"], p.opis()
     assert not p.do_odswiezenia() and p.do_odswiezenia(time.time() + 7 * 3600)
     p.ustaw_auto(False)
     assert not p.do_odswiezenia(time.time() + 99 * 3600) and p.opis()["auto"] is False
