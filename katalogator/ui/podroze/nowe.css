@@ -47,11 +47,20 @@
 .np-os-wyp:hover span,.np-os-wyp:focus-visible span{color:#fff}
 .np-os-wyp.np-przygas{opacity:.2}
 
-/* mapa państw */
-.np-kraje-pudlo{position:relative}
-#kraje-mapa{height:300px;min-width:0;border-radius:12px;background:var(--kat-bg);border:1px solid var(--kat-lin)}
-.np-kraj-licz{display:flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 5px;border-radius:10px;
-  background:var(--kat-panel);border:1.5px solid var(--neon-c);color:var(--kat-fg);font-size:11px;font-weight:800;box-shadow:0 0 8px rgba(45,212,191,.5);pointer-events:none}
+/* jedna mapa: państwa i wyprawy */
+.np-mapa-sekcja{display:flex;flex-direction:column;gap:12px}.np-mapa-sekcja .np-gl{margin-bottom:0;flex-wrap:wrap}
+.np-mapa-filtry{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.np-mapa-filtry>:nth-child(2){flex:1 1 320px}
+.np-szukaj{position:relative;flex:0 1 280px;min-width:200px}.np-szukaj span{position:absolute;left:12px;top:50%;transform:translateY(-50%)}
+.np-szukaj input,.np-mapa-filtry select{width:100%;height:38px;border-radius:10px;border:1px solid var(--kat-lin);background:var(--kat-bg);color:var(--kat-fg);font-size:14px;padding:0 12px}
+.np-szukaj input{padding-left:38px}.np-szukaj input::placeholder{color:var(--kat-mut);opacity:1}.np-mapa-filtry select{width:auto}
+.np-mapa-pole{position:relative;min-width:0}
+.np-mapa-pole .np-legenda-kraje{position:absolute;left:10px;bottom:26px;z-index:500;padding:6px 10px;border-radius:9px;background:color-mix(in srgb,var(--kat-panel) 92%,transparent);color:var(--kat-fg);font-size:12px;pointer-events:none}
+.np-legenda-kraje .l1{background:color-mix(in srgb,#7c3aed 28%,#fff)}.np-legenda-kraje .l2{background:color-mix(in srgb,#7c3aed 48%,#fff)}.np-legenda-kraje .l3{background:color-mix(in srgb,#7c3aed 70%,#fff)}.np-legenda-kraje .l4{background:#6d28d9}
+.np-wyp{width:20px;height:20px;border-radius:50%;background:#6d28d9;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+.np-grupa{display:grid;place-items:center;border-radius:50%;background:#1e1b4b;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35);color:#fff;font-size:13px;font-weight:700}
+.np-wyp-okno{display:flex;flex-direction:column;gap:6px;min-width:220px;font:13px/1.45 var(--kat-font);color:var(--kat-fg)}.np-wyp-okno img{width:100%;height:110px;object-fit:cover;border-radius:9px;background:var(--kat-lin)}
+.np-wyp-okno b{font-size:15px;line-height:1.25}.np-wyp-okno small{color:var(--kat-mut);font-size:12.5px}.np-wyp-okno button{margin-top:4px;min-height:36px;border:0;border-radius:9px;background:var(--kat-akc);color:var(--kat-akc-fg);font-weight:700;cursor:pointer}
+#catalog-map .leaflet-popup-content-wrapper,#catalog-map .leaflet-popup-tip{background:var(--kat-panel)}#catalog-map .leaflet-popup-content{margin:12px}
 .np-filtr[hidden]{display:none}
 .np-filtr{display:inline-flex;align-items:center;gap:6px;padding:3px 4px 3px 10px;border-radius:999px;background:var(--kat-akc);color:#fff;font-size:12px;font-weight:700}
 .np-filtr button{border:0;border-radius:999px;width:20px;height:20px;background:rgba(0,0,0,.25);color:#fff;cursor:pointer}
@@ -67,15 +76,15 @@
 .np-trasa-leg small{display:block;color:var(--kat-mut);font-size:10px;line-height:1.35}
 
 .np-kraje-uklad{display:grid;grid-template-columns:minmax(0,1fr) 230px;gap:10px}
-.np-kraje-lista{list-style:none;margin:0;padding:0;height:300px;overflow-y:auto;display:flex;flex-direction:column;gap:4px}
+.np-kraje-lista{list-style:none;margin:0;padding:0;height:clamp(340px,58vh,620px);overflow-y:auto;display:flex;flex-direction:column;gap:4px}
 .np-kraje-lista button{display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;border-radius:9px;border:1px solid transparent;background:var(--kat-lin);color:var(--kat-fg);
   font-size:12px;font-weight:600;cursor:pointer;text-align:left}
-.np-kraje-lista button:hover{background:var(--kat-lin)}
-.np-kraje-lista button[aria-pressed=true]{background:var(--kat-akc);color:#fff;border-color:var(--neon-c)}
+.np-kraje-lista button:hover{border-color:var(--kat-akc)}
+.np-kraje-lista button[aria-pressed=true]{background:var(--kat-akc);color:#fff;border-color:var(--kat-akc)}.np-kraje-lista button[aria-pressed=true] .np-n{color:#fff!important}
 .np-kraje-lista .np-kod{flex:none;min-width:26px;text-align:center;font-size:10px;font-weight:800;letter-spacing:.04em;padding:2px 4px;border-radius:5px;background:var(--kat-panel);color:var(--neon-c)}
 .np-kraje-lista .np-nazwa{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .np-kraje-lista .np-n{flex:none;font-weight:800;color:var(--neon-c)}
-@media (max-width:820px){.np-kraje-uklad{grid-template-columns:1fr}.np-kraje-lista{height:auto;max-height:180px}}
+@media (max-width:820px){.np-kraje-uklad{grid-template-columns:minmax(0,1fr)}.np-kraje-lista{height:auto;flex-direction:row;overflow:auto hidden;padding-bottom:6px}.np-kraje-lista button{white-space:nowrap}.np-szukaj{flex:1 1 100%}#catalog-map{height:52vh!important}}
 .np-trasa-wybor{max-width:230px}
 .np-trasa-wybor button{display:block;height:auto;padding:3px 6px;text-align:left;white-space:normal;margin-top:4px}
 .np-trasa-wybor button.np-wybrana{background:var(--neon-c);color:var(--kat-panel)}

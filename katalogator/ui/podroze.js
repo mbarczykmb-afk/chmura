@@ -70,6 +70,7 @@ async function otworzPodroze() {
 // 🧩 Brakujące wyprawy: program szuka ich w zdjęciach z lokalizacją, śladach GPS i pliku osi czasu, a Ty wybierasz, które dodać.
 window.addEventListener("message", e => {
   if (e.origin !== location.origin || e.source !== $("podroze-ramka").contentWindow || !e.data) return;
+  if (e.data.typ === "podroze-liczba" && pod.d && pod.d.wyprawy !== +e.data.n) { pod.d.wyprawy = +e.data.n; odswiezPodroze().then(() => { if (!$("podroze-ramka").hidden) pokazRamkePodrozy(); }).catch(() => {}); }   // aplikacja wczytała nowsze dane
   if (e.data.typ === "podroze-brakujace") brakujaceWyprawy();
   if (e.data.typ === "podroze-usun") oknoTak(`Usunąć wyprawę „${e.data.tytul}”?\n\nZdjęcia i ślady GPS zostają. Automat nie doda jej drugi raz.`, {ok: "Usuń"}).then(async t => { if (!t) return;
     try { pod.d = await api("/api/podroze", {akcja: "usun-wyprawe", id: e.data.id}); pod.zaladowana = false; pokazRamkePodrozy(); toast("Usunięto wyprawę."); } catch (x) { toast(x.message); } });

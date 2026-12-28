@@ -28,7 +28,7 @@ let currentChartHoverPt = null;
 // Leaflet Map state (Catalog / All Trips Overview Map)
 let catalogMap = null;
 let catalogMapMarkers = [];
-let catalogMapLines = [];
+
 
 // Initialize on DOM load
 document.addEventListener('DOMContentLoaded', () => {
@@ -103,36 +103,17 @@ function initCatalogMap() {
   const mapElement = document.getElementById('catalog-map');
   if (!mapElement || catalogMap) return;
 
-  catalogMap = L.map('catalog-map', {
-    zoomControl: true,
-    scrollWheelZoom: true
-  }).setView([40.0, 5.0], 4);
-
-  const catalogOsm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors',
-    maxZoom: 19,
-    subdomains: ['a', 'b', 'c']
-  });
-
-  const catalogSatellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-    attribution: 'Tiles &copy; Esri',
-    maxZoom: 19
-  });
-
-  const catalogDark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-    attribution: '&copy; OpenStreetMap &copy; CARTO',
-    maxZoom: 19,
-    subdomains: ['a', 'b', 'c', 'd']
-  });
-
-  catalogOsm.addTo(catalogMap);
-
-  const baseLayers = {
-    '🗺️ OpenStreetMap': catalogOsm,
-    '🛰️ Satelita HD': catalogSatellite,
-    '🌙 Dark Matter': catalogDark
-  };
-  L.control.layers(baseLayers, null, { position: 'topright' }).addTo(catalogMap);
+  catalogMap = L.map('catalog-map', { zoomControl: true, scrollWheelZoom: true, worldCopyJump: true, minZoom: 2 }).setView([45, 12], 4);
+  window.catalogMap = catalogMap;   // kraje.js dokłada na nią państwa
+  const osm = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
+  const carto = (styl) => L.tileLayer(`https://{s}.basemaps.cartocdn.com/${styl}/{z}/{x}/{y}{r}.png`, { attribution: osm + ' &copy; CARTO', maxZoom: 19, subdomains: 'abcd' });
+  const jasna = carto('rastertiles/voyager'), ciemna = carto('dark_all'), mapa = L.layerGroup();
+  const motyw = () => { const c = document.documentElement.dataset.katalogatorMotyw === 'dark'; mapa.clearLayers(); mapa.addLayer(c ? ciemna : jasna); };
+  motyw(); new MutationObserver(motyw).observe(document.documentElement, { attributes: true, attributeFilter: ['data-katalogator-motyw'] });
+  mapa.addTo(catalogMap);
+  L.control.layers({ 'Mapa': mapa,
+    'Satelita': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Tiles &copy; Esri', maxZoom: 19 }),
+    'Szczegółowa': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: osm, maxZoom: 19 }) }, null, { position: 'topright' }).addTo(catalogMap);
 
   if (window.ResizeObserver) {
     const ro = new ResizeObserver(() => {
@@ -222,22 +203,6 @@ function setupEventListeners() {
   const btnBack = document.getElementById('btn-back-to-catalog');
   if (btnBack) btnBack.addEventListener('click', showCatalogView);
 
-  // Toggle Catalog Map button
-  const btnToggleCatalogMap = document.getElementById('btn-toggle-catalog-map');
-  const catalogMapWrapper = document.getElementById('catalog-map-wrapper');
-  const textToggleMap = document.getElementById('text-toggle-map');
-  if (btnToggleCatalogMap && catalogMapWrapper) {
-    btnToggleCatalogMap.addEventListener('click', () => {
-      const isHidden = catalogMapWrapper.classList.toggle('hidden');
-      if (textToggleMap) {
-        textToggleMap.textContent = isHidden ? 'Pokaż mapę' : 'Zwiń / Rozwiń mapę';
-      }
-      if (!isHidden && catalogMap) {
-        setTimeout(() => catalogMap.invalidateSize(), 150);
-      }
-    });
-  }
-
   // Toggle GPS Tracks button in Map Control Bar & Floating On-Map Button
   const btnToggleGpsTracks = document.getElementById('btn-toggle-gps-tracks');
   if (btnToggleGpsTracks) {
@@ -250,28 +215,6 @@ function setupEventListeners() {
   if (btnFloatingGpsToggle) {
     btnFloatingGpsToggle.addEventListener('click', () => {
       toggleGpsTracks();
-    });
-  }
-
-  // Catalog Map GPS Filter Button
-  const btnCatalogGpsFilter = document.getElementById('btn-catalog-gps-filter');
-  if (btnCatalogGpsFilter) {
-    btnCatalogGpsFilter.addEventListener('click', () => {
-      // Find trips that have mountain GPS tracks
-      const gpsTrips = detectedTrips.filter(t => {
-        let hasTrack = false;
-        (t.days || []).forEach(d => {
-          if ((d.mountainTracks || []).some(tr => tr.polyline && tr.polyline.length > 0)) hasTrack = true;
-        });
-        return hasTrack;
-      });
-
-      if (gpsTrips.length > 0) {
-        // Open the premier mountain trip: Tatry i Zakopane (Sierpień 2026) or first GPS trip
-        const premierIdx = detectedTrips.findIndex(t => t.title && t.title.toLowerCase().includes('tatry') && t.title.includes('2026'));
-        const targetIdx = premierIdx >= 0 ? premierIdx : detectedTrips.indexOf(gpsTrips[0]);
-        openTripDetail(targetIdx >= 0 ? targetIdx : 0);
-      }
     });
   }
 
@@ -815,12 +758,6 @@ function setupMobileAndPwaListeners() {
           if (map) setTimeout(() => map.invalidateSize(), 200);
         }
       } else {
-        const mapWrapper = document.getElementById('catalog-map-wrapper');
-        const textToggleMap = document.getElementById('text-toggle-map');
-        if (mapWrapper && mapWrapper.classList.contains('hidden')) {
-          mapWrapper.classList.remove('hidden');
-          if (textToggleMap) textToggleMap.textContent = 'Zwiń / Rozwiń mapę';
-        }
         const catalogMapSection = document.getElementById('catalog-map-section');
         if (catalogMapSection) {
           catalogMapSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1999,7 +1936,8 @@ function updateGlobalStats() {
 
   const elHeaderBadge = document.getElementById('header-trips-count-badge');
   if (elHeaderBadge) {
-    elHeaderBadge.textContent = `${totalTrips} Podróży • ${totalPhotos.toLocaleString('pl-PL')} Zdjęć`;
+    elHeaderBadge.textContent = `${totalTrips} ${totalTrips === 1 ? 'wyprawa' : totalTrips % 10 >= 2 && totalTrips % 10 <= 4 && (totalTrips % 100 < 12 || totalTrips % 100 > 14) ? 'wyprawy' : 'wypraw'}`;
+    if (window.parent !== window) window.parent.postMessage({ typ: 'podroze-liczba', n: totalTrips }, location.origin);
   }
 
   renderCatalogMap();
@@ -2029,6 +1967,22 @@ function renderYearFilters() {
   });
 }
 
+function wyprawyPoFiltrze() {
+  return detectedTrips.filter((trip) => {
+    if (selectedYearFilter !== 'all' && trip.year.toString() !== selectedYearFilter) {
+      return false;
+    }
+    if (window.kraje && !window.kraje.filtr(trip)) return false;
+    if (searchQuery) {
+      const matchTitle = trip.title.toLowerCase().includes(searchQuery);
+      const matchHighlights = trip.highlights.some(h => h.toLowerCase().includes(searchQuery));
+      const matchDates = `${trip.startDate.toLocaleDateString('pl-PL')} ${trip.endDate.toLocaleDateString('pl-PL')}`.toLowerCase().includes(searchQuery);
+      if (!matchTitle && !matchHighlights && !matchDates) return false;
+    }
+    return true;
+  });
+}
+
 function renderCatalogGrid() {
   const grid = document.getElementById('trips-grid');
   const emptyState = document.getElementById('empty-state');
@@ -2043,19 +1997,7 @@ function renderCatalogGrid() {
   emptyState.classList.add('hidden');
   grid.classList.remove('hidden');
 
-  let filtered = detectedTrips.filter((trip) => {
-    if (selectedYearFilter !== 'all' && trip.year.toString() !== selectedYearFilter) {
-      return false;
-    }
-    if (window.kraje && !window.kraje.filtr(trip)) return false;
-    if (searchQuery) {
-      const matchTitle = trip.title.toLowerCase().includes(searchQuery);
-      const matchHighlights = trip.highlights.some(h => h.toLowerCase().includes(searchQuery));
-      const matchDates = `${trip.startDate.toLocaleDateString('pl-PL')} ${trip.endDate.toLocaleDateString('pl-PL')}`.toLowerCase().includes(searchQuery);
-      if (!matchTitle && !matchHighlights && !matchDates) return false;
-    }
-    return true;
-  });
+  let filtered = wyprawyPoFiltrze();
 
   filtered.sort((a, b) => {
     if (currentSort === 'date-desc') return b.startDate - a.startDate;
@@ -2067,6 +2009,7 @@ function renderCatalogGrid() {
 
   if (window.osCzasu) window.osCzasu.rysuj(detectedTrips, filtered, showDetailView);
   if (window.kraje) window.kraje.po(detectedTrips);
+  renderCatalogMap();
 
   if (filtered.length === 0) {
     grid.innerHTML = `
@@ -2195,101 +2138,41 @@ function renderCatalogGrid() {
   });
 }
 
-// Render Interactive Catalog Map (All Trips World Map)
+// Wyprawy na mapie: tylko te, które przepuszczają filtry; blisko siebie łączą się w grupę z liczbą
+let catalogMapFiltr = '';
 function renderCatalogMap() {
   if (!catalogMap) return;
-
-  catalogMapMarkers.forEach(m => catalogMap.removeLayer(m));
-  catalogMapMarkers = [];
-  catalogMapLines.forEach(l => catalogMap.removeLayer(l));
-  catalogMapLines = [];
-
-  const badgeEl = document.getElementById('catalog-map-badge');
-  if (badgeEl) {
-    badgeEl.textContent = `${detectedTrips.length} ${detectedTrips.length === 1 ? 'kierunek' : 'kierunki'}`;
-  }
-
-  if (detectedTrips.length === 0) return;
-
-  const allPoints = [];
-  const homePoint = [52.1657, 20.9671]; // Warsaw / Poland home base
-
-  detectedTrips.forEach((trip, idx) => {
-    const validPlaces = trip.events.filter(e => e.type === 'place' && e.lat && e.lon && (e.lat !== 0 || e.lon !== 0));
-    if (validPlaces.length === 0) return;
-
-    let avgLat = validPlaces.reduce((sum, p) => sum + p.lat, 0) / validPlaces.length;
-    let avgLon = validPlaces.reduce((sum, p) => sum + p.lon, 0) / validPlaces.length;
-    allPoints.push([avgLat, avgLon]);
-
-    const meta = getDestinationMeta(trip.title);
-    const startStr = trip.startDate.toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit', year: 'numeric' });
-    const endStr = trip.endDate.toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit', year: 'numeric' });
-
-    // Flight route line from home base if foreign or flights detected
-    const flights = trip.events.filter(e => e.activityType === 'FLYING');
-    if (flights.length > 0 || avgLon < 14 || avgLat < 48) {
-      allPoints.push(homePoint);
-      const flightLine = L.polyline([homePoint, [avgLat, avgLon]], {
-        color: '#22d3ee',
-        weight: 2.5,
-        opacity: 0.8,
-        dashArray: '8, 8'
-      }).addTo(catalogMap);
-      catalogMapLines.push(flightLine);
-    }
-
-    const isDomestic = trip.title.toLowerCase().includes('tatry') || trip.title.toLowerCase().includes('zakopane') || trip.title.toLowerCase().includes('polska');
-    const borderColor = isDomestic ? 'var(--ok,#34d399)' : 'var(--neon-c,#22d3ee)';
-
-    const iconHtml = `
-      <div style="position:relative; width:42px; height:42px; display:flex; align-items:center; justify-content:center; cursor:pointer;">
-        <span style="width:34px; height:34px; border-radius:12px; background:var(--kat-panel,#1b1c1f); border:2px solid ${borderColor}; display:flex; align-items:center; justify-content:center; font-size:16px;">
-          ${meta.icon}
-        </span>
-      </div>
-    `;
-
-    const markerIcon = L.divIcon({
-      className: 'catalog-map-marker',
-      html: iconHtml,
-      iconSize: [42, 42],
-      iconAnchor: [21, 21],
-      popupAnchor: [0, -22]
+  catalogMapMarkers.forEach(m => catalogMap.removeLayer(m)); catalogMapMarkers = [];
+  const grupa = L.markerClusterGroup({ maxClusterRadius: 38, showCoverageOnHover: false, spiderfyOnMaxZoom: true,
+    iconCreateFunction: (g) => { const n = g.getChildCount(), b = n < 10 ? 32 : n < 50 ? 38 : 44; return L.divIcon({ className: '', html: `<div class="np-grupa" style="width:${b}px;height:${b}px">${n}</div>`, iconSize: [b, b] }); } });
+  const pkt = [], lista = wyprawyPoFiltrze(), dataPL = (d) => d.toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric' });
+  for (const trip of lista) {
+    const p = srodekWyprawy(trip); if (!p) continue;
+    pkt.push(p);
+    const m = L.marker(p, { title: trip.title, icon: L.divIcon({ className: '', html: `<div class="np-wyp"></div>`, iconSize: [20, 20] }) });
+    m.bindPopup(() => {
+      const o = document.createElement('div'); o.className = 'np-wyp-okno';
+      const f = trip.coverPhoto || (trip.photos || [])[0], u = f && (typeof f === 'string' ? f : f.url || f.src || f.thumbnail);
+      if (u) { const i = new Image(); i.alt = ''; i.onerror = () => i.remove(); i.src = u; o.append(i); }
+      const b = document.createElement('b'), d = document.createElement('small'), z = document.createElement('button');
+      b.textContent = trip.title; d.textContent = `${dataPL(trip.startDate)} – ${dataPL(trip.endDate)} · ${trip.stats.days} ${trip.stats.days === 1 ? 'dzień' : 'dni'}` + (trip.stats.walkKm ? ` · ${trip.stats.walkKm.toFixed(0)} km pieszo` : '') + ((trip.photos || []).length ? ` · zdjęcia: ${trip.photos.length}` : '');
+      z.type = 'button'; z.textContent = 'Otwórz wyprawę'; z.onclick = () => showDetailView(detectedTrips.indexOf(trip)); o.append(b, d, z); return o;
     });
-
-    const marker = L.marker([avgLat, avgLon], { icon: markerIcon }).addTo(catalogMap);
-
-    const popupHtml = `
-      <div style="font-size:12px; font-family:sans-serif; min-width:210px; background:var(--kat-panel,#1b1c1f); color:var(--kat-fg,#ececee); padding:12px; border-radius:12px; border:1px solid ${borderColor};">
-        <span style="display:inline-block; font-size:10px; font-weight:800; text-transform:uppercase; background:color-mix(in srgb,var(--kat-akc,#7354f0) 18%,transparent); color:${borderColor}; padding:2px 8px; border-radius:10px; margin-bottom:5px; border:1px solid ${borderColor};">
-          ${meta.badge}
-        </span><br>
-        <b style="color:var(--kat-fg,#ececee); font-size:14px; line-height:1.2;">${trip.title}</b><br>
-        <span style="color:var(--kat-mut,#a2a5ad); font-size:11px;">📅 ${startStr} – ${endStr} (${trip.stats.days} dni)</span><br>
-        <div style="margin-top:8px; display:flex; gap:8px; font-size:11px; color:var(--kat-mut,#a2a5ad); border-top:1px solid var(--kat-lin,#2c2e33); padding-top:6px;">
-          <span>🥾 <b>${trip.stats.walkKm.toFixed(1)} km</b></span>
-          <span>📍 <b>${trip.stats.placesCount}</b> miejsc</span>
-          <span>📷 <b>${(trip.photos || []).length}</b> zdjęć</span>
-        </div>
-        <button onclick="showDetailView(${idx})" style="margin-top:10px; width:100%; padding:7px 10px; font-size:11px; font-weight:800; background:var(--kat-akc,#7354f0); color:var(--kat-akc-fg,#fff); border:none; border-radius:8px; cursor:pointer;">
-          Zobacz szczegóły wyprawy →
-        </button>
-      </div>
-    `;
-
-    marker.bindPopup(popupHtml);
-    catalogMapMarkers.push(marker);
-  });
-
-  if (allPoints.length > 1) {
-    catalogMap.invalidateSize();
-    catalogMap.fitBounds(L.latLngBounds(allPoints), { padding: [45, 45], maxZoom: 8 });
-    setTimeout(() => { if (catalogMap) catalogMap.invalidateSize(); }, 200);
-  } else if (allPoints.length === 1) {
-    catalogMap.invalidateSize();
-    catalogMap.setView(allPoints[0], 6);
+    grupa.addLayer(m);
   }
+  grupa.addTo(catalogMap); catalogMapMarkers.push(grupa); catalogMap.pktWypraw = pkt;
+  const klucz = lista.length + '|' + detectedTrips.length + '|' + selectedYearFilter + '|' + searchQuery + '|' + (window.kraje ? window.kraje.wybrane() : '');
+  if (klucz !== catalogMapFiltr) { catalogMapFiltr = klucz; pokazWyprawyNaMapie(); }
+}
+function srodekWyprawy(trip) {   // mediana miejsc: jedno odległe lotnisko nie przesuwa wyprawy na środek morza
+  if (trip._srodek !== undefined) return trip._srodek;
+  const m = trip.events.filter(e => e.type === 'place' && e.category !== 'airport' && isFinite(e.lat) && isFinite(e.lon) && (e.lat || e.lon)), sr = (k) => m.map(e => e[k]).sort((a, b) => a - b)[m.length >> 1];
+  return trip._srodek = m.length ? [sr('lat'), sr('lon')] : null;
+}
+function pokazWyprawyNaMapie() {
+  if (!catalogMap || !document.getElementById('catalog-map').offsetWidth) return;
+  catalogMap.invalidateSize(); const p = catalogMap.pktWypraw || [];
+  if (p.length) catalogMap.fitBounds(L.latLngBounds(p), { padding: [46, 46], maxZoom: 8, animate: false });
 }
 
 function renderItakaCards(details) {

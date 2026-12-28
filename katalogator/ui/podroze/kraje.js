@@ -1,10 +1,10 @@
-// Mapa państw: odwiedzone państwa na mapie świata z liczbą wycieczek; kliknięcie filtruje katalog.
+// Państwa na mapie podróży: im więcej wypraw, tym mocniejszy kolor; kliknięcie pokazuje tylko wyprawy z tego państwa.
 // Państwo wyprawy wyznaczamy ze współrzędnych jej miejsc (granice: kraje.json, Natural Earth — domena publiczna).
 "use strict";
 (function () {
   const $ = (id) => document.getElementById(id);
   let poligony = null;       // [{a2, n, lx, ly, bbox, wielokaty}]
-  let mapa = null, warstwa = null, znaczniki = [], liczniki = new Map(), wybrane = null, wszystkie = [];
+  let mapa = null, warstwa = null, liczniki = new Map(), wybrane = null, wszystkie = [];
 
   const nazwaPL = (a2, zapas) => { try { return new Intl.DisplayNames(['pl'], { type: 'region' }).of(a2) || zapas; } catch (e) { return zapas || a2; } };
   const wycieczek = (n) => `${n} ${n === 1 ? 'wycieczka' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 'wycieczki' : 'wycieczek'}`;
@@ -53,51 +53,38 @@
     return trip._kraje;
   }
 
-  const barwaLicz = (n) => n >= 8 ? '#5eead4' : n >= 4 ? '#14b8a6' : n >= 2 ? '#0f766e' : '#134e4a';
+  const moc = (n) => n >= 8 ? 0.62 : n >= 4 ? 0.46 : n >= 2 ? 0.32 : 0.2;
 
   function przelicz() {
     liczniki = new Map();
     for (const t of wszystkie) for (const a2 of krajeTripu(t)) liczniki.set(a2, (liczniki.get(a2) || 0) + 1);
   }
-  function styl(a2) {
-    const n = liczniki.get(a2) || 0, wyb = wybrane === a2;
-    if (!n) return { fillColor: '#94a3b8', fillOpacity: 0.14, color: '#64748b', weight: 0.5, opacity: 0.6 };
-    return { fillColor: barwaLicz(n), fillOpacity: 0.92, color: wyb ? '#ffffff' : '#99f6e4', weight: wyb ? 2.4 : 0.8, opacity: 1 };
+  function styl(a2) {   // z bliska wypełnienie znika, żeby było widać mapę; obrys wybranego państwa zostaje
+    const n = liczniki.get(a2) || 0, wyb = wybrane === a2, blisko = mapa && mapa.getZoom() >= 7;
+    if (!n) return { stroke: false, fillOpacity: 0 };
+    return { stroke: true, fillColor: '#6d28d9', fillOpacity: blisko ? 0.04 : wyb ? 0.72 : wybrane ? moc(n) * 0.4 : moc(n), color: '#6d28d9', weight: wyb ? 3 : 1, opacity: blisko && !wyb ? 0.3 : 0.9 };
   }
 
   function rysujMape() {
-    const pole = $('kraje-mapa');
-    if (!pole || !poligony || typeof L === 'undefined') return;
+    if (!poligony || typeof L === 'undefined' || !window.catalogMap) return;
     if (!mapa) {
-      mapa = L.map(pole, { crs: L.CRS.EPSG4326, zoomControl: true, attributionControl: false, worldCopyJump: false, minZoom: 0, maxZoom: 8, zoomSnap: 0.25, zoomDelta: 0.5,
-                           maxBounds: [[-70, -200], [88, 200]], maxBoundsViscosity: 0.8 });
+      mapa = window.catalogMap;
+      mapa.createPane('kraje').style.zIndex = 350;   // pod znacznikami wypraw
       warstwa = L.geoJSON({ type: 'FeatureCollection', features: poligony.map(k => k.f) }, {
-        style: (f) => styl(f.properties.a2),
+        pane: 'kraje', style: (f) => styl(f.properties.a2),
         onEachFeature: (f, sl) => {
-          sl.on('click', () => { if (liczniki.get(f.properties.a2)) wybierz(wybrane === f.properties.a2 ? null : f.properties.a2); });
-          sl.on('mouseover', () => { if (liczniki.get(f.properties.a2)) sl.setStyle({ weight: 2, color: '#fff' }); });
-          sl.on('mouseout', () => sl.setStyle(styl(f.properties.a2)));
+          const a2 = f.properties.a2, jest = () => liczniki.get(a2);
+          sl.on('click', () => { if (jest() && mapa.getZoom() < 7) wybierz(wybrane === a2 ? null : a2); });
+          sl.on('mouseover', () => { if (jest()) sl.setStyle({ weight: 2.5 }); }); sl.on('mouseout', () => sl.setStyle(styl(a2)));
+          sl.bindTooltip(() => jest() ? `${nazwaPL(a2, f.properties.n)}: ${wycieczek(jest())}` : nazwaPL(a2, f.properties.n), { sticky: true });
         }
       }).addTo(mapa);
-      mapa.invalidateSize(); pokazOdwiedzone();
+      mapa.on('zoomend', () => warstwa.setStyle((f) => styl(f.properties.a2)));
     }
     warstwa.setStyle((f) => styl(f.properties.a2));
-    warstwa.eachLayer(sl => {
-      const a2 = sl.feature.properties.a2, n = liczniki.get(a2) || 0, p = poligony.find(k => k.a2 === a2);
-      sl.unbindTooltip();
-      if (n) { sl.bindTooltip(`${nazwaPL(a2, p && p.n)} · ${wycieczek(n)}`, { sticky: true }); sl.getElement && sl.getElement() && sl.getElement().style.setProperty('cursor', 'pointer'); }
-      else sl.bindTooltip(nazwaPL(a2, p && p.n), { sticky: true });
-    });
-    znaczniki.forEach(z => mapa.removeLayer(z)); znaczniki = [];
-    for (const [a2, n] of liczniki) {
-      const p = poligony.find(k => k.a2 === a2); if (!p) continue;
-      znaczniki.push(L.marker([p.ly, p.lx], { interactive: false, keyboard: false, zIndexOffset: 500,
-        icon: L.divIcon({ className: '', html: `<div class="np-kraj-licz">${n}</div>`, iconSize: [24, 20], iconAnchor: [12, 10] }) }).addTo(mapa));
-    }
     listaKraje();
-    const opis = $('kraje-opis');
-    if (opis) opis.textContent = liczniki.size ? `${liczniki.size} ${liczniki.size === 1 ? 'państwo' : 'państw'} · kliknij, aby pokazać tylko jego wycieczki` : 'Brak współrzędnych miejsc w wyprawach';
-    setTimeout(() => mapa && mapa.invalidateSize(), 100);
+    const n = liczniki.size, opis = $('kraje-opis');
+    if (opis) opis.textContent = n ? `${n} ${n === 1 ? 'państwo' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'państwa' : 'państw'}. Kliknij państwo, żeby zobaczyć tylko jego wyprawy, albo liczbę, żeby przybliżyć.` : 'W wyprawach nie ma współrzędnych miejsc';
   }
   function listaKraje() {
     const ul = $('kraje-lista'); if (!ul) return;
@@ -112,14 +99,7 @@
       li.append(b); return li;
     }));
   }
-  function pokazSwiat() { if (mapa) { mapa.invalidateSize(); mapa.fitBounds([[-56, -175], [80, 178]], { animate: false }); } }
-  function pokazOdwiedzone() {
-    if (!mapa) return;
-    const pkt = []; for (const a2 of liczniki.keys()) { const p = poligony.find(k => k.a2 === a2); if (p) pkt.push([p.ly, p.lx]); }
-    if (!pkt.length) { pokazSwiat(); return; }
-    mapa.invalidateSize();
-    mapa.fitBounds(L.latLngBounds(pkt).pad(0.3), { maxZoom: 5, animate: false });
-  }
+  function pokazSwiat() { if (mapa) mapa.fitBounds([[-50, -150], [72, 165]], { animate: false }); }
 
   function wybierz(a2) {
     wybrane = a2;
@@ -139,13 +119,13 @@
     if (poligony) rysujMape();
   }
   window.kraje = {
-    krajeTripu, po,
+    krajeTripu, po, wybrane: () => wybrane || '',
     filtr: (trip) => !wybrane || krajeTripu(trip).includes(wybrane),
     wyczysc: () => wybierz(null)
   };
 
   const x = $('kraje-filtr-x'); if (x) x.onclick = () => wybierz(null);
-  const b1 = $('kraje-odwiedzone'); if (b1) b1.onclick = pokazOdwiedzone;
+  const b1 = $('kraje-odwiedzone'); if (b1) b1.onclick = () => pokazWyprawyNaMapie();
   const b2 = $('kraje-swiat'); if (b2) b2.onclick = pokazSwiat;
 
   fetch('kraje.json').then(r => r.json()).then(d => {

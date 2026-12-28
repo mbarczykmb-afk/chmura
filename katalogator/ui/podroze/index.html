@@ -14,7 +14,9 @@
   <link rel="stylesheet" href="paleta.css">
   <link rel="stylesheet" href="podroze.css">
   <link rel="stylesheet" href="/ui/mapa/leaflet.css">
+  <link rel="stylesheet" href="/ui/mapa/MarkerCluster.css">
   <script src="/ui/mapa/leaflet.js"></script>
+  <script src="/ui/mapa/leaflet.markercluster.js"></script>
   <script src="jszip.min.js"></script>
   <link rel="stylesheet" href="motyw.css">
   <link rel="stylesheet" href="nowe.css">
@@ -38,7 +40,7 @@
     }
 
     #catalog-map {
-      height: 380px;
+      height: clamp(340px, 58vh, 620px);
       width: 100%;
       border-radius: 12px;
       z-index: 10;
@@ -198,10 +200,10 @@
         </div>
         <div>
           <h1 class="text-base sm:text-lg font-black text-slate-100 tracking-tight flex items-center gap-1.5">
-            <span>Google Timeline Travels</span>
-            <span id="header-trips-count-badge" class="text-3xs font-bold uppercase bg-teal-500/20 text-teal-300 border border-teal-500/30 px-2 py-0.5 rounded-full">136 Podróży • 18 Państw</span>
+            <span>Moje podróże</span>
+            <span id="header-trips-count-badge" class="text-3xs font-bold uppercase bg-teal-500/20 text-teal-300 border border-teal-500/30 px-2 py-0.5 rounded-full"></span>
           </h1>
-          <p class="text-2xs sm:text-xs text-slate-400">Inteligentny organizer podróży, zdjęć z biblioteki i rezerwacji</p>
+          <p class="text-2xs sm:text-xs text-slate-400">Wyprawy, trasy i zdjęcia z Twojej biblioteki</p>
         </div>
       </div>
 
@@ -326,75 +328,35 @@
         </div>
       </section>
 
-      <!-- Interactive Travels Map Section -->
-      <section id="catalog-map-section" class="rounded-2xl p-4 sm:p-5 bg-slate-900/80 border border-slate-800 shadow-md space-y-3">
-        <div class="flex items-center justify-between flex-wrap gap-2">
-          <div class="flex items-center gap-2.5">
-            <span class="text-2xl">🗺️</span>
-            <div>
-              <h3 class="text-sm sm:text-base font-bold text-slate-100 flex items-center gap-2">
-                <span>Interaktywna Mapa Wszystkich Podróży</span>
-                <span id="catalog-map-badge" class="bg-teal-500/20 text-teal-300 border border-teal-500/30 text-3xs font-bold px-2 py-0.5 rounded-full">Madera (ITAKA)</span>
-              </h3>
-              <p class="text-xs text-slate-400">Przeglądaj trasy na mapie świata — kliknij znacznik, aby otworzyć szczegóły</p>
-            </div>
-          </div>
-          <button id="btn-toggle-catalog-map" class="text-xs font-bold text-teal-300 hover:text-white bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-xl border border-slate-700 transition flex items-center gap-1.5">
-            <span>🌐</span> <span id="text-toggle-map">Zwiń / Rozwiń mapę</span>
-          </button>
-        </div>
-
-        <div id="catalog-map-wrapper" class="relative rounded-2xl overflow-hidden">
-          <div id="catalog-map"></div>
-          <!-- Floating GPS Tracks Badge directly on Catalog Map -->
-          <div class="absolute top-3 left-14 z-[999] pointer-events-auto">
-            <button id="btn-catalog-gps-filter" class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-slate-950/90 backdrop-blur-md border border-emerald-500 text-emerald-300 font-bold text-xs shadow-[0_0_20px_rgba(16,185,129,0.4)] hover:bg-slate-900 hover:scale-105 active:scale-95 transition" title="Kliknij, aby przefiltrować podróże ze śladami GPS ze Strava / Intervals">
-              <span class="text-base">🥾</span>
-              <span id="catalog-gps-btn-text">Ślady GPS: 94 wgrane</span>
-              <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(16,185,129,0.8)]"></span>
-            </button>
+      <!-- Jedna mapa: państwa, wyprawy i filtry -->
+      <section id="catalog-map-section" class="np-sekcja np-mapa-sekcja">
+        <div class="np-gl">
+          <div><h3>🗺️ Mapa podróży</h3><p id="kraje-opis">Kliknij państwo albo wyprawę</p></div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <span id="kraje-filtr" class="np-filtr" hidden><span id="kraje-filtr-nazwa"></span><button id="kraje-filtr-x" aria-label="Wyczyść filtr państwa" title="Wyczyść filtr">✕</button></span>
+            <button id="kraje-odwiedzone" class="np-przyc" title="Przybliż do wypraw, które teraz widać">🎯 Moje wyprawy</button>
+            <button id="kraje-swiat" class="np-przyc" title="Pokaż cały świat">🌍 Świat</button>
           </div>
         </div>
-      </section>
-
-      <!-- Filter and Search Toolbar -->
-      <section class="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 shadow-sm flex flex-col gap-3">
-        <div class="flex flex-col md:flex-row items-center justify-between gap-3">
-          <div class="relative w-full md:w-96">
-            <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">🔍</span>
-            <input type="text" id="trip-search-input" placeholder="Szukaj podróży, miejsca, daty..." class="w-full pl-9 pr-4 py-2 bg-slate-800 border border-slate-700 rounded-xl text-sm text-slate-100 placeholder-slate-400 focus:outline-none focus:border-teal-500 transition">
+        <div class="np-mapa-filtry">
+          <div class="np-szukaj">
+            <span aria-hidden="true">🔍</span>
+            <input type="search" id="trip-search-input" placeholder="Szukaj podróży, miejsca, daty…" aria-label="Szukaj podróży, miejsca, daty">
           </div>
-          <div class="flex items-center gap-2 w-full md:w-auto justify-end flex-wrap">
-            <div id="year-filter-container" class="flex items-center gap-1.5 flex-wrap">
-              <button data-year="all" class="year-filter-btn px-3 py-1.5 text-xs font-bold rounded-lg bg-teal-600 text-white">Wszystkie lata</button>
-            </div>
-            <select id="sort-selector" class="px-3 py-1.5 text-xs bg-slate-800 border border-slate-700 rounded-lg text-slate-200 focus:outline-none focus:border-teal-500">
-              <option value="date-desc">Data: Najnowsze</option>
-              <option value="date-asc">Data: Najstarsze</option>
-              <option value="days-desc">Dni: Najwięcej</option>
-              <option value="walk-desc">Pieszo: Najwięcej</option>
-            </select>
+          <div id="year-filter-container" class="flex items-center gap-1.5 flex-wrap">
+            <button data-year="all" class="year-filter-btn px-3 py-1.5 text-xs font-bold rounded-lg bg-teal-600 text-white">Wszystkie lata</button>
           </div>
+          <select id="sort-selector" aria-label="Kolejność wypraw">
+            <option value="date-desc">Najnowsze</option>
+            <option value="date-asc">Najstarsze</option>
+            <option value="days-desc">Najdłuższe</option>
+            <option value="walk-desc">Najwięcej pieszo</option>
+          </select>
         </div>
-
-        <!-- Mapa państw (zamiast przycisków Kierunki) -->
-        <div id="quick-dest-bar" class="np-kraje-pudlo pt-2 border-t border-slate-800/80">
-          <div class="np-gl" style="margin-bottom:6px">
-            <div class="flex items-center gap-2 flex-wrap">
-              <h3 style="margin:0;font-size:13px;font-weight:800;color:#f1f5f9">🌍 Państwa</h3>
-              <span id="kraje-opis" class="text-xs text-slate-400">Kliknij państwo, aby pokazać tylko jego wycieczki</span>
-              <span id="kraje-filtr" class="np-filtr" hidden><span id="kraje-filtr-nazwa"></span><button id="kraje-filtr-x" aria-label="Wyczyść filtr państwa" title="Wyczyść filtr">✕</button></span>
-            </div>
-            <div class="flex items-center gap-1.5">
-              <span class="np-legenda-kraje"><span><i style="background:#134e4a"></i>1</span><span><i style="background:#0f766e"></i>2–3</span><span><i style="background:#14b8a6"></i>4–7</span><span><i style="background:#5eead4"></i>8+</span></span>
-              <button id="kraje-odwiedzone" class="np-przyc" title="Przybliż odwiedzone państwa">🎯 Odwiedzone</button>
-              <button id="kraje-swiat" class="np-przyc" title="Pokaż cały świat">🌍 Świat</button>
-            </div>
-          </div>
-          <div class="np-kraje-uklad">
-            <div id="kraje-mapa" role="img" aria-label="Mapa świata z odwiedzonymi państwami"></div>
-            <ul id="kraje-lista" class="np-kraje-lista custom-scroll" aria-label="Odwiedzone państwa"></ul>
-          </div>
+        <div id="catalog-map-wrapper" class="np-kraje-uklad">
+          <div class="np-mapa-pole"><div id="catalog-map" role="application" aria-label="Mapa świata: odwiedzone państwa i wyprawy"></div>
+            <span class="np-legenda-kraje" aria-label="Liczba wypraw w państwie"><span><i class="l1"></i>1</span><span><i class="l2"></i>2–3</span><span><i class="l3"></i>4–7</span><span><i class="l4"></i>8 i więcej</span></span></div>
+          <ul id="kraje-lista" class="np-kraje-lista custom-scroll" aria-label="Odwiedzone państwa"></ul>
         </div>
       </section>
 
@@ -980,15 +942,15 @@
   <script src="/ui/ikony.js"></script>
   <script src="ikony-podroze.js"></script>
   <script src="katalogator-motyw.js"></script>
-  <script src="user-photos-index.js?v=20261027_02"></script>
-  <script src="sample-data.js?v=20261027_02"></script>
-  <script src="photo-matcher.js?v=20261027_02"></script>
-  <script src="booking-parser.js?v=20261027_02"></script>
-  <script src="export-manager.js?v=20261027_02"></script>
+  <script src="user-photos-index.js?v=20261228_10"></script>
+  <script src="sample-data.js?v=20261228_10"></script>
+  <script src="photo-matcher.js?v=20261228_10"></script>
+  <script src="booking-parser.js?v=20261228_10"></script>
+  <script src="export-manager.js?v=20261228_10"></script>
   <script src="trasa.js"></script>
   <script src="os-czasu.js"></script>
   <script src="kraje.js"></script>
-  <script src="app.js?v=20261027_02"></script>
+  <script src="app.js?v=20261228_10"></script>
   <script src="nowe.js"></script>
   <script src="dodatki.js"></script>
 
