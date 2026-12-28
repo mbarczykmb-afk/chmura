@@ -62,9 +62,9 @@
   {
    "id": "trudny",
    "nazwa": "Bez strachu",
-   "opis": "Przejdź 3 trudne trasy",
+   "opis": "Przejdź trudną trasę",
    "typ": "trudne",
-   "prog": 3
+   "prog": 1
   },
   {
    "id": "dach",

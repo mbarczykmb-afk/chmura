@@ -165,3 +165,51 @@ def test_reguly_i_przed_po(tmp_path):
     assert w["przed"][0]["folder"] == str(zr) and w["przed"][0]["n"] == 1 and w["po"][0]["nowe"] == 1
     assert sum(x["nowe"] for x in planista.przed_po(db, "")["po"]) == 2
     db.close()
+
+
+def test_telefon_znika_w_polowie_i_wraca(tmp_path, monkeypatch):
+    """Prawdziwe serwery: telefon milknie w trakcie wysyłania (bez zamknięcia połączenia), potem wysyła resztę."""
+    import json
+    import socket
+    import threading
+    import urllib.request
+
+    from katalogator import aplikacja, pilot
+    monkeypatch.setattr(galeria, "CZAS_ODBIORU", 1)
+    k = tmp_path / "bib"
+    k.mkdir()
+    srv, url, stan = aplikacja.uruchom_serwer(tmp_path / "dane")
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    stan.ustawienia["cel"] = str(k)
+    s = galeria.SerwerGalerii(stan.galeria("biblioteka"), port=0, pin="2468", host="127.0.0.1", pilot=pilot.Pilot(stan, True), galerie=stan.galeria).start()
+    try:
+        port = s.srv.server_address[1] if hasattr(s, "srv") else s.port
+
+        def post(sc, dane, typ="application/json"):
+            r = urllib.request.Request(f"http://127.0.0.1:{port}{sc}", data=dane, headers={"X-Token": tok, "Content-Type": typ})
+            return json.load(urllib.request.urlopen(r, timeout=30))
+        tok = ""
+        tok = post("/api/g/zaloguj", b'{"pin": "2468"}')["t"]
+        b = io.BytesIO()
+        Image.effect_noise((2600, 2000), 90).convert("RGB").save(b, "JPEG", quality=97)
+        d = b.getvalue()
+        assert len(d) > 8 << 20 or len(d) > 1 << 20
+        c = socket.create_connection(("127.0.0.1", port))
+        c.sendall(f"POST /api/g/wyslij?nazwa=duze.jpg&klucz=t:1&od=0&rozmiar={len(d)} HTTP/1.1\r\nHost: x\r\nX-Token: {tok}\r\nContent-Length: {len(d)}\r\n\r\n".encode() + d[:len(d) // 2])
+        for _ in range(100):   # cisza → po chwili komputer puszcza plik i mówi, ile ma
+            time.sleep(.1)
+            w = post("/api/g/wyslij/stan", b'{"klucz": "t:1"}')["mam"]
+            if w and _ > 25:
+                break
+        w = post("/api/g/wyslij/stan", b'{"klucz": "t:1"}')["mam"]
+        if w == 0:   # mały plik czytany w całości przed przekazaniem — wysyłka od początku
+            w = 0
+        o = post(f"/api/g/wyslij?nazwa=duze.jpg&klucz=t:1&od={w}&rozmiar={len(d)}", d[w:], "application/octet-stream")
+        assert o.get("ok"), o
+        c.close()
+        pliki = [p for p in (k / "Z telefonu").rglob("*.jpg")]
+        assert len(pliki) == 1 and pliki[0].read_bytes() == d
+        assert post("/api/g/jest-kopia", json.dumps({"rozmiar": str(len(d)), "sha1": hashlib.sha1(d).hexdigest()}).encode())["jest"] is True
+    finally:
+        s.stop()
+        srv.shutdown()

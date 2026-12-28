@@ -1,4 +1,17 @@
 [
+  {"wersja": "1.1.0", "data": "2026-12-28", "zmiany": [
+    "Prowadź mnie: trasa na żywo i alarm, gdy zejdziesz ze szlaku, także ze zgaszonym ekranem i bez zasięgu",
+    "Mapa całej Madery i Majorki do pobrania na zapas",
+    "Nowe zdjęcia mogą wysyłać się same w domu przez Wi-Fi, a przerwany duży film leci dalej od miejsca przerwania",
+    "Zwolnij miejsce: do kosza telefonu trafiają tylko zdjęcia, które na pewno są na komputerze",
+    "Udostępnij z innych aplikacji prosto na komputer, z wyborem albumu",
+    "Ekran startowy: zdjęcia z tego dnia sprzed lat i ulubione dostępne bez internetu",
+    "Oś czasu Google: wyślij Timeline.json, a komputer dopisze brakujące wyprawy",
+    "Powiadomienie, gdy komputer skończy porządkowanie i gdy szlak z planu zostanie zamknięty",
+    "Plaże: fale, wiatr i temperatura wody na 5 dni; kamery na żywo, autobusy, godziny otwarcia",
+    "10 tras rowerowych na Majorce, odznaki i wysyłanie trasy na zegarek Garmin",
+    "Wymaga Katalogatora 1.70 na komputerze"
+  ]},
   {"wersja": "1.0.0", "data": "2026-12-28", "zmiany": [
     "Jedna aplikacja zamiast trzech: na starcie wybierasz Przeglądarkę, Podróże, Dograj, Moją Maderę albo Moją Majorkę",
     "Z każdego miejsca wrócisz na ekran startowy: przyciskiem Start (domek) albo systemowym „wstecz”",

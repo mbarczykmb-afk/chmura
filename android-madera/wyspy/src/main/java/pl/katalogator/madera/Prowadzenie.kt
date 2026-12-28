@@ -29,7 +29,7 @@ class Nawigator(odcinki: List<List<Punkt>>) {
     fun polozenie(q: Punkt, dokladnosc: Double = 10.0): NaTrasie {
         // szukamy najpierw w pobliżu ostatniego miejsca: na trasie, która się krzyżuje albo wraca tą samą drogą, nie przeskakujemy na inny odcinek
         val calosc = p.indices.minBy { odleglosc(p[it], q) }; var i = calosc
-        if (gdzie >= 0) { val okno = (gdzie - 60).coerceAtLeast(0)..(gdzie + 120).coerceAtMost(p.lastIndex); val blisko = okno.minBy { odleglosc(p[it], q) }; if (odleglosc(p[blisko], q) <= odleglosc(p[calosc], q) + 25) i = blisko }
+        if (gdzie >= 0) { val okno = (gdzie - 60).coerceAtLeast(0)..(gdzie + 120).coerceAtMost(p.lastIndex); val blisko = okno.minBy { odleglosc(p[it], q) + if (it < gdzie) (gdzie - it) * 1.0 else (it - gdzie) * .1 }; if (odleglosc(p[blisko], q) <= odleglosc(p[calosc], q) + 25) i = blisko }
         val m = odleglosc(p[i], q); val prog = PROG + (dokladnosc - 20).coerceIn(0.0, 40.0)
         if (m <= prog) { naTrasie = true; pozaIle = 0; poza = false; gdzie = i } else if (naTrasie && ++pozaIle >= 3) poza = true
         return NaTrasie(m.toInt(), droga[i].toInt(), (droga.last() - droga[i]).toInt(), poza, naTrasie)
@@ -50,7 +50,7 @@ class UslugaProwadzenia : Service(), LocationListener {
         m.createNotificationChannel(NotificationChannel(ALARM, "Alarm: zejście ze szlaku", NotificationManager.IMPORTANCE_HIGH).apply { enableVibration(true); vibrationPattern = longArrayOf(0, 500, 200, 500, 200, 800) })
         stan.value = Stan(i.getStringExtra("id").orEmpty(), i.getStringExtra("nazwa").orEmpty()); nav = Nawigator(i.getStringArrayExtra("slad").orEmpty().map(::dekoduj)); bylPoza = false
         try { ServiceCompat.startForeground(this, NR, powiadomienie("Szukam sygnału GPS…"), if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0) }
-        catch (e: SecurityException) { stopSelf(); return START_NOT_STICKY }
+        catch (e: Exception) { stopSelf(); return START_NOT_STICKY }      // brak zgody albo system wznowił usługę w tle
         sluchaj(); return START_REDELIVER_INTENT
     }
     @SuppressLint("MissingPermission") private fun sluchaj() {

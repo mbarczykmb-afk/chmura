@@ -2257,6 +2257,9 @@ class _Kawalki:
         return k
 
 
+CZAS_ODBIORU = 120   # s ciszy w trakcie odbierania pliku z telefonu
+
+
 class SerwerGalerii:
     """HTTP na wszystkich interfejsach; dostęp po PIN-ie (token w przeglądarce telefonu). Galeria tylko do odczytu;
     z `pilot` (program na komputerze) telefon widzi też stan pracy i może uruchamiać kolejne kroki."""
@@ -2552,6 +2555,7 @@ class SerwerGalerii:
                 return self._wyslij(None)
 
             def do_GET(self):
+                self.connection.settimeout(None)   # film zatrzymany na pauzie może czekać dowolnie długo
                 u = urlparse(self.path)
                 q = parse_qs(u.query)
                 if self._most_zabronione(u):
@@ -2607,6 +2611,7 @@ class SerwerGalerii:
                 return self._wyslij(w[0], w[1]) if w[1] else self._wyslij(w[0])
 
             def do_POST(self):
+                self.connection.settimeout(CZAS_ODBIORU)   # telefon zniknął w połowie wysyłania — nie czekamy na niego bez końca
                 u = urlparse(self.path)
                 if self._most_zabronione(u):
                     return None

@@ -65,6 +65,39 @@ class WysylanieTest {
         val j = launch(Dispatchers.Default) { x.wyslij(listOf(plik(1, rozmiar = 50_000_000))) }; while (x.stan.value.bajty == 0L) delay(10)
         withTimeout(5000) { j.cancelAndJoin() }; assertTrue(x.stan.value.przerwane && !x.stan.value.trwa && x.stan.value.wyslane == 0 && plik(1) !in Wyslane(folder)); s.shutdown()
     }
+    /** Udaje komputer: pamięta kawałki, dwa razy zrywa połączenie w połowie. */
+    @Test fun duzy_plik_wznawia_sie_od_miejsca_przerwania() = runBlocking<Unit> {
+        val dane = ByteArray(9 shl 20) { (it * 31).toByte() }; val mam = java.io.ByteArrayOutputStream(); var zerwij = 2; val od = ArrayList<Int>(); var album: String? = null
+        val s = MockWebServer().apply { dispatcher = object : Dispatcher() { override fun dispatch(r: RecordedRequest): MockResponse { val u = r.requestUrl!!; return when (u.encodedPath) {
+            "/api/g/wyslij/stan" -> { assertTrue(r.body.readUtf8().contains("tel1:1:")); MockResponse().setBody("{\"mam\": ${mam.size()}}") }
+            "/api/g/wyslij" -> { val o = u.queryParameter("od")!!.toInt(); od += o; album = u.queryParameter("album"); assertEquals(mam.size(), o); assertEquals("${dane.size}", u.queryParameter("rozmiar")); val b = r.body.readByteArray()
+                if (zerwij-- > 0) { mam.write(b, 0, b.size / 2); MockResponse().apply { socketPolicy = okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST } } else { mam.write(b); MockResponse().setBody("{\"ok\": true, \"id\": 5}") } }
+            else -> MockResponse().setBody("{}") } } }; start() }
+        val x = Wysylacz(Klient("http://127.0.0.1:${s.port}/", "tok", "1"), Wyslane(folder), "tel1", 5) { dane.inputStream() to dane.size.toLong() }
+        x.wyslij(listOf(plik(1, film = true, rozmiar = dane.size.toLong())), 77); assertEquals("${x.stan.value.bledy}", 1, x.stan.value.wyslane); assertArrayEquals(dane, mam.toByteArray()); assertEquals("77", album); assertTrue("$od", od.size == 3 && od[0] == 0 && od[1] > 0 && od[2] > od[1]); s.shutdown()
+    }
+    @Test fun starszy_program_bez_wznawiania_dostaje_caly_plik() = runBlocking<Unit> {
+        val s = MockWebServer().apply { dispatcher = object : Dispatcher() { override fun dispatch(r: RecordedRequest): MockResponse { zapytania += r; return if (r.path!!.startsWith("/api/g/wyslij/stan")) MockResponse().setResponseCode(404).setBody("{\"blad\":\"nie ma\"}") else MockResponse().setBody("{\"ok\":true}") } }; start() }
+        val n = 9L shl 20; val x = Wysylacz(Klient("http://127.0.0.1:${s.port}/", "tok", "1"), Wyslane(folder)) { ByteArray(n.toInt()).inputStream() to n }; x.wyslij(listOf(plik(1, rozmiar = n))); assertEquals(1, x.stan.value.wyslane)
+        assertNull(zapytania.first { it.path!!.startsWith("/api/g/wyslij?") }.requestUrl!!.queryParameter("klucz")); s.shutdown()
+    }
+    @Test fun samo_w_domu_i_koniec_pracy() {
+        val l = listOf(plik(1), plik(2, dni = 5), plik(3, film = true), plik(4, aparat = false)); val od = System.currentTimeMillis() - 2 * 86_400_000L
+        assertEquals(listOf(1L), AutoWysylanie.doWyslania(l, od, false) { false }.map { it.id }); assertEquals(setOf(1L, 3L), AutoWysylanie.doWyslania(l, od, true) { false }.map { it.id }.toSet()); assertTrue(AutoWysylanie.doWyslania(l, od, false) { true }.isEmpty())
+        assertTrue(AutoWysylanie.maDomowy("http://192.168.1.5:8765/", "")); assertFalse(AutoWysylanie.maDomowy("http://100.100.1.5:8765/", "")); assertTrue(AutoWysylanie.maDomowy("http://100.100.1.5:8765/", "http://10.0.0.2:8765/"))
+        assertTrue(zajety("{\"biezace\":{\"nazwa\":\"wykonanie\"}}")); assertFalse(zajety("{\"biezace\":null}")); assertFalse(zajety("{}"))
+        assertEquals("Komputer skończył" to "Przeniesiono 5", wynikPracy("{\"ostatnie\":[{\"zadanie\":\"wykonanie\",\"komunikat\":\"Przeniesiono 5\",\"blad\":\"\"}]}")); assertEquals("Komputer przerwał pracę", wynikPracy("{\"ostatnie\":[{\"blad\":\"Brak miejsca\"}]}")!!.first); assertNull(wynikPracy("{\"ostatnie\":[]}"))
+    }
+    @Test fun wspomnienia_ulubione_i_suma() = runBlocking<Unit> {
+        fun f(id: Int, d: String?, r: String = "zdjecie") = "{\"id\":$id,\"nazwa\":\"$id.jpg\",\"rodzaj\":\"$r\",\"data\":${d?.let { "\"$it\"" }}}"
+        val w = wspomnienia("{\"md\":\"12-28\",\"lata\":[],\"pliki\":[${(1..5).joinToString { f(it, "2020-12-28T10:0$it") }},${f(9, "2024-12-28T10:00")},${f(10, "2024-12-28T10:00", "film")},${f(11, null)}]}"); assertEquals(listOf("2024", "2020", "2020"), w.map { it.rok })
+        val d = java.time.LocalDate.of(2026, 12, 28); assertEquals(listOf("rok temu", "2 lata temu", "6 lat temu", "22 lata temu", "12 lat temu"), listOf("2025", "2024", "2020", "2004", "2014").map { latTemu(it, d) })
+        var lista = listOf(f(1, "2020-01-01"), f(2, "2021-01-01"), f(3, "2021-01-01", "film")); val pobrane = ArrayList<String>()
+        val s = MockWebServer().apply { dispatcher = object : Dispatcher() { override fun dispatch(r: RecordedRequest): MockResponse { val u = r.requestUrl!!; return if (u.encodedPath == "/api/g/podglad") { pobrane += u.queryParameter("id")!!; MockResponse().setBody("jpg${u.queryParameter("id")}") } else if (u.queryParameter("od") == "0") MockResponse().setBody("{\"razem\":${lista.size},\"pliki\":$lista}") else MockResponse().setBody("{\"razem\":${lista.size},\"pliki\":[]}") } }; start() }
+        val u = Ulubione(folder); val k = Klient("http://127.0.0.1:${s.port}/", "tok", "1"); assertEquals(2, u.odswiez(k)); assertEquals("jpg1", u.plik(u.lista()[0]).readText())
+        lista = listOf(f(2, "2021-01-01"), f(4, "2022-01-01")); assertEquals(2, u.odswiez(k)); assertEquals(listOf("1", "2", "4"), pobrane); assertEquals(listOf(2L, 4L), Ulubione(folder).lista().map { it.id }); assertFalse(File(folder, "ulubione/1.jpg").exists()); s.shutdown()
+        assertEquals(5L to "03de6c570bfe24bfc328ccd7ca46b76eadaf4334", suma("abcde".byteInputStream()))
+    }
     @Test fun udostepnianie_pobiera_kopie_albo_oryginaly() = runBlocking<Unit> {
         val s = MockWebServer().apply { dispatcher = object : Dispatcher() { override fun dispatch(r: RecordedRequest): MockResponse { zapytania += r; val u = r.requestUrl!!; return when (u.encodedPath) {
             "/api/g/plik" -> MockResponse().setBody(if (u.queryParameter("id") == "3") "{\"nazwa\":\"film.mp4\",\"rodzaj\":\"film\"}" else "{\"nazwa\":\"a/b.heic\",\"rodzaj\":\"zdjecie\"}")
@@ -140,13 +173,22 @@ class EkranyTelefonuTest {
         val vm = AppVM(app); vm.podstaw(b); r.setContent { Motyw(true) { val s = vm.stan.value; EkranWyboru(s.copy(odznaczone = setOf(l[2].klucz)), vm) {} } }; r.waitForIdle()
         r.onNodeWithText("Wyślij 22 pliki", substring = true).assertExists(); zrzut("7-wybor-ciemny")
     }
+    @Test fun wspomnienia_na_starcie_i_ustawienia() {
+        val f = listOf(Foto(1, "a.jpg", data = "2024-12-28T10:00"), Foto(2, "b.jpg", data = "2020-12-28T10:00")); val vm = start(s = Stan()); Thread.sleep(500); vm.pokaz(Stan(polaczony = true, wspomnienia = f, ulubione = f)); r.onNodeWithText("Tego dnia").performScrollTo().assertExists(); r.onNodeWithText("Ulubione w telefonie").performScrollTo(); zrzut("14-wspomnienia")
+        r.onAllNodesWithText("temu", substring = true).onFirst().performScrollTo().performClick(); r.waitForIdle(); r.onNodeWithText("1 z 2", substring = true).assertExists(); r.onNodeWithContentDescription("Zamknij").performClick(); r.waitForIdle()
+        vm.pokaz(Stan(polaczony = true, zUdostepnienia = listOf(plik(1), plik(2)), albumy = listOf(Album(1, "Wakacje")))); r.onNodeWithText("Wysłać na komputer?").assertExists(); r.onNodeWithText("Bez albumu").performClick(); r.waitForIdle(); r.onNodeWithText("Wakacje").performClick(); r.waitForIdle(); assertEquals("Wakacje", vm.stan.value.album?.nazwa)
+    }
+    @Test fun ustawienia_samo_w_domu() { start(s = Stan(polaczony = true, auto = true), prosba = 1); r.onNodeWithText("Wysyłaj nowe zdjęcia same").performScrollTo().assertExists(); r.onNodeWithText("Także filmy").performScrollTo(); zrzut("15-samo") }
+    @Test fun zwalnianie_miejsca() { val b = Stan(polaczony = true, komputer = gotowy); val vm = start(s = b); r.onNodeWithText("Dograj").performClick(); vm.pokaz(b); r.onNodeWithText("Sprawdź, co jest na komputerze").performScrollTo().assertIsEnabled()
+        vm.pokaz(b.copy(zwalnianie = Zwalnianie(false, 5, 5, listOf(plik(1, rozmiar = 3L shl 30))))); r.onNodeWithText("Przenieś do kosza telefonu").performScrollTo().assertExists(); zrzut("16-zwolnij"); r.onNodeWithText("Na komputerze jest 1 plik z 5", substring = true).assertExists()
+        vm.pokaz(b.copy(zwalnianie = Zwalnianie(false, 5, 5))); r.onNodeWithText("Przenieś do kosza telefonu").assertDoesNotExist(); r.onNodeWithText("Wybierz plik Timeline.json").performScrollTo().assertExists() }
     @Test fun bledy_stron() {
         r.setContent { Motyw { BladStrony(PODROZE, 403, "Włącz na komputerze", {}, {}) } }; r.onNodeWithText("Włącz Podróże dla telefonu").assertExists(); zrzut("8-zgoda")
     }
     @Test fun za_stary_komputer() {
-        assertEquals("1.66.0", wersjaPilota("{\"wersja\":\"1.66.0\",\"kroki\":[]}")); assertEquals("", wersjaPilota("x")); assertFalse(Stan(wersjaKomputera = "1.69.0").staryKomputer); assertFalse(Stan().staryKomputer)
+        assertEquals("1.66.0", wersjaPilota("{\"wersja\":\"1.66.0\",\"kroki\":[]}")); assertEquals("", wersjaPilota("x")); assertFalse(Stan(wersjaKomputera = "1.70.0").staryKomputer); assertFalse(Stan().staryKomputer)
         val vm = start(s = Stan(polaczony = true, wersjaKomputera = "1.66.0")); r.onNodeWithText("Przeglądarka").performClick(); r.waitForIdle(); r.onNodeWithText("Na komputerze działa Katalogator 1.66.0", substring = true).assertExists(); zrzut("10-stary"); assertTrue(vm.czyWyczyscicStrony()); assertFalse(vm.czyWyczyscicStrony())
-        vm.pokaz(Stan(polaczony = true, wersjaKomputera = "1.69.0")); r.onNodeWithText("Na komputerze działa", substring = true).assertDoesNotExist()
+        vm.pokaz(Stan(polaczony = true, wersjaKomputera = "1.70.0")); r.onNodeWithText("Na komputerze działa", substring = true).assertDoesNotExist()
     }
     @Test fun starszy_program() { r.setContent { Motyw { BladStrony(PODROZE, 403, "Podróże są dostępne tylko na komputerze.", {}, {}) } }; r.onNodeWithText("Potrzebny nowszy Katalogator").assertExists() }
     @Test @Config(sdk = [34], qualifiers = "w900dp-h700dp-land-xhdpi") fun tablet() { start(s = Stan(polaczony = true, komputer = gotowy)).let { vm -> r.onAllNodesWithText("Dograj").onLast().performClick(); vm.pokaz(Stan(polaczony = true, komputer = gotowy)) }; zrzut("9-tablet") }

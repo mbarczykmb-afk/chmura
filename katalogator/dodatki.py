@@ -10,6 +10,7 @@ import hashlib
 import io
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -498,6 +499,8 @@ def _zmniejsz_jeden(g, r, jakosc: str, od: float, zakres: float) -> dict:
     if not i0.get("czas"):
         return {"blad": "nie da się odczytać"}
     folder, nazwa = os.path.split(sc)
+    if shutil.disk_usage(folder).free < r["rozmiar"] + 200 * 1024 ** 2:
+        return {"blad": "za mało wolnego miejsca na tym dysku na nową wersję (oryginał zostaje do opróżnienia kosza)"}
     rdzen, roz = os.path.splitext(nazwa)
     tmp = os.path.join(folder, f".{rdzen}.katalogator-tmp")
     try:

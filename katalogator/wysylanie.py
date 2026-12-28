@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import shutil
 import threading
 import time
 
@@ -69,6 +70,9 @@ def przyjmij(baza, cel: str, nazwa: str, mtime: float | None, strumien, dlugosc:
     calosc = rozmiar or dlugosc
     if not 0 < calosc <= MAKS or od < 0 or dlugosc < 0 or od + dlugosc > calosc:
         return {"blad": "Pusty albo zbyt duży plik."}
+    wolne = shutil.disk_usage(cel).free
+    if calosc - (ile_mam(cel, klucz) if klucz else 0) > wolne - 500 * 1024 ** 2:
+        return {"blad": f"Na dysku biblioteki zostało {wolne / 1024 ** 3:.1f} GB — za mało na „{nazwa}”. Zwolnij miejsce na komputerze."}
     katalog = os.path.join(cel, FOLDER)
     os.makedirs(katalog, exist_ok=True)
     if klucz:

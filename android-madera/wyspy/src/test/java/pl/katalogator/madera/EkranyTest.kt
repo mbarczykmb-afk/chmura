@@ -90,7 +90,7 @@ class EkranyTest {
         r.onNodeWithContentDescription("Wróć").performClick(); r.waitForIdle(); r.onNodeWithText("Szlaki PR").performClick(); r.waitForIdle(); r.onNodeWithText("Szukaj szlaku lub miejsca").performTextInput("lourenco"); r.waitForIdle(); r.onNodeWithText("Vereda da Ponta de S. Lourenço").performClick(); r.waitForIdle()
         r.onNodeWithText("Do planu").performScrollTo().performClick(); r.waitForIdle(); r.onNodeWithText("Na który dzień?").assertExists(); r.onAllNodesWithText("wolny dzień").onFirst().performClick()
         r.waitUntil(10_000) { vm.stan.value.aktywne[0].second.dni[0].plan?.etapy?.any { it.id == "pr-8" } == true }
-        assertTrue(JSON.decodeFromString<Map<String, WpisWyc>>(java.io.File(RuntimeEnvironment.getApplication().filesDir, "dane-madera/wycieczki.json").readText())["w1"]!!.v!!.dni[0].plan != null)
+        r.waitUntil(5_000) { runCatching { JSON.decodeFromString<Map<String, WpisWyc>>(java.io.File(RuntimeEnvironment.getApplication().filesDir, "dane-madera/wycieczki.json").readText())["w1"]!!.v!!.dni[0].plan != null }.getOrDefault(false) }      // zapis na dysk jest tuż po zmianie na ekranie
     }
     private fun assertFalseAll(vm: AppVM) = vm.stan.value.aktywne[0].second.dni.let { d -> assertTrue(d[0].przystanki.isEmpty() && d[4].przystanki.isEmpty()); val s = d.flatMap { x -> x.przystanki.map { it.id } }; assertEquals("bez powtórek", s.size, s.toSet().size) }
 

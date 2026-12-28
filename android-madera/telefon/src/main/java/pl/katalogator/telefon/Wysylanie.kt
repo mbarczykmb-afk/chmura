@@ -80,9 +80,10 @@ class Wysylacz(private val klient: Klient, private val wyslane: Wyslane, private
     var kolejka: List<Plik> = emptyList(); var album = 0L
     private val http by lazy { klient.http.newBuilder().writeTimeout(5, TimeUnit.MINUTES).readTimeout(15, TimeUnit.MINUTES).build() }     // komputer liczy sumę kontrolną dużych filmów
 
-    private inner class Tresc(val p: Plik, val dlugosc: Long, val od: Long, val sprawdz: () -> Unit, val postep: (Long) -> Unit) : RequestBody() {
+    private inner class Tresc(val p: Plik, val dlugosc: Long, val od: Long, val raz: Boolean, val sprawdz: () -> Unit, val postep: (Long) -> Unit) : RequestBody() {
         override fun contentType() = "application/octet-stream".toMediaType()
         override fun contentLength() = dlugosc - od
+        override fun isOneShot() = raz      // inaczej OkHttp po zerwaniu sam wysłałby całość od nowa, zamiast reszty
         override fun writeTo(sink: BufferedSink) = otworz(p).first.use { i ->
             val b = ByteArray(256 * 1024); var n = 0L
             while (n < od) { val k = i.skip(od - n); if (k > 0) n += k else if (i.read() >= 0) n++ else throw IOException("plik zmienił się w trakcie") }
@@ -92,14 +93,14 @@ class Wysylacz(private val klient: Klient, private val wyslane: Wyslane, private
 
     /** Jeden plik. Duże idą z numerem, po którym komputer pamięta, ile już ma: po zerwaniu połączenia (także jutro) leci tylko reszta. */
     private suspend fun jeden(p: Plik, dl: Long, album: Long, sprawdz: () -> Unit, postep: (Long) -> Unit): JsonObject {
-        val klucz = "$telefon:${p.klucz}:${p.czas}"; fun pytaj() = Json.parseToJsonElement(klient.wyslij("api/g/wyslij/stan", buildJsonObject { put("klucz", klucz) }.toString())).jsonObject["mam"]!!.jsonPrimitive.long
+        val klucz = "$telefon:${p.klucz}:${p.czas}"; fun pytaj() = Json.parseToJsonElement(klient.wyslij("api/g/wyslij/stan", buildJsonObject { put("klucz", klucz) }.toString())).jsonObject["mam"]?.jsonPrimitive?.longOrNull ?: -1L
         var od = if (dl < DUZY) -1L else try { pytaj() } catch (e: BladKatalogatora) { if (e.kod == 404) -1L else throw e }      // starszy program: po staremu, w całości
         var proby = 0
         while (true) {
             sprawdz()
             try {
                 val q = listOf("nazwa" to p.nazwa, "mtime" to "${p.czas}") + (if (album > 0) listOf("album" to "$album") else emptyList()) + if (od >= 0) listOf("klucz" to klucz, "od" to "$od", "rozmiar" to "$dl") else emptyList()
-                val o = Json.parseToJsonElement(klient.zapytaj("api/g/wyslij", Tresc(p, dl, maxOf(od, 0), sprawdz, postep), *q.toTypedArray(), http = http)).jsonObject
+                val o = Json.parseToJsonElement(klient.zapytaj("api/g/wyslij", Tresc(p, dl, maxOf(od, 0), od >= 0, sprawdz, postep), *q.toTypedArray(), http = http)).jsonObject
                 if (o["ok"]?.jsonPrimitive?.booleanOrNull == true || od < 0) return o
                 if (++proby > 60) throw IOException("komputer nie przyjął całego pliku"); if ("zajete" in o) delay(pauza); od = o["mam"]?.jsonPrimitive?.longOrNull ?: 0
             } catch (e: IOException) {
