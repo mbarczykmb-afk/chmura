@@ -1286,6 +1286,49 @@ class Galeria:
         return {"razem": razem, "pliki": [_nazwa(r) for r in wiersze], "nazwa": nazwy[kat]}
 
     # --- 📦 eksport (zmniejszone kopie do wysłania) i ✎ zmiana nazw hurtem ---------------------------------
+    def do_wyslania(self, id_: int) -> bytes | None:
+        """Mniejsza kopia do komunikatora / e-maila: 2048 px, JPEG, bez danych o miejscu i aparacie."""
+        sc = self.sciezka(id_, "zdjecie")
+        if not sc:
+            return None
+        try:
+            buf = io.BytesIO()
+            analiza._obraz_do_tekstu(sc, bok=2048).save(buf, "JPEG", quality=88)
+            return buf.getvalue()
+        except Exception:  # noqa: BLE001 — uszkodzony albo odłączony plik
+            return None
+
+    def do_schowka(self, ids: list[int], oryginaly: bool) -> dict:
+        """📋 Pliki do schowka Windows — wkleja się je Ctrl+V w komunikatorze albo wiadomości e-mail."""
+        import shutil
+        import tempfile
+
+        from . import edycja
+        if os.name != "nt":
+            return {"blad": "Kopiowanie plików do schowka działa w Windows. Użyj ZIP-a."}
+        folder = Path(tempfile.gettempdir()) / "Katalogator-do-wyslania"
+        shutil.rmtree(folder, ignore_errors=True)   # poprzednie kopie nie zalegają na dysku
+        folder.mkdir(parents=True, exist_ok=True)
+        pliki, bledy = [], []
+        for i in ids[:100]:
+            r = self._wiersz(i)
+            if not r or not os.path.isfile(r["sciezka"]):
+                bledy.append("nie ma pliku (odłączony dysk?)")
+            elif oryginaly or r["rodzaj"] != "zdjecie":
+                pliki.append(r["sciezka"])
+            else:
+                rdzen = os.path.splitext(os.path.basename(r["sciezka"]))[0]
+                dane = self.do_wyslania(i)
+                if dane is None:
+                    bledy.append(f"{rdzen}: nie da się odczytać")
+                    continue
+                cel = Path(edycja.wolna_nazwa(str(folder), rdzen, ".jpg"))
+                cel.write_bytes(dane)
+                pliki.append(str(cel))
+        if not pliki:
+            return {"blad": bledy[0] if bledy else "Nie wybrano zdjęć."}
+        return {"n": len(pliki), "bledy": bledy} if _schowek(pliki) else {"blad": "Windows nie przyjął plików do schowka."}
+
     def eksportuj(self, id_: int, cel: str, bok: int = 2048, jakosc: int = 88, bez_gps: bool = True,
                   znak: str = "") -> dict:
         import shutil
@@ -1671,6 +1714,20 @@ def wyslij_strumien(h: BaseHTTPRequestHandler, sciezka: str | None) -> None:
         pass  # przeglądarka przerwała pobieranie (np. przewinięcie) — to normalne
 
 
+def _schowek(pliki: list[str]) -> bool:
+    """Lista plików do schowka Windows (jak Ctrl+C w Eksploratorze). Ścieżki idą przez stdin, nie w treści polecenia."""
+    import subprocess
+    skrypt = ("[Console]::InputEncoding=[Text.Encoding]::UTF8;$l=New-Object System.Collections.Specialized.StringCollection;"
+              "foreach($p in ([Console]::In.ReadToEnd() -split [char]10)){if($p.Trim()){[void]$l.Add($p.Trim())}};"
+              "Add-Type -AssemblyName System.Windows.Forms;[Windows.Forms.Clipboard]::SetFileDropList($l)")
+    try:
+        return subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", skrypt], input="\n".join(pliki).encode("utf-8"),
+                              capture_output=True, timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        LOG.exception("Schowek")
+        return False
+
+
 _ZIPY: dict[str, tuple[float, list[int]]] = {}  # klucz -> (czas, id) — lista z POST, pobranie zwykłym linkiem (GET)
 
 
@@ -1940,6 +1997,11 @@ def obsluz_api(g: Galeria, sciezka: str, q: dict, okno: bool = False):
         return g.wlasciwosci(i("id")), None
     if sciezka == "/api/g/miniatura":
         return g.miniatura(i("id"), bool(q.get("srednia"))), "image/jpeg"
+    if sciezka == "/api/g/do-wyslania":   # 📤 komunikator, e-mail: mniejsza kopia albo oryginał
+        r = g._wiersz(i("id"))
+        if r and (i("oryg") or r["rodzaj"] == "film"):
+            return "film", r["sciezka"]
+        return g.do_wyslania(i("id")), "image/jpeg"
     if sciezka == "/api/g/podglad":
         return g.podglad(i("id")), "image/jpeg"
     if sciezka == "/api/g/film":
@@ -1994,6 +2056,8 @@ def obsluz_post(g: Galeria, sciezka: str, dane: dict) -> dict | None:
         wyn = [g.przenies_plik(int(r.get("id") or 0), sciezka=str(r.get("z") or "")) for r in (dane.get("ruchy") or [])[:5000]
                if isinstance(r, dict)]
         return {"przeniesione": sum(1 for w in wyn if w.get("ok")), "bledy": [w["blad"] for w in wyn if w.get("blad")]}
+    if sciezka == "/api/g/do-schowka":
+        return g.do_schowka([int(x) for x in (dane.get("ids") or []) if str(x).isdigit()], bool(dane.get("oryginaly")))
     if sciezka == "/api/g/eksport":
         return g.eksportuj(int(dane.get("id") or 0), str(dane.get("cel") or ""), int(dane.get("bok") or 0),
                            int(dane.get("jakosc") or 88), bool(dane.get("bez_gps", True)), str(dane.get("znak") or ""))
@@ -2257,7 +2321,7 @@ class SerwerGalerii:
             # --- 🖥 pełny program z telefonu: zapytania przekazywane do programu na komputerze -------------
             # nie z telefonu: zamykanie, aktualizacje, Podróże (klucze i lokalizacje), a także wszystko, co zdradza
             # klucz mostu / PIN albo otwiera dostęp z internetu (most, zdalna pomoc), autostart, kopia, odzyskiwanie
-            ZABRONIONE = ("/api/zamknij", "/api/aktualizacja/instaluj", "/api/podroze", "/api/most", "/api/telefon",
+            ZABRONIONE = ("/api/zamknij", "/api/wyspa", "/api/aktualizacja/instaluj", "/api/podroze", "/api/most", "/api/telefon",
                           "/api/ustawienia-programu", "/api/zdalna", "/api/autostart", "/api/kopia", "/api/odzysk",
                           "/api/twarze/silnik", "/api/projekty/usun")
 
@@ -2363,7 +2427,7 @@ class SerwerGalerii:
                     return None
                 return self._wyslij(None)
 
-            def _madera(self, g, u, q):
+            def _madera(self, g, u, q, dane=None):
                 """🌴 Aplikacja „Madera”: wyprawy, zdjęcia i przewodnik — po PIN-ie, za zgodą na komputerze, nigdy przez most."""
                 from . import madera
                 if self._z_mostu():
@@ -2377,6 +2441,12 @@ class SerwerGalerii:
                                                  "„Udostępnij dane Madery i Majorki”."}, kod=HTTPStatus.FORBIDDEN)
                 _FILTR.okno, _FILTR.rodzaj, _FILTR.kolejnosc, _FILTR.aparat, _FILTR.pora = False, "", "", None, ""
                 try:
+                    if dane is not None:
+                        from . import wyspa as wsp
+                        klucz = (q.get("wyspa") or ["madera"])[0]
+                        if klucz not in madera.OBSZARY:
+                            return self._wyslij(None)
+                        return self._wyslij(wsp.scal(stan.katalog, klucz, dane))
                     w = madera.odpowiedz(stan.katalog, g, u.path, q)
                 except Exception as e:  # noqa: BLE001 — nie wywracamy serwera
                     return self._wyslij({"blad": str(e)}, kod=HTTPStatus.INTERNAL_SERVER_ERROR)
@@ -2503,6 +2573,18 @@ class SerwerGalerii:
                     if blad:
                         return self._wyslij({"blad": blad}, kod=HTTPStatus.BAD_REQUEST)
                     return self._wyslij(s.pilot.status())
+                if u.path == "/api/g/madera/stan":   # 🌴 oznaczenia i plan z aplikacji na telefonie ↔ zakładka na komputerze
+                    q = parse_qs(u.query)
+                    if not self._ok(q):
+                        return self._wyslij({"blad": "Podaj PIN"}, kod=HTTPStatus.UNAUTHORIZED)
+                    n = int(self.headers.get("Content-Length") or 0)
+                    if n > 1_000_000:
+                        return self._wyslij({"blad": "Za dużo danych."}, kod=HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+                    try:
+                        dane = json.loads(self.rfile.read(n) or b"{}")
+                    except ValueError:
+                        dane = {}
+                    return self._madera(s.galeria, u, q, dane if isinstance(dane, dict) else {})
                 if u.path == "/api/g/zip":  # tylko odczyt — także bez sterowania
                     if not self._ok(parse_qs(u.query)):
                         return self._wyslij({"blad": "Podaj PIN"}, kod=HTTPStatus.UNAUTHORIZED)

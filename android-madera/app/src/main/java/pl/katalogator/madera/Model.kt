@@ -75,6 +75,14 @@ data class Punkt(val lat: Double, val lon: Double)
 ) { val punkt get() = if (lat != null && lon != null) Punkt(lat, lon) else null }
 @Serializable data class Przewodnik(val wersja: Int = 1, val czas: String = "", val miejsca: List<Miejsce> = emptyList())
 
+/** Oznaczenia szlaków i plan dnia wspólne z zakładką w Katalogatorze na komputerze: każda zmiana ma czas, wygrywa nowsza. */
+@Serializable data class Oznaczenie(val v: Boolean? = null, val t: Long = 0)
+@Serializable data class WspolnePlany(val t: Long = 0, val lista: List<PlanDnia> = emptyList())
+@Serializable data class Wspolne(val oznaczenia: Map<String, Oznaczenie> = emptyMap(), val plany: WspolnePlany = WspolnePlany()) {
+    /** Co z [druga] jest nowsze niż u nas. */
+    fun nowsze(druga: Wspolne) = Wspolne(druga.oznaczenia.filter { (id, o) -> o.t > (oznaczenia[id]?.t ?: -1) }, if (druga.plany.t > plany.t) druga.plany else WspolnePlany())
+}
+
 data class Zdjecie(val id: Long, val lat: Double, val lon: Double, val film: Boolean, val data: String)
 
 // --- przebyte szlaki ----------------------------------------------------------------------------

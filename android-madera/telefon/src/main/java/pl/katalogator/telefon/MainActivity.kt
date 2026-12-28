@@ -73,6 +73,8 @@ fun Glowny(vm: AppVM, strona: (@Composable (AdresStrony) -> Unit)? = null) {
         if (nad != Nad.NIC) { BackHandler { nad = Nad.NIC }
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { if (nad == Nad.WYBOR) EkranWyboru(st, vm) { nad = Nad.NIC } else EkranPolaczenia(st, vm) { nad = Nad.NIC } } }
         OknoWersji(st, vm)
+        st.przygotowanie?.let { (i, n) -> AlertDialog({}, { TextButton(vm::przerwijUdostepnianie) { Text("Anuluj") } }, title = { Text("Przygotowuję do wysłania") },
+            text = { Column { LinearWavyProgressIndicator({ i / n.toFloat() }, Modifier.fillMaxWidth()); Text("$i z $n", Modifier.padding(top = 8.dp)) } }) }
         film?.let { (v, koniec) -> BackHandler { koniec(); film = null }; AndroidView({ v.apply { (parent as? android.view.ViewGroup)?.removeView(this) } }, Modifier.fillMaxSize().background(Color.Black)) }
     }
 }

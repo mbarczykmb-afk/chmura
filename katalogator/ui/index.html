@@ -183,6 +183,7 @@ details.reczne summary{cursor:pointer;margin-bottom:6px}
 #strona-ust[hidden]{display:none}
 #podroze-nakladka{position:fixed;inset:0;top:var(--nag,0px);z-index:1500;background:var(--bg);display:flex;flex-direction:column}
 #podroze-nakladka[hidden]{display:none}
+#wyspa-nakladka{position:fixed;inset:0;top:var(--nag,0px);z-index:1500;background:var(--bg)}#wyspa-nakladka iframe{width:100%;height:100%;border:0;display:block}#wyspa-nakladka[hidden],#wyspa-nakladka iframe[hidden]{display:none}
 #podroze-pasek{display:flex;align-items:center;gap:10px;padding:7px 14px;font-size:13.5px;border-bottom:1px solid var(--lin);background:var(--panel)}
 #podroze-pasek b{color:var(--akc)}
 #podroze-pasek .info{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -605,6 +606,7 @@ button.niebezp{background:linear-gradient(135deg,#dc2626,#b91c1c)!important;box-
 header>*{flex-shrink:0} header .projekt-btn{flex-shrink:1;min-width:0}
 header .wersja,#biblioteka-btn,.tryby button{white-space:nowrap}
 @media (max-width:1400px){header .wersja{display:none}}
+@media (max-width:1900px){.tryby button{padding:6px 9px;font-size:13.5px}}
 @media (max-width:1650px){.tryby button{padding:6px 10px} #odzysk-btn .t{display:none}}
 @media (max-width:1480px){#biblioteka-btn .t{display:none}}
 @media (max-width:1300px){.tryby button .t{display:none} .tryby button{font-size:17px;padding:5px 12px} header h1 .logo-tekst{display:none}}
@@ -664,6 +666,8 @@ body.zdalnie #zamknij,body.zdalnie #telefon-btn{display:none}
     <button role="tab" data-tryb="porzadkowanie" title="Porządkowanie: kopiuje lub przenosi pliki do uporządkowanej biblioteki (Rok → Miesiąc → Miejsce)"><i class="ikl" data-ik="porzadek"></i><span class="t"> Porządkowanie</span></button>
     <button role="tab" data-tryb="sprzatanie" title="Sprzątanie na miejscu: duplikaty i śmieci w istniejących folderach — bez kopiowania i bez nowego drzewa"><i class="ikl" data-ik="sprzatanie"></i><span class="t"> Sprzątanie</span></button>
     <button role="tab" data-tryb="podroze" title="Podróże: Twoje wyprawy na mapie — trasy GPS, szczyty, rezerwacje, zdjęcia z biblioteki"><i class="ikl" data-ik="podroze"></i><span class="t"> Podróże</span></button>
+    <button role="tab" data-tryb="madera" title="Moja Madera: szlaki PR ze statusem, przebyte trasy, ciekawe miejsca i przewodnik — to samo co w aplikacji na telefonie">🌴<span class="t"> Moja Madera</span></button>
+    <button role="tab" data-tryb="majorka" title="Moja Majorka: trasy piesze i trailowe, ciekawe miejsca — to samo co w aplikacji na telefonie">🏖<span class="t"> Moja Majorka</span></button>
     <button role="tab" data-tryb="ustawienia" title="Ustawienia: programu, bieżącego projektu, Przeglądarki i zakładek — wszystkie w jednym miejscu, do zmiany"><i class="ikl" data-ik="ustawienia"></i><span class="t"> Ustawienia</span></button>
   </nav>
   <button class="projekt-btn" id="projekt-btn" title="Zmień projekt"><i class="ikl" data-ik="folder"></i> <span id="projekt-nazwa">…</span> ▾</button>
@@ -720,6 +724,7 @@ body.zdalnie #zamknij,body.zdalnie #telefon-btn{display:none}
     <section class="ust-grupa" id="ust-g-podroze"><h2>Podróże</h2><div class="ust" id="ust-podroze"></div></section>
   </div>
 </div>
+<div id="wyspa-nakladka" hidden><iframe data-w="madera" title="Moja Madera" allow="fullscreen" hidden></iframe><iframe data-w="majorka" title="Moja Majorka" allow="fullscreen" hidden></iframe></div>
 <div id="podroze-nakladka" hidden>
   <div id="podroze-pasek"><b>✈ Podróże</b><span class="info" id="podroze-opis"></span>
     <button id="podroze-odswiez" title="Wczytaj aplikację jeszcze raz">⟳</button>
@@ -1300,6 +1305,7 @@ document.body.classList.toggle("nagl-schowany", (() => { try { return localStora
 $("nagl-schowaj").onclick = () => ustawNaglowek(true);
 $("nagl-pokaz").onclick = () => ustawNaglowek(false);
 window.addEventListener("resize", wysokoscNaglowka);
+new ResizeObserver(wysokoscNaglowka).observe(document.querySelector("header"));   // nakładki (Podróże, wyspy, Ustawienia) zaczynają się pod paskiem także przy pierwszym otwarciu
 function zamknijGalerie() {
   $("galeria-nakladka").hidden = true; $("galeria-ramka").src = "about:blank"; $("zdalna-pasek").hidden = true;
   $("zdalna-btn").classList.remove("akt");
@@ -1307,7 +1313,7 @@ function zamknijGalerie() {
 }
 function otworzGalerie(z) {
   if (typeof zamknijUstawienia === "function") zamknijUstawienia();
-  if (typeof zamknijPodroze === "function") zamknijPodroze();
+  if (typeof zamknijPodroze === "function") { zamknijPodroze(); zamknijWyspe(); }
   window.scrollTo(0, 0); document.body.classList.add("galeria-otwarta"); wysokoscNaglowka();
   $("galeria-ramka").src = `/galeria?t=${encodeURIComponent(TOKEN)}&app=1&z=${z}`;
   $("zdalna-pasek").hidden = true; $("zdalna-btn").classList.remove("akt");
@@ -1322,7 +1328,7 @@ let zdalnaLink = "";
 function otworzZdalna(link = zdalnaLink) {
   if (!link) { otworzUstawienia(); return; }
   if (typeof zamknijUstawienia === "function") zamknijUstawienia();
-  if (typeof zamknijPodroze === "function") zamknijPodroze();
+  if (typeof zamknijPodroze === "function") { zamknijPodroze(); zamknijWyspe(); }
   window.scrollTo(0, 0); document.body.classList.add("galeria-otwarta"); wysokoscNaglowka();
   $("galeria-ramka").src = link;
   $("zdalna-opis").textContent = "zdalnie, tylko oglądanie · " + link.replace(/^https:\/\//, "").replace(/\/?#.*$/, "");

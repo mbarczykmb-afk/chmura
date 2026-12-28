@@ -225,7 +225,7 @@ function rysujSiatke(odIndeksu = 0) {  // odIndeksu > 0: dopisujemy tylko nowe (
     k.dataset.i = i;
     const ob = document.createElement("div"); ob.className = "ob";
     if (p.rodzaj === "zdjecie") {
-      const im = new Image(); im.loading = "lazy"; im.alt = ""; im.draggable = false; im.src = miniatura(p.id, false);  // mała: szybka, zapamiętywana na dysku
+      const im = new Image(); im.loading = "lazy"; im.alt = ""; im.draggable = false; im.src = miniatura(p.id, robocza.kafel >= DUZE);  // mała: szybka, zapamiętywana na dysku
       im.onerror = () => { ob.textContent = "🖼️"; }; ob.append(im);
     } else miniaturaFilmu(p, ob);
     if (p.albumy) {  // 🗂 już jest w albumie
@@ -323,7 +323,7 @@ function koniecZazn() { g.zazn.clear(); g.ostatnioZazn = -1; g.trybZazn = false;
 $("zaznacz-btn").onclick = () => {
   if (g.trybZazn || g.zazn.size) { koniecZazn(); return; }
   g.trybZazn = true; odswiezZazn();
-  toastG("☑ Klikaj zdjęcia, żeby je zaznaczyć — albo przeciągnij myszą, żeby zaznaczyć oknem. „☑ Wszystkie” zaznacza cały widok.");
+  toastG(matchMedia("(hover:none)").matches ? "☑ Stukaj zdjęcia, żeby je zaznaczyć." : "☑ Klikaj zdjęcia, żeby je zaznaczyć — albo przeciągnij myszą, żeby zaznaczyć oknem. „☑ Wszystkie” zaznacza cały widok.");
 };
 // ⬚ zaznaczanie oknem: przeciągnij myszą po siatce (z Ctrl / Shift — dodaje do zaznaczonych)
 const ramka = {start: null, akt: false, baza: null, el: null, klatka: 0};
@@ -731,12 +731,17 @@ const robocza = (() => {
   try { z = JSON.parse(localStorage.getItem("kat_g_robocza") || "{}"); } catch (e) { /* bez pamięci */ }
   return {kafel: z.kafel || (telefonWaski ? 105 : 200), podpisy: z.podpisy ?? !telefonWaski, chowaj: z.chowaj ?? true};
 })();
+const DUZE = telefonWaski ? 170 : 300;   // od tej wielkości kafelka mała miniatura byłaby rozmyta
 function ustawRobocza(zmiany = {}) {
+  const bylo = robocza.kafel >= DUZE;
   Object.assign(robocza, zmiany);
   robocza.kafel = Math.max(80, Math.min(380, robocza.kafel));
   document.documentElement.style.setProperty("--kafel", robocza.kafel + "px");
   document.body.classList.toggle("bez-podpisow", !robocza.podpisy);
   if (!robocza.chowaj) document.body.classList.remove("zwiniete");
+  if (bylo !== (robocza.kafel >= DUZE)) document.querySelectorAll("#siatka .k[data-i] .ob > img").forEach(im => {
+    const p = g.pliki[+im.closest(".k").dataset.i]; if (p && p.rodzaj === "zdjecie") im.src = miniatura(p.id, robocza.kafel >= DUZE);
+  });
   $("kafel").value = $("kafel2").value = robocza.kafel; $("podpisy").checked = robocza.podpisy; $("chowaj").checked = robocza.chowaj;
   try { localStorage.setItem("kat_g_robocza", JSON.stringify(robocza)); } catch (e) { /* bez pamięci */ }
 }
@@ -751,6 +756,16 @@ $("siatka").addEventListener("wheel", e => {  // Ctrl + kółko = większe / mni
   if (!e.ctrlKey) return;
   e.preventDefault(); ustawRobocza({kafel: robocza.kafel + (e.deltaY < 0 ? 20 : -20)});
 }, {passive: false});
+// dwa palce na siatce = większe / mniejsze miniatury
+const szczypta = {d: 0, k: 0};
+const rozstaw = e => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+$("siatka").addEventListener("touchstart", e => { if (e.touches.length === 2) { szczypta.d = rozstaw(e); szczypta.k = robocza.kafel; clearTimeout(g.dlugieZegar); } }, {passive: true});
+$("siatka").addEventListener("touchmove", e => {
+  if (e.touches.length !== 2 || !szczypta.d) return;
+  e.preventDefault(); const k = Math.round(szczypta.k * rozstaw(e) / szczypta.d / 5) * 5;
+  if (k !== robocza.kafel) ustawRobocza({kafel: k});
+}, {passive: false});
+$("siatka").addEventListener("touchend", e => { if (e.touches.length < 2) szczypta.d = 0; }, {passive: true});
 let ostatniScroll = 0, chowanieDo = 0;
 // Schowanie / pokazanie wykresu zmienia wysokość siatki. Przy samym dole przeglądarka sama cofa wtedy przewinięcie
 // (o wysokość wykresu) — to nie jest ruch użytkownika: bez tej blokady wykres chował się i wracał w kółko (drganie).

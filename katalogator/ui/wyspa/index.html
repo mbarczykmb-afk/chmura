@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="pl" data-podroze>
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Moja wyspa</title>
+<link rel="stylesheet" href="/ui/podroze/motyw.css"><link rel="stylesheet" href="/ui/podroze/paleta.css">
+<link rel="stylesheet" href="/ui/mapa/leaflet.css"><link rel="stylesheet" href="/ui/mapa/MarkerCluster.css"><link rel="stylesheet" href="/ui/mapa/MarkerCluster.Default.css">
+<style>
+:root{--akcent:#1f6b45;--akcent2:#e08a00}
+html[data-wyspa=majorka]{--akcent:#0e6a8a;--akcent2:#e8743b}
+html[data-katalogator-motyw=dark]{--akcent:#3fa06c}html[data-katalogator-motyw=dark][data-wyspa=majorka]{--akcent:#2ba3b8}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{margin:0;height:100%}
+body{display:grid;grid-template-rows:auto 1fr;background:var(--kat-bg);color:var(--kat-fg);font:14px/1.5 var(--kat-font)}
+button,input{font:inherit;color:inherit}button{cursor:pointer}
+header{display:flex;align-items:center;gap:18px;padding:10px 18px;border-bottom:1px solid var(--kat-lin);background:var(--kat-panel);flex-wrap:wrap}
+header h1{margin:0;font-size:20px;letter-spacing:-.01em}
+#postep{display:flex;align-items:center;gap:10px;color:var(--kat-mut);font-size:13px}
+#postep i{display:block;width:120px;height:6px;border-radius:9px;background:var(--kat-lin);overflow:hidden}#postep i::after{content:"";display:block;height:100%;width:var(--p,0);background:var(--akcent);border-radius:9px}
+nav{display:flex;gap:4px;margin-left:auto;flex-wrap:wrap}
+nav button{border:0;background:none;padding:7px 13px;border-radius:9px;color:var(--kat-mut);font-weight:600}
+nav button:hover{background:color-mix(in srgb,var(--kat-fg) 6%,transparent);color:var(--kat-fg)}
+nav button[aria-selected=true]{background:var(--akcent);color:#fff}
+html[data-katalogator-motyw=dark] nav button[aria-selected=true]{color:#08130d}
+main{display:grid;grid-template-columns:minmax(340px,430px) 1fr;min-height:0}
+#lewy{overflow-y:auto;border-right:1px solid var(--kat-lin);padding:14px}
+#mapa{min-height:0;background:var(--kat-lin);z-index:0}
+.szukaj{width:100%;padding:9px 13px;border-radius:10px;border:1px solid var(--kat-lin);background:var(--kat-panel);margin-bottom:10px}
+.filtry{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.filtry button{border:1px solid var(--kat-lin);background:var(--kat-panel);border-radius:99px;padding:4px 12px;font-size:13px}
+.filtry button[aria-pressed=true]{background:color-mix(in srgb,var(--akcent) 18%,var(--kat-panel));border-color:var(--akcent);font-weight:600}
+.stan{display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--kat-mut);font-size:12.5px;margin-bottom:8px}
+.link{border:0;background:none;color:var(--akcent);font-weight:600;padding:2px 4px}
+.karta{display:block;width:100%;text-align:left;border:1px solid var(--kat-lin);background:var(--kat-panel);border-radius:12px;padding:11px 13px;margin-bottom:8px}
+button.karta:hover,.karta.na-mapie{border-color:var(--akcent)}
+.karta b{font-size:15px;line-height:1.3}.karta .g{display:flex;gap:9px;align-items:baseline}
+.nr{font-size:12px;font-weight:700;color:var(--akcent);white-space:nowrap}
+.mut{color:var(--kat-mut)}.maly{font-size:12.5px}
+.zn{display:inline-block;border-radius:7px;padding:1px 8px;font-size:12px;font-weight:600;margin:6px 6px 0 0;background:color-mix(in srgb,var(--c,var(--kat-mut)) 18%,transparent);color:color-mix(in srgb,var(--c,var(--kat-mut)) 72%,var(--kat-fg))}
+.ok{--c:#16a34a}.zle{--c:#dc2626}.uw{--c:#d97706}.by{--c:#2563eb}
+h2{font-size:23px;line-height:1.2;margin:8px 0 4px;letter-spacing:-.01em}h3{font-size:15px;margin:20px 0 6px}
+p{margin:6px 0}
+.liczby{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}.liczby div{border:1px solid var(--kat-lin);background:var(--kat-panel);border-radius:11px;padding:9px;text-align:center}.liczby b{display:block;font-size:16px}
+.przyc{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.pr{border:1px solid var(--kat-lin);background:var(--kat-panel);border-radius:10px;padding:8px 14px;font-weight:600;text-decoration:none;color:inherit;display:inline-block}
+.pr:hover{border-color:var(--akcent)}.pr.gl{background:var(--akcent);border-color:var(--akcent);color:#fff}html[data-katalogator-motyw=dark] .pr.gl{color:#08130d}
+.minis{display:grid;grid-template-columns:repeat(auto-fill,minmax(86px,1fr));gap:4px}.minis img,.strony img{width:100%;border-radius:6px;cursor:zoom-in;display:block}.minis img{aspect-ratio:1;object-fit:cover;background:var(--kat-lin)}
+.strony{display:grid;gap:8px}.etap{border-left:3px solid var(--akcent);padding:2px 0 8px 12px;margin-left:4px}
+svg.profil{width:100%;height:96px;display:block}
+#podglad{position:fixed;inset:0;background:rgba(0,0,0,.92);display:grid;place-items:center;z-index:9000;cursor:zoom-out}#podglad img{max-width:96vw;max-height:94vh}
+.pusto{color:var(--kat-mut);text-align:center;padding:40px 16px}
+.leaflet-popup-content img{width:200px;border-radius:6px;cursor:zoom-in;display:block}
+.pin{background:var(--kolor);border:2px solid #fff;border-radius:50%;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+#dymek{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--kat-fg);color:var(--kat-bg);padding:9px 16px;border-radius:10px;z-index:9100}
+@media (max-width:820px){main{grid-template-columns:1fr;grid-template-rows:40vh 1fr}#mapa{order:-1}#lewy{border-right:0}}
+</style>
+</head>
+<body>
+<header><h1 id="tytul"></h1><div id="postep" hidden><i></i><span></span></div><nav id="karty" role="tablist"></nav></header>
+<main><section id="lewy" aria-live="polite"><div class="pusto">Wczytuję…</div></section><div id="mapa"></div></main>
+<div id="podglad" hidden><img alt=""></div><div id="dymek" hidden></div>
+<script src="/ui/podroze/katalogator-motyw.js"></script>
+<script src="/ui/mapa/leaflet.js"></script><script src="/ui/mapa/leaflet.markercluster.js"></script>
+<script src="/ui/wyspa/wyspa.js"></script>
+</body>
+</html>

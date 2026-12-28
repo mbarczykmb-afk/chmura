@@ -1,4 +1,10 @@
 [
+  {"wersja": "0.2.0", "data": "2026-12-28", "zmiany": [
+    "Wyślij: zaznaczone zdjęcia prosto do WhatsAppa, Messengera, e-maila… (mniejsze kopie bez lokalizacji albo oryginały)",
+    "Czytelniejsza Przeglądarka: bez kółek i koszy na zdjęciach. Przytrzymaj zdjęcie, żeby zacząć zaznaczać",
+    "Suwak wielkości miniatur na pasku, można też zmieniać ją dwoma palcami",
+    "Wymaga Katalogatora 1.68 na komputerze"
+  ]},
   {"wersja": "0.1.0", "data": "2026-12-27", "zmiany": [
     "Przeglądarka: cała biblioteka z komputera – oś czasu, mapa, albumy, foldery, osoby i szukanie",
     "Podróże: wyprawy, mapy i zdjęcia do oglądania na telefonie (wymaga Katalogatora 1.66 i zgody na komputerze)",

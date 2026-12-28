@@ -70,10 +70,13 @@ class Klient(var adres: String = "", var token: String = "", var pin: String = "
         }
     }
 
-    fun pobierz(sciezka: String, vararg q: Pair<String, String>): String {
+    fun pobierz(sciezka: String, vararg q: Pair<String, String>) = zapytaj(sciezka, null, *q)
+    fun wyslij(sciezka: String, json: String, vararg q: Pair<String, String>) = zapytaj(sciezka, json, *q)
+
+    private fun zapytaj(sciezka: String, json: String?, vararg q: Pair<String, String>): String {
         if (token.isEmpty()) zaloguj()
         repeat(2) { proba ->
-            http.newCall(Request.Builder().url(url(sciezka, *q) ?: throw IOException("Nieprawidłowy adres Katalogatora.")).build()).execute().use { r ->
+            http.newCall(Request.Builder().url(url(sciezka, *q) ?: throw IOException("Nieprawidłowy adres Katalogatora.")).apply { if (json != null) post(json.toRequestBody("application/json".toMediaType())) }.build()).execute().use { r ->
                 val t = r.body?.string().orEmpty()
                 if (r.isSuccessful) return t
                 if (r.code == 401 && proba == 0 && pin.isNotEmpty()) return@repeat zaloguj()     // nowy PIN / restart programu

@@ -118,6 +118,12 @@ class LogikaTest {
         assertEquals(listOf("Grudzień 2026", "Grudzień 2025"), o.map { it.second }); assertTrue("2026-12-31T23:59" in o[0].third && "2025-12-20T12:00" in o[1].third)
     }
 
+    @Test fun wspolne_z_komputerem_nowsze_wygrywa() {
+        val telefon = Wspolne(mapOf("a" to Oznaczenie(true, 10), "b" to Oznaczenie(false, 50)), WspolnePlany(5)); val komputer = Wspolne(mapOf("a" to Oznaczenie(null, 20), "b" to Oznaczenie(true, 40), "c" to Oznaczenie(true, 1)), WspolnePlany(5))
+        val n = telefon.nowsze(komputer); assertEquals(setOf("a", "c"), n.oznaczenia.keys); assertNull(n.oznaczenia["a"]!!.v); assertEquals(0L, n.plany.t)
+        assertEquals(telefon, JSON.decodeFromString<Wspolne>(JSON.encodeToString(telefon)))
+        assertEquals(komputer.oznaczenia, JSON.decodeFromString<Wspolne>("{\"oznaczenia\":{\"a\":{\"v\":null,\"t\":20},\"b\":{\"v\":true,\"t\":40},\"c\":{\"v\":true,\"t\":1}},\"plany\":{\"t\":5,\"lista\":[]}}").oznaczenia)
+    }
     @Test fun nowa_wersja_i_zmiany() {
         fun w(t: String, opis: String, plik: String = "a.apk") = "{\"tag_name\":\"$t\",\"html_url\":\"s\",\"body\":\"$opis\",\"assets\":[{\"name\":\"$plik\",\"browser_download_url\":\"https://x/$t\"}]}"
         val j = "[${w("v1.99.0", "- Windows")},${w("madera-v0.9.0", "- dziewiąta")},${w("madera-v0.10.0", "Zmiany:\\n- dziesiąta\\n* druga")},${w("madera-v2.0.0", "- bez pliku", "x.txt")},${w("madera-v0.1.0", "- stara")}]"

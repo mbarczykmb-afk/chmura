@@ -584,6 +584,9 @@ def odpowiedz(katalog, g, sciezka: str, q: dict):
     wyspa = (q.get("wyspa") or ["madera"])[0]   # starsza Moja Madera nie podaje wyspy
     if wyspa not in OBSZARY:
         return None
+    if co == "stan":   # wspólne oznaczenia szlaków i plan dnia (wyspa.py)
+        from . import wyspa as w
+        return w.wspolny(katalog, wyspa), None
     if co == "wyprawy":
         return wyprawy(katalog, wyspa), None
     if co == "zdjecia":

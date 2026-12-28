@@ -26,7 +26,7 @@ const przyc = (tekst, akcja, klasa = "", tytul = "") => el("button", {textConten
 async function otworzUstawienia(czesc) {
   $("pomoc-menu").hidden = true;
   if (!$("galeria-nakladka").hidden) { zamknijGalerie(); trybGalerii = false; }
-  zamknijPodroze();
+  zamknijPodroze(); zamknijWyspe();
   $("strona-ust").hidden = false; trybUst = true; oznaczTryby();
   await rysujStroneUstawien();
   if (czesc) $(czesc).scrollIntoView();

@@ -33,7 +33,7 @@ data class Stan(
     val adres: String = "", val adres2: String = "", val pin: String = "", val polaczony: Boolean = false, val droga: String? = null, val trwa: String? = null, val komunikat: String? = null,
     val komputer: StanKomputera? = null, val bladKomputera: String? = null, val zlecono: Boolean = false,
     val pliki: List<Plik>? = null, val zgoda: Boolean = false, val czesciowo: Boolean = false, val dni: Int = 7, val filmy: Boolean = false, val tylkoAparat: Boolean = true, val odznaczone: Set<String> = emptySet(),
-    val wysylka: Postep = Postep(), val nowaWersja: NowaWersja? = null, val coNowego: List<Zmiany> = emptyList(), val teraz: Long = System.currentTimeMillis(),
+    val wysylka: Postep = Postep(), val przygotowanie: Pair<Int, Int>? = null, val nowaWersja: NowaWersja? = null, val coNowego: List<Zmiany> = emptyList(), val teraz: Long = System.currentTimeMillis(),
 ) {
     /** Kandydaci do wysłania według filtrów (już wysłanych tu nie ma). */
     val lista: List<Plik> by lazy { pliki.orEmpty().filter { (filmy || !it.film) && (!tylkoAparat || it.aparat) && (dni == 0 || it.czas >= teraz - dni * 86_400_000L) } }
@@ -108,6 +108,19 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         androidx.core.content.ContextCompat.startForegroundService(getApplication(), Intent(getApplication(), UslugaWysylania::class.java))
     }
     fun przerwijWysylanie() { getApplication<Application>().startService(Intent(getApplication(), UslugaWysylania::class.java).setAction(UslugaWysylania.STOP)) }
+
+    // --- wyślij do komunikatora / e-maila ---
+    private var wysylanieDoLudzi: Job? = null
+    fun udostepnij(ids: List<Long>, zakres: String, oryginaly: Boolean, otworz: (Intent) -> Unit) {
+        if (ids.isEmpty() || wysylanieDoLudzi?.isActive == true) return
+        wysylanieDoLudzi = viewModelScope.launch {
+            val w = runCatching { withContext(Dispatchers.IO) { Udostepnianie(klient, java.io.File(getApplication<Application>().cacheDir, "udostepnij")).pobierz(ids.take(100), zakres, oryginaly) { i, n -> _stan.update { it.copy(przygotowanie = i to n) } } } }
+            _stan.update { it.copy(przygotowanie = null) }
+            w.onSuccess { l -> runCatching { otworz(Udostepnianie.okno(getApplication(), l)) }.onFailure { powiedz("Nie ma aplikacji, która przyjmie te pliki.") } }
+                .onFailure { e -> if (e !is CancellationException) powiedz("Nie udało się przygotować zdjęć: ${opisBledu(e)}") }
+        }
+    }
+    fun przerwijUdostepnianie() { wysylanieDoLudzi?.cancel(); _stan.update { it.copy(przygotowanie = null) } }
 
     // --- wersje ---
     private fun poAktualizacji() {

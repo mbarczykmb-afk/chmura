@@ -14,8 +14,8 @@ android {
     // Dwie osobne aplikacje ze wspólnym kodem: własny identyfikator, nazwa, ikona, dane, wersja i aktualizacje.
     flavorDimensions += "wyspa"
     productFlavors {
-        create("madera") { dimension = "wyspa"; applicationId = "pl.katalogator.madera"; versionCode = 6; versionName = "0.3.0" }
-        create("majorka") { dimension = "wyspa"; applicationId = "pl.katalogator.majorka"; versionCode = 1; versionName = "0.1.0" }
+        create("madera") { dimension = "wyspa"; applicationId = "pl.katalogator.madera"; versionCode = 7; versionName = "0.4.0" }
+        create("majorka") { dimension = "wyspa"; applicationId = "pl.katalogator.majorka"; versionCode = 2; versionName = "0.2.0" }
     }
     // Klucz podpisu nigdy nie trafia do repozytorium: MADERA_KLUCZ (plik .jks) i MADERA_HASLO w środowisku.
     val klucz = System.getenv("MADERA_KLUCZ")

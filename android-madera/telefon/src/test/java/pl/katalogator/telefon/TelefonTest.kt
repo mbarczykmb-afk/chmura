@@ -63,6 +63,17 @@ class WysylanieTest {
         val j = launch(Dispatchers.Default) { x.wyslij(listOf(plik(1, rozmiar = 50_000_000))) }; while (x.stan.value.bajty == 0L) delay(10)
         withTimeout(5000) { j.cancelAndJoin() }; assertTrue(x.stan.value.przerwane && !x.stan.value.trwa && x.stan.value.wyslane == 0 && plik(1) !in Wyslane(folder)); s.shutdown()
     }
+    @Test fun udostepnianie_pobiera_kopie_albo_oryginaly() = runBlocking<Unit> {
+        val s = MockWebServer().apply { dispatcher = object : Dispatcher() { override fun dispatch(r: RecordedRequest): MockResponse { zapytania += r; val u = r.requestUrl!!; return when (u.encodedPath) {
+            "/api/g/plik" -> MockResponse().setBody(if (u.queryParameter("id") == "3") "{\"nazwa\":\"film.mp4\",\"rodzaj\":\"film\"}" else "{\"nazwa\":\"a/b.heic\",\"rodzaj\":\"zdjecie\"}")
+            "/api/g/do-wyslania" -> if (u.queryParameter("id") == "9") MockResponse().setResponseCode(404) else MockResponse().setBody("dane${u.queryParameter("id")}"); else -> MockResponse().setResponseCode(500) } } }; start() }
+        val f = File(folder, "u"); val x = Udostepnianie(Klient("http://127.0.0.1:${s.port}/", "tok", "1"), f); val p = ArrayList<Int>()
+        val l = x.pobierz(listOf(1, 2, 3), "przegladarka", false) { i, _ -> p += i }
+        assertEquals(listOf("a_b.jpg", "a_b (2).jpg", "film.mp4"), l.map { it.name }); assertEquals("dane2", l[1].readText()); assertEquals(listOf(1, 2, 3), p); assertEquals("*/*", Udostepnianie.typ(l)); assertEquals("image/jpeg", Udostepnianie.typ(l.take(2)))
+        assertTrue(zapytania.all { it.requestUrl!!.queryParameter("z") == "przegladarka" })
+        assertEquals("a_b.heic", x.pobierz(listOf(1), "przegladarka", true) { _, _ -> }.single().name); assertEquals(1, f.list()!!.size)
+        assertTrue(runCatching { x.pobierz(listOf(9), "", false) { _, _ -> } }.exceptionOrNull()!!.message!!.contains("zaktualizuj")); s.shutdown()
+    }
     @Test fun filtry_i_stan_z_komputera() {
         val l = listOf(plik(1), plik(2, film = true), plik(3, dni = 20), plik(4, aparat = false)); fun n(s: Stan) = s.lista.map { it.id }
         assertEquals(listOf(1L), n(Stan(pliki = l))); assertEquals(listOf(1L, 2L), n(Stan(pliki = l, filmy = true))); assertEquals(listOf(1L, 3L), n(Stan(pliki = l, dni = 30))); assertEquals(4, n(Stan(pliki = l, dni = 0, filmy = true, tylkoAparat = false)).size)

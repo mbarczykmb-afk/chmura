@@ -28,7 +28,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import (__version__, aktualizacje, analiza, duplikaty, dyski, filmy, galeria, indeks, kopia, logi, lokalizacja, most, naprawa, odzyskiwanie, pilot, planista, projekty, przegladarka,
                przychodzace, raport, kategorie, skaner, sprzatanie, stabilnosc, twarze, usuwanie, wykonawca, wysylanie)
-from . import bez_gps, madera, podroze, slady, tresc, wyprawy
+from . import bez_gps, madera, podroze, slady, tresc, wyprawy, wyspa
 from .logi import LOG
 
 UI = Path(__file__).parent / "ui"
@@ -1965,6 +1965,18 @@ def _handler(stan: Stan, token: str, zamknij):
                     "zdalna": ust.get("zdalna_biblioteka") or ""})
             if u.path == "/api/podroze":
                 return self._wyslij(stan.podroze_info())
+            if u.path.startswith("/api/wyspa"):   # 🌴 zakładki Moja Madera / Moja Majorka
+                w = q.get("w", ["madera"])[0]
+                if w not in madera.OBSZARY:
+                    return self._wyslij({"blad": "Nieznana wyspa."}, kod=HTTPStatus.NOT_FOUND)
+                galeria._FILTR.okno, galeria._FILTR.rodzaj, galeria._FILTR.aparat, galeria._FILTR.pora = False, "", None, ""
+                if u.path == "/api/wyspa":
+                    return self._wyslij(wyspa.dane(stan, w))
+                if u.path == "/api/wyspa/zdjecia-szlaku":
+                    return self._wyslij(wyspa.przy_szlaku(stan, w, q.get("id", [""])[0]))
+                if u.path == "/api/wyspa/strona":
+                    s = madera.odpowiedz(stan.katalog, None, "/api/g/madera/strona", {"nr": q.get("nr", [""]), "wyspa": [w]})
+                    return self._wyslij(*s) if s else self._wyslij(b"", "text/plain", HTTPStatus.NOT_FOUND)
             if u.path == "/api/twarze/silnik":  # 👤 silnik rozpoznawania twarzy (⚙ Ustawienia → Przeglądarka)
                 return self._wyslij(stan.twarze_silnik_info())
             if u.path == "/api/dyski":
@@ -2033,6 +2045,8 @@ def _handler(stan: Stan, token: str, zamknij):
                 if self.headers.get("X-Z-Telefonu") and u.path in ("/api/g/ukrywanie", "/api/g/album/ukryj"):
                     return self._wyslij({"blad": "Ukrywanie albumów zmienia się tylko na komputerze."},
                                         kod=HTTPStatus.FORBIDDEN)
+                if self.headers.get("X-Z-Telefonu") and u.path == "/api/g/do-schowka":
+                    return self._wyslij({"blad": "Schowek komputera nie jest dostępny z telefonu."}, kod=HTTPStatus.FORBIDDEN)
                 if self.headers.get("X-Z-Telefonu") and u.path == "/api/g/raw/na-stale":
                     return self._wyslij({"blad": "Usuwanie na stałe jest dostępne tylko na komputerze."}, kod=HTTPStatus.FORBIDDEN)
                 w = galeria.obsluz_post(stan.galeria(z), u.path, dane)
@@ -2223,6 +2237,18 @@ def _handler(stan: Stan, token: str, zamknij):
                 if adres.startswith("https://github.com/"):
                     webbrowser.open(adres)
                 return self._wyslij({"ok": True})
+            if u.path == "/api/wyspa":
+                w = str(dane.get("wyspa") or "")
+                if w not in madera.OBSZARY:
+                    return self._wyslij({"blad": "Nieznana wyspa."}, kod=HTTPStatus.NOT_FOUND)
+                if dane.get("status"):
+                    s = wyspa.pobierz_status(stan.katalog)
+                    if "blad" in s:
+                        return self._wyslij(s, kod=HTTPStatus.BAD_GATEWAY)
+                if dane.get("id"):
+                    wyspa.oznacz(stan, w, str(dane["id"]), dane.get("v"))
+                galeria._FILTR.okno, galeria._FILTR.rodzaj, galeria._FILTR.aparat, galeria._FILTR.pora = False, "", None, ""
+                return self._wyslij(wyspa.dane(stan, w))
             if u.path == "/api/podroze":
                 w = stan.podroze_akcja(dane)
                 return self._wyslij(w, kod=HTTPStatus.BAD_REQUEST if "blad" in w else HTTPStatus.OK)

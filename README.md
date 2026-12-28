@@ -174,6 +174,8 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.68.0:** 📤 **Wyślij** zaznaczone zdjęcia: na telefonie do WhatsAppa, Messengera czy e-maila, na komputerze przez okno udostępniania Windows albo „Kopiuj” i Ctrl+V w rozmowie. Do wyboru mniejsze kopie bez lokalizacji albo oryginały. 🌴 Nowe zakładki **Moja Madera** i **Moja Majorka**: szlaki, przebyte trasy, ciekawe miejsca, przewodnik, zdjęcia i plan dnia. Oznaczenia tras i plan są wspólne z aplikacjami na telefonie. 📱 Przeglądarka na telefonie: zdjęcia bez kółek i koszy, suwak wielkości miniatur (także dwoma palcami), większe kafelki.
+
 **1.67.0:** 📷 Pary RAW + JPG (np. `.dng` obok `.jpg`) to w Przeglądarce jedno zdjęcie ze znaczkiem „RAW”. ⭐ Kolekcje → **RAW** pokazuje wszystkie surowe pliki z gotowym zdjęciem i ile zajmują; „Usuń wszystkie RAW” przenosi je do kosza programu (tylko gdy JPG da się otworzyć), a „Usuń na stałe i zwolnij miejsce” kasuje je z dysku. Surowe pliki bez JPG-a zostają i mają teraz podgląd.
 
 **1.66.0:** 📱 Aplikacja **Katalogator** na telefon: Przeglądarka, Podróże i Dograj. Podróże na telefonie włącza się na komputerze (✈ Podróże → Dane i zdjęcia → „Pokazuj Podróże na telefonie”); są tylko do oglądania, po PIN-ie, nigdy przez most. Przeglądarka na telefonie mieści się na ekranie (wcześniej otwarte zdjęcie wychodziło poza krawędź). Podróże: właściwe miniatury zdjęć z biblioteki. 🌴 Dane i przewodnik PDF także dla aplikacji Moja Majorka. „Usuń foldery źródłowe” przy porządkowaniu jest domyślnie wyłączone.

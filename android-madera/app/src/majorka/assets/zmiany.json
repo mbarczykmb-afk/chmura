@@ -1,4 +1,8 @@
 [
+  {"wersja": "0.2.0", "data": "2026-12-28", "zmiany": [
+    "Wspólne z komputerem: oznaczenia przebytych tras i plan dnia widać też w Katalogatorze w zakładce „Moja Majorka”, a zmiany z komputera pojawiają się tutaj",
+    "Wymaga Katalogatora 1.68 na komputerze"
+  ]},
   {"wersja": "0.1.0", "data": "2026-12-27", "zmiany": [
     "43 opisane trasy po Majorce: 31 pieszych i 12 biegowych (trail), trzy startują spod hotelu w Magaluf",
     "Parkingi, przystanki, mapa i profil wysokości dla każdej trasy",

@@ -39,6 +39,7 @@ private sealed interface Etap { data object Laduje : Etap; data object Gotowa : 
 private fun utworz(ctx: Context) = WebView(ctx).apply {
     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     settings.apply { javaScriptEnabled = true; domStorageEnabled = true; mediaPlaybackRequiresUserGesture = false; useWideViewPort = true; loadWithOverviewMode = false
+        userAgentString = "$userAgentString KatalogatorApka/${BuildConfig.VERSION_NAME}"      // strona wie, że „Wyślij” otwiera okno udostępniania Androida
         allowFileAccess = false; allowContentAccess = false; setSupportMultipleWindows(false); mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW }
     isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER
 }
@@ -59,6 +60,11 @@ fun EkranStrony(vm: AppVM, adres: AdresStrony, widoczna: Boolean, odswiez: Int, 
             private fun nasz(u: Uri) = baza.value?.let { u.host == it.host && u.port == it.port } == true
             override fun shouldOverrideUrlLoading(v: WebView, z: WebResourceRequest): Boolean {
                 val u = z.url
+                if (u.scheme == "katalogator") {      // przycisk „Wyślij” na naszej stronie
+                    if (u.host == "udostepnij" && z.isForMainFrame && v.url?.let { nasz(Uri.parse(it)) } == true)
+                        vm.udostepnij(u.getQueryParameter("ids").orEmpty().split(',').mapNotNull { it.toLongOrNull() }, u.getQueryParameter("z").orEmpty(), u.getQueryParameter("oryg") == "1") { ctx.startActivity(it) }
+                    return true
+                }
                 if (nasz(u)) return u.path.isNullOrEmpty() || u.path == "/"       // „/” to pilot — w aplikacji zastępują go zakładki
                 if (u.scheme in listOf("http", "https", "geo", "mailto")) runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 return true

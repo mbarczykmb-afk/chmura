@@ -94,7 +94,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { wczytaj() }
-            przelicz(); odswiezStatus(cicho = true); poAktualizacji(); sprawdzWersje(cicho = true)
+            przelicz(); odswiezStatus(cicho = true); poAktualizacji(); sprawdzWersje(cicho = true); uzgodnij()
         }
     }
 
@@ -137,7 +137,27 @@ class AppVM(app: Application) : AndroidViewModel(app) {
 
     /** null = wróć do automatycznego rozpoznania */
     fun oznacz(id: String, przebyty: Boolean?) {
-        ust.edit().apply { if (przebyty == null) remove("r:$id") else putBoolean("r:$id", przebyty) }.apply(); przelicz()
+        ust.edit().apply { if (przebyty == null) remove("r:$id") else putBoolean("r:$id", przebyty); putLong("rt:$id", System.currentTimeMillis()) }.apply(); przelicz(); uzgodnij()
+    }
+
+    // --- wspólne z komputerem: oznaczenia i plan dnia ---
+    private fun wspolne(): Wspolne {
+        val czasy = ust.all.filterKeys { it.startsWith("rt:") }.mapNotNull { (k, v) -> (v as? Long)?.let { k.drop(3) to it } }.toMap(); val r = reczne()
+        return Wspolne((r.keys + czasy.keys).associateWith { Oznaczenie(r[it], czasy[it] ?: 1) }, WspolnePlany(ust.getLong("planT", if (_stan.value.plany.isEmpty()) 0 else 1), _stan.value.plany))      // sprzed tej wersji: bez czasu
+    }
+
+    /** Wysyła swoje zmiany i przyjmuje nowsze z komputera. Bez połączenia nic się nie dzieje, uzgodni się następnym razem. */
+    private fun uzgodnij() = viewModelScope.launch(Dispatchers.IO) { if (klient.skonfigurowany && klient.token.isNotEmpty()) runCatching { uzgodnijTeraz() } }
+
+    @Synchronized private fun uzgodnijTeraz() {
+        val nasze = wspolne()
+        val zKomputera = try { JSON.decodeFromString<Wspolne>(klient.wyslij("api/g/madera/stan", JSON.encodeToString(nasze), "wyspa" to WYSPA.klucz)) }
+            catch (e: BladKatalogatora) { if (e.kod == 404) return; throw e }      // Katalogator starszy niż 1.68
+        val n = wspolne().nowsze(zKomputera)      // w trakcie zapytania można było coś oznaczyć
+        if (n.oznaczenia.isNotEmpty()) {
+            ust.edit().apply { for ((id, o) in n.oznaczenia) { if (o.v == null) remove("r:$id") else putBoolean("r:$id", o.v); putLong("rt:$id", o.t) } }.apply(); przelicz()
+        }
+        if (n.plany.t > 0) { zapisz("plany.json", JSON.encodeToString(n.plany.lista)); ust.edit().putLong("planT", n.plany.t).apply(); _stan.update { it.copy(plany = n.plany.lista) } }
     }
 
     fun odswiezStatus(cicho: Boolean = false) = viewModelScope.launch(Dispatchers.IO) {
@@ -173,6 +193,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
             val w = klient.pobierz("api/g/madera/wyprawy", "wyspa" to WYSPA.klucz); val wyp = naszaWyspa(JSON.decodeFromString<Wyprawy>(w)); zapisz("wyprawy.json", w)
             if (klient.zapasowy.isEmpty()) Klient.drugi(klient.adres, wyp.adresy).let { if (it.isNotEmpty()) { klient.zapasowy = Klient.normalizuj(it); ust.edit().putString("adres2", klient.zapasowy).apply() } }
             _stan.update { it.copy(wyprawy = wyp, polaczony = true, adres2 = klient.zapasowy, droga = klient.polaczenie()) }
+            etap("Uzgadniam oznaczenia szlaków…"); uzgodnijTeraz()
             etap("Pobieram położenie zdjęć…")
             var zdj = emptyList<Zdjecie>(); var tekst = ""
             for (z in listOf("przegladarka", "biblioteka", "wszystko")) {      // pierwszy zbiór, w którym są zdjęcia z wyspy
@@ -248,8 +269,9 @@ class AppVM(app: Application) : AndroidViewModel(app) {
             else { etap("Układam plan…"); planer.zaproponuj(p).ifEmpty { throw IOException("Nic nie pasuje do tych ustawień. Wydłuż czas, zwiększ trudność albo wyłącz „Tylko nieprzebyte”.") } }
         }
         val plany = wynik.getOrNull()?.map { if (pogoda.isFailure) it.copy(ostrzezenia = it.ostrzezenia + "Nie udało się pobrać prognozy – sprawdź pogodę przed wyjazdem.") else it }
-        if (plany != null) runCatching { zapisz("plany.json", JSON.encodeToString(plany)) }
+        if (plany != null) runCatching { zapisz("plany.json", JSON.encodeToString(plany)); ust.edit().putLong("planT", System.currentTimeMillis()).apply() }
         _stan.update { it.copy(planTrwa = false, planEtap = null, plany = plany ?: it.plany, planBlad = wynik.exceptionOrNull()?.let { e -> if (e is IOException && e !is java.net.UnknownHostException && e.message != null && e.javaClass == IOException::class.java) e.message else "Brak połączenia z internetem. Plan bez AI działa także offline." }) }
+        if (plany != null) uzgodnij()
     }
     private fun dzis() = "${java.time.LocalDate.now()}"
     private fun jutro() = "${java.time.LocalDate.now().plusDays(1)}"

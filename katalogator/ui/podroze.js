@@ -15,7 +15,24 @@ function motywPodrozy() {
 function wyslijMotywPodrozy() {
   const r = $("podroze-ramka");
   if (pod.zaladowana && r.contentWindow) r.contentWindow.postMessage(motywPodrozy(), location.origin);
+  for (const x of ramkiWysp()) if (x.src && x.contentWindow) x.contentWindow.postMessage(motywPodrozy(), location.origin);
 }
+// 🌴 Moja Madera / Moja Majorka: osobna strona dla każdej wyspy, zostaje załadowana między zakładkami
+const ramkiWysp = () => [...document.querySelectorAll("#wyspa-nakladka iframe")];
+function otworzWyspe(w) {
+  $("pomoc-menu").hidden = true; zamknijUstawienia(); zamknijPodroze();
+  if (!$("galeria-nakladka").hidden) { zamknijGalerie(); trybGalerii = false; }
+  for (const r of ramkiWysp()) {
+    r.hidden = r.dataset.w !== w; if (r.hidden) continue;
+    if (!r.src) r.src = `/ui/wyspa/index.html?w=${w}&t=${encodeURIComponent(TOKEN)}`; else r.contentWindow.postMessage("wyspa-pokazana", location.origin);
+  }
+  window.scrollTo(0, 0); wysokoscNaglowka();
+  $("wyspa-nakladka").hidden = false; trybWyspa = w; oznaczTryby();
+}
+window.addEventListener("message", e => {
+  if (e.origin !== location.origin || !e.data || e.data.typ !== "katalogator-gotowe") return;
+  const r = ramkiWysp().find(x => x.contentWindow === e.source); if (r) r.contentWindow.postMessage(motywPodrozy(), location.origin);
+});
 window.addEventListener("message", e => {   // aplikacja prosi o motyw po załadowaniu
   if (e.origin === location.origin && e.source === $("podroze-ramka").contentWindow && e.data && e.data.typ === "katalogator-gotowe")
     wyslijMotywPodrozy();
@@ -42,8 +59,9 @@ async function odswiezPodroze() { pod.d = await api("/api/podroze"); return pod.
 
 async function otworzPodroze() {
   $("pomoc-menu").hidden = true;
-  zamknijUstawienia();
+  zamknijUstawienia(); zamknijWyspe();
   if (!$("galeria-nakladka").hidden) { zamknijGalerie(); trybGalerii = false; }
+  window.scrollTo(0, 0); wysokoscNaglowka();
   $("podroze-nakladka").hidden = false; trybPodroze = true; oznaczTryby();
   try { await odswiezPodroze(); } catch (e) { toast(e.message); return; }
   if (pod.d.ma_dane && !pod.d.import.trwa) pokazRamkePodrozy(); else pokazKonfiguracjePodrozy();
