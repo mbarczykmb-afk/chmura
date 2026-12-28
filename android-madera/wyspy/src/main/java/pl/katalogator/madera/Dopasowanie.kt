@@ -11,15 +11,17 @@ object Dopasowanie {
     const val CZESCIOWO = 0.20
 
     fun wszystkie(szlaki: List<Szlak>, w: Wyprawy, zdjecia: List<Zdjecie>, reczne: Map<String, Boolean>): Map<String, Przejscie> {
-        val slady = w.aktywnosci.filter { it.punkty.size >= 2 && !it.typ.contains("Ride", true) }
-            .map { it.data to Siatka(probkuj(it.punkty, KROK / 2), TOLERANCJA) }
+        val (jazdy, slady) = w.aktywnosci.filter { it.punkty.size >= 2 }.partition { it.typ.contains("Ride", true) }.let { (a, b) -> siatki(a) to siatki(b) }
         val zdjeciaDnia = zdjecia.filter { it.data.length >= 10 }.groupBy { it.data.take(10) }.filterValues { it.size >= 4 }
         val marsze = w.wyprawy.flatMap { t -> t.dni.flatMap { d -> d.marsze.map { d.data to it } } }
         return szlaki.associate { s ->
-            s.id to if (s.warianty) s.slad.map { jeden(s.copy(slad = listOf(it)), slady, zdjeciaDnia, marsze, reczne[s.id]) }.maxBy { it.pokrycie + if (it.zaliczony) 1 else 0 }
+            s.id to if (s.rodzaj == "rower") jeden(s, jazdy, emptyMap(), emptyList(), reczne[s.id])      // trasę rowerową zalicza tylko przejazd rowerem
+            else if (s.warianty) s.slad.map { jeden(s.copy(slad = listOf(it)), slady, zdjeciaDnia, marsze, reczne[s.id]) }.maxBy { it.pokrycie + if (it.zaliczony) 1 else 0 }
             else jeden(s, slady, zdjeciaDnia, marsze, reczne[s.id])
         }
     }
+
+    private fun siatki(l: List<Aktywnosc>) = l.map { it.data to Siatka(probkuj(it.punkty, KROK / 2), TOLERANCJA) }
 
     private fun jeden(
         s: Szlak, slady: List<Pair<String, Siatka>>, zdjecia: Map<String, List<Zdjecie>>,

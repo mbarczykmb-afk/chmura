@@ -49,7 +49,7 @@ private fun Kafel(tytul: String, opis: String, nr: Int, modifier: Modifier, klik
 
 /** Pierwszy ekran: co chcesz robić? Wyspy działają także bez komputera i bez zasięgu. */
 @Composable
-fun EkranStartowy(st: Stan, przejdz: (Zakladka) -> Unit, wyspa: (Wyspa) -> Unit, ustawienia: () -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+fun EkranStartowy(st: Stan, przejdz: (Zakladka) -> Unit, wyspa: (Wyspa) -> Unit, ustawienia: () -> Unit, vm: AppVM? = null, ogladaj: (List<DoObejrzenia>, Int) -> Unit = { _, _ -> }) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val szeroko = maxWidth >= 600.dp; val odstep = Arrangement.spacedBy(12.dp); val b = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding().padding(16.dp), verticalArrangement = odstep, horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 920.dp), verticalArrangement = odstep) {
@@ -74,6 +74,9 @@ fun EkranStartowy(st: Stan, przejdz: (Zakladka) -> Unit, wyspa: (Wyspa) -> Unit,
                 Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = odstep) { podroze(Modifier.weight(1f).heightIn(min = 148.dp).fillMaxHeight()); dograj(Modifier.weight(1f).heightIn(min = 148.dp).fillMaxHeight()) }
                 kafelWyspy(MADERA, 3, Modifier.fillMaxWidth().height(148.dp)); kafelWyspy(MAJORKA, 4, Modifier.fillMaxWidth().height(148.dp))
             }
+            if (st.wspomnienia.isNotEmpty()) { val l = st.wspomnienia.map { DoObejrzenia(vm?.male(it), vm?.duze(it), latTemu(it.rok)) }; PasekZdjec("Tego dnia", l) { ogladaj(l, it) } }
+            if (st.ulubione.isNotEmpty()) { val l = st.ulubione.map { val f = vm?.zTelefonu(it); DoObejrzenia(f, f, it.data?.let { d -> pl.katalogator.madera.ui.data(d) } ?: it.nazwa) }; PasekZdjec("Ulubione w telefonie", l, if (st.polaczony) "Odśwież" else null, { vm?.zapiszUlubione() }) { ogladaj(l, it) } }
+            else if (st.polaczony) TextButton({ vm?.zapiszUlubione() }) { Icon(Icons.Default.DownloadForOffline, null); Spacer(Modifier.width(8.dp)); Text("Zapisz ulubione zdjęcia w telefonie, bez internetu") }
         }
     }
 }

@@ -59,7 +59,12 @@ data class Stan(
     val planBlad: String? = null,
     val maKluczAI: Boolean = false,
     val zTapety: Boolean = false,
+    val linki: Linki = Linki(),
+    val mapaZapas: Boolean = false, val mapaPobiera: Int? = null,
 ) {
+    val przebyte: List<Szlak> by lazy { (pr + inne).filter { przejscia[it.id]?.zaliczony == true } }
+    /** Zamknięte szlaki w dniach wycieczki, które dopiero będą. */
+    fun zamkniete(w: Wycieczka, dzis: String = "${java.time.LocalDate.now()}") = w.dni.filter { it.data >= dzis }.flatMap { d -> d.przystanki.filter { it.rodzaj == "szlak" }.mapNotNull { x -> szlak(x.id)?.takeIf { !it.otwarty }?.let { d.data to it } } }
     /** Zdjęcia do pokazania: filmy tylko na życzenie. */
     val widoczne: List<Zdjecie> by lazy { if (filmy) zdjecia else zdjecia.filter { !it.film } }
     /** Od najbliższej; usunięte zostają tylko w pliku, żeby komputer też je usunął. */
@@ -91,7 +96,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         val s = JSON.decodeFromString<Szlaki>(getApplication<Application>().assets.open("${wyspa.klucz}/szlaki.json").bufferedReader().readText())
         val st = plik<Statusy>("statusy.json")?.takeIf { it.pobrano.take(10) >= s.stan }
         _stan.update {
-            it.copy(pr = zeStatusem(s.pr, st), inne = s.inne, ciekawe = JSON.decodeFromString<List<Ciekawe>>(getApplication<Application>().assets.open("${wyspa.klucz}/miejsca.json").bufferedReader().readText()), statusZ = st?.pobrano ?: s.stan, wyprawy = naszaWyspa(plik<Wyprawy>("wyprawy.json") ?: Wyprawy()),
+            it.copy(pr = zeStatusem(s.pr, st), inne = s.inne, ciekawe = JSON.decodeFromString<List<Ciekawe>>(getApplication<Application>().assets.open("${wyspa.klucz}/miejsca.json").bufferedReader().readText()), statusZ = st?.pobrano ?: s.stan, linki = JSON.decodeFromString<Linki>(getApplication<Application>().assets.open("${wyspa.klucz}/linki.json").bufferedReader().readText()), mapaZapas = zapas.jest, wyprawy = naszaWyspa(plik<Wyprawy>("wyprawy.json") ?: Wyprawy()),
                 przewodnik = (plik<Przewodnik>("przewodnik.json") ?: Przewodnik()).let { x -> x.copy(miejsca = x.miejsca.filter { it.punkt?.let { q -> wyspa.naWyspie(q.lat, q.lon) } ?: wyspa.ifcn }) },
                 prefs = (plik<Preferencje>("prefs.json") ?: Preferencje()).let { p -> if (p.baza in wyspa.bazy) p else p.copy(baza = wyspa.bazy.keys.first()) }.let { p -> if (p.data >= dzis()) p else p.copy(data = jutro()) }, plany = plik("plany.json") ?: emptyList(), wycieczki = plik("wycieczki.json") ?: emptyMap(),
                 zdjecia = runCatching { naszaWyspa(Klient.zdjecia(File(dane, "zdjecia.json").readText())) }.getOrDefault(emptyList()), gotowe = true)
@@ -160,6 +165,16 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         }.exceptionOrNull()
         _stan.update { it.copy(trwa = if (cicho) it.trwa else null, komunikat = if (cicho) it.komunikat else if (blad == null) "Status szlaków jest aktualny." else "Nie udało się pobrać statusu: ${opis(blad)}") }
     }
+
+    // --- mapa bez zasięgu ---
+    private val zapas = MapaZapas(app.filesDir, wyspa); private var pobieranieMapy: Job? = null
+    fun pobierzMape() { if (pobieranieMapy?.isActive == true) return
+        pobieranieMapy = viewModelScope.launch(Dispatchers.IO) { _stan.update { it.copy(mapaPobiera = 0) }
+            val b = runCatching { zapas.pobierz(klient.http.newBuilder().readTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build(), sprawdz = { ensureActive() }) { p -> _stan.update { it.copy(mapaPobiera = p) } } }.exceptionOrNull()
+            _stan.update { it.copy(mapaPobiera = null, mapaZapas = zapas.jest, komunikat = when (b) { null -> "Mapa jest w telefonie. Bez zasięgu włączy się sama."; is kotlinx.coroutines.CancellationException -> it.komunikat; else -> opis(b) }) } } }
+    fun przerwijMape() { pobieranieMapy?.cancel() }
+    fun usunMape() { zapas.usun(); _stan.update { it.copy(mapaZapas = false) } }
+    suspend fun morze(p: Punkt) = withContext(Dispatchers.IO) { runCatching { Morze.pobierz(klient.http, p) } }
 
     fun kolory(zTapety: Boolean) { ust.edit().putBoolean("tapeta", zTapety).apply(); _stan.update { it.copy(zTapety = zTapety) } }
     fun pokazFilmy(t: Boolean) { ust.edit().putBoolean("filmy", t).apply(); _stan.update { it.copy(filmy = t) } }

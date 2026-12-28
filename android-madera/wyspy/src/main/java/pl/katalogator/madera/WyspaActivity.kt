@@ -94,10 +94,10 @@ fun Glowny(vm: AppVM) {
                         composable("wycieczka/{id}") { EkranWycieczki(st, it.arguments?.getString("id").orEmpty(), vm::zapiszWycieczke, vm::szukajMiejsca, { e -> if (e.szlak) otworz(e.id) else if (st.ciekawe.any { it.id == e.id }) nav.navigate("ciekawe/${e.id}") else if (e.rodzaj == "miejsce") nav.navigate("miejsce/${e.id}") }) { nav.popBackStack() } }
                         composable("zdjecia") { EkranZdjecia(st, vm.klient, { l, i -> podglad = l to i }, vm::pokazFilmy, vm::wybierzOkres, ustawienia) }
                         composable("odkryj") { EkranOdkryj(st, { nav.navigate("ciekawe/$it") }) { EkranPrzewodnik(st, { nav.navigate("miejsce/$it") }, { if (st.polaczony) vm.synchronizuj() else ustawienia() }) } }
-                        composable("ciekawe/{id}") { EkranCiekawe(st, it.arguments?.getString("id").orEmpty(), otworz, { nav.navigate("ciekawe/$it") }) { nav.popBackStack() } }
+                        composable("ciekawe/{id}") { EkranCiekawe(st, it.arguments?.getString("id").orEmpty(), vm::morze, otworz, { nav.navigate("ciekawe/$it") }) { nav.popBackStack() } }
                         composable("szlak/{id}") { EkranSzlaku(st, it.arguments?.getString("id").orEmpty(), vm.klient, { nav.popBackStack() }, vm::oznacz) { l, i -> podglad = l to i } }
-                        composable("miejsce/{id}") { EkranMiejsca(st, it.arguments?.getString("id")?.toIntOrNull() ?: 0, vm::strona) { nav.popBackStack() } }
-                        composable("polaczenie") { EkranPolaczenia(st, { (ctx.applicationContext as? Gospodarz)?.ustawieniaPolaczenia(ctx) }, { vm.synchronizuj() }, { vm.pobierzStrony() }, vm::kolory) { nav.popBackStack() } }
+                        composable("miejsce/{id}") { EkranMiejsca(st, it.arguments?.getString("id")?.toIntOrNull() ?: 0, vm::strona, vm::morze) { nav.popBackStack() } }
+                        composable("polaczenie") { EkranPolaczenia(st, { (ctx.applicationContext as? Gospodarz)?.ustawieniaPolaczenia(ctx) }, { vm.synchronizuj() }, { vm.pobierzStrony() }, vm::kolory, { when (it) { "pobierz" -> vm.pobierzMape(); "usun" -> vm.usunMape(); else -> vm.przerwijMape() } }) { nav.popBackStack() } }
                     }
                 }
             }

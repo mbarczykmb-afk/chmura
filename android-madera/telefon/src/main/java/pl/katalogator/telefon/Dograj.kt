@@ -61,7 +61,7 @@ private fun Karta(ikona: ImageVector, tytul: String, opis: String, tresc: @Compo
 
 /** Zakładka „Dograj”: nowe pliki z dysków komputera i wysyłanie z telefonu. */
 @Composable
-fun EkranDograj(st: Stan, dograj: () -> Unit, przerwij: () -> Unit, odswiez: () -> Unit, pokaz: () -> Unit, wybierz: () -> Unit, przerwijWysylanie: () -> Unit) {
+fun EkranDograj(st: Stan, dograj: () -> Unit, przerwij: () -> Unit, odswiez: () -> Unit, pokaz: () -> Unit, wybierz: () -> Unit, przerwijWysylanie: () -> Unit, vm: AppVM? = null) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         val k = st.komputer
         Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -75,7 +75,7 @@ fun EkranDograj(st: Stan, dograj: () -> Unit, przerwij: () -> Unit, odswiez: () 
                         if (!k?.czeka.isNullOrEmpty()) Text(k!!.czeka!!, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         OutlinedButton(przerwij, Modifier.padding(top = 12.dp), enabled = k?.trwa == true) { Text("Przerwij") }
                     }
-                    k?.pracuje == true -> Uwaga(Icons.Default.HourglassTop, "Komputer porządkuje teraz pliki. Dogrywanie włączy się, gdy skończy.")
+                    k?.pracuje == true -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Uwaga(Icons.Default.HourglassTop, "Komputer porządkuje teraz pliki. Dogrywanie włączy się, gdy skończy."); if (vm != null) PilnujPrzycisk(st, vm) }
                     k != null && k.foldery.isEmpty() -> Uwaga(Icons.Default.Info, "Przeglądarka nie ma jeszcze żadnego folderu. Dodaj go na komputerze: Przeglądarka → Dyski.")
                     else -> {
                         if (!k?.blad.isNullOrEmpty()) Uwaga(Icons.Default.ErrorOutline, k!!.blad!!)
@@ -97,9 +97,44 @@ fun EkranDograj(st: Stan, dograj: () -> Unit, przerwij: () -> Unit, odswiez: () 
                     FilledTonalButton(wybierz, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = k != null && !k.pracuje) { Icon(Icons.Default.PhotoLibrary, null); Spacer(Modifier.width(8.dp)); Text("Wybierz zdjęcia", style = MaterialTheme.typography.titleMedium) }
                 }
             }
+            if (vm != null) { KartaZwalniania(st, vm); KartaOsiCzasu(st, vm) }
         }
     }
 }
+
+@Composable
+private fun PilnujPrzycisk(st: Stan, vm: AppVM) { val ctx = LocalContext.current; val prosba = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) vm.pilnuj(true) else vm.powiedz("Bez zgody na powiadomienia nie dam znać.") }
+    if (st.pilnuje) TextButton({ vm.pilnuj(false) }) { Icon(Icons.Default.NotificationsActive, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Dam znać, gdy skończy. Wyłącz") }
+    else FilledTonalButton({ if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) prosba.launch(android.Manifest.permission.POST_NOTIFICATIONS) else vm.pilnuj(true) }) { Icon(Icons.Default.Notifications, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Powiadom mnie, gdy skończy") } }
+
+/** Najpierw dowód z komputera dla każdego pliku, potem systemowe okno Androida; nic nie znika bez obu. */
+@Composable
+private fun KartaZwalniania(st: Stan, vm: AppVM) { val ctx = LocalContext.current; val z = st.zwalnianie; var dni by remember { mutableIntStateOf(90) }
+    val prosba = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { if (Galeria.zgoda(ctx)) vm.sprawdzKopie(dni) }
+    val kosz = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { vm.poZwolnieniu(it.resultCode == android.app.Activity.RESULT_OK) }
+    Karta(Icons.Default.CleaningServices, "Zwolnij miejsce w telefonie", "Komputer porówna każde zdjęcie z plikiem na swoim dysku. Do kosza telefonu trafią tylko te, które na pewno tam są.") {
+        when {
+            android.os.Build.VERSION.SDK_INT < 30 -> Text("Ta funkcja działa od Androida 11.")
+            z == null -> { FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for ((d, n) in listOf(30 to "Starsze niż miesiąc", 90 to "3 miesiące", 365 to "rok")) Filtr(dni == d, n) { dni = d } }
+                FilledTonalButton({ if (Galeria.zgoda(ctx) && Galeria.zGps(ctx)) vm.sprawdzKopie(dni) else prosba.launch(Galeria.zgody) }, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = st.komputer != null) { Text("Sprawdź, co jest na komputerze", style = MaterialTheme.typography.titleMedium) } }
+            z.trwa -> Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) { LinearWavyProgressIndicator({ if (z.razem > 0) z.zrobione / z.razem.toFloat() else 0f }, Modifier.fillMaxWidth()); Text("Sprawdzone: ${z.zrobione} z ${z.razem}. Bezpiecznie do usunięcia: ${rozmiar(z.gotowe.sumOf { it.rozmiar })}", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium.liczby); OutlinedButton(vm::przerwijZwalnianie, Modifier.padding(top = 12.dp)) { Text("Przerwij") } }
+            else -> { z.blad?.let { Uwaga(Icons.Default.ErrorOutline, it) }
+                if (z.gotowe.isEmpty()) { Text(if (z.razem == 0) "Nie ma tak starych zdjęć z aparatu." else "Żadnego z ${z.razem} plików nie ma na komputerze w identycznej wersji. Najpierw je wyślij."); TextButton(vm::przerwijZwalnianie) { Text("OK") } }
+                else { Text("Na komputerze jest ${plikow(z.gotowe.size)} z ${z.razem}. Zajmują w telefonie ${rozmiar(z.gotowe.sumOf { it.rozmiar })}.")
+                    Button({ if (android.os.Build.VERSION.SDK_INT >= 30) kosz.launch(androidx.activity.result.IntentSenderRequest.Builder(android.provider.MediaStore.createTrashRequest(ctx.contentResolver, z.gotowe.map { android.net.Uri.parse(it.uri) }, true).intentSender).build()) }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Przenieś do kosza telefonu", style = MaterialTheme.typography.titleMedium) }
+                    TextButton(vm::przerwijZwalnianie) { Text("Zostaw w telefonie") } } }
+        } } }
+
+@Composable
+private fun KartaOsiCzasu(st: Stan, vm: AppVM) { val wybierz = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> u?.let { vm.wyslijTimeline(it) } }
+    Karta(Icons.Default.Timeline, "Oś czasu Google", "Komputer dopisze z niej brakujące wyprawy do Podróży. W telefonie: Ustawienia → Lokalizacja → Usługi lokalizacyjne → Oś czasu → Eksportuj, a potem wybierz tu zapisany plik.") {
+        if (st.trwa != null) Column { LinearWavyProgressIndicator(Modifier.fillMaxWidth()); Text(st.trwa, Modifier.padding(top = 8.dp)) } else FilledTonalButton({ wybierz.launch(arrayOf("application/json", "application/octet-stream", "text/*")) }, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = st.polaczony) { Text("Wybierz plik Timeline.json", style = MaterialTheme.typography.titleMedium) } } }
+
+@Composable
+fun WyborAlbumu(st: Stan, vm: AppVM) { var o by remember { mutableStateOf(false) }; var nowy by remember { mutableStateOf<String?>(null) }
+    Box { AssistChip({ o = true }, { Text(st.album?.let { "Album: ${it.nazwa}" } ?: "Bez albumu", maxLines = 1) }, leadingIcon = { Icon(Icons.Default.PhotoAlbum, null, Modifier.size(18.dp)) }, trailingIcon = { Icon(Icons.Default.ArrowDropDown, null) })
+        DropdownMenu(o, { o = false }) { DropdownMenuItem({ Text("Bez albumu") }, { o = false; vm.wybierzAlbum(null) }); for (x in st.albumy.take(30)) DropdownMenuItem({ Text(x.nazwa) }, { o = false; vm.wybierzAlbum(x) }); DropdownMenuItem({ Text("Nowy album…") }, { o = false; nowy = "" }, leadingIcon = { Icon(Icons.Default.Add, null) }) } }
+    nowy?.let { n -> AlertDialog({ nowy = null }, { TextButton({ nowy = null; vm.nowyAlbum(n.trim()) }, enabled = n.isNotBlank()) { Text("Utwórz") } }, dismissButton = { TextButton({ nowy = null }) { Text("Anuluj") } }, title = { Text("Nowy album") }, text = { OutlinedTextField(n, { nowy = it.take(80) }, label = { Text("Nazwa") }, singleLine = true) }) } }
 
 @Composable
 private fun Uwaga(ikona: ImageVector, t: String) = Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(14.dp)) { Icon(ikona, null, Modifier.size(20.dp)); Text(t, Modifier.padding(start = 10.dp)) }
@@ -124,13 +159,14 @@ private fun WynikWysylki(w: Postep) = Column(Modifier.fillMaxWidth().clip(Materi
 @Composable
 fun EkranWyboru(st: Stan, vm: AppVM, wroc: () -> Unit) {
     val ctx = LocalContext.current; val prosba = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { vm.wczytajPliki() }
-    LaunchedEffect(Unit) { if (!Galeria.zgoda(ctx) || !Galeria.zGps(ctx)) prosba.launch(Galeria.zgody) else vm.wczytajPliki() }
+    LaunchedEffect(Unit) { if (!Galeria.zgoda(ctx) || !Galeria.zGps(ctx)) prosba.launch(Galeria.zgody) else vm.wczytajPliki(); vm.wczytajAlbumy() }
     Scaffold(
         topBar = { TopAppBar({ Text("Zdjęcia do wysłania", Modifier.semantics { heading() }) }, navigationIcon = { IconButton(wroc) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Wróć") } },
             actions = { if (st.lista.isNotEmpty()) { val wszystkie = st.wybrane.size == st.lista.size; TextButton({ vm.zaznaczWszystko(!wszystkie) }) { Text(if (wszystkie) "Odznacz" else "Zaznacz") } } }) },
         bottomBar = { if (st.lista.isNotEmpty()) Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-            Button({ vm.wyslij(); wroc() }, Modifier.navigationBarsPadding().fillMaxWidth().padding(16.dp).heightIn(min = 56.dp), enabled = st.wybrane.isNotEmpty()) {
-                Icon(Icons.Default.Upload, null); Spacer(Modifier.width(8.dp)); Text(if (st.wybrane.isEmpty()) "Nic nie zaznaczono" else "Wyślij ${plikow(st.wybrane.size)} (${rozmiar(st.wybrane.sumOf { it.rozmiar })})", style = MaterialTheme.typography.titleMedium) } } },
+            Column(Modifier.navigationBarsPadding().padding(16.dp, 8.dp, 16.dp, 16.dp)) { WyborAlbumu(st, vm)
+            Button({ vm.wyslij(); wroc() }, Modifier.fillMaxWidth().padding(top = 4.dp).heightIn(min = 56.dp), enabled = st.wybrane.isNotEmpty()) {
+                Icon(Icons.Default.Upload, null); Spacer(Modifier.width(8.dp)); Text(if (st.wybrane.isEmpty()) "Nic nie zaznaczono" else "Wyślij ${plikow(st.wybrane.size)} (${rozmiar(st.wybrane.sumOf { it.rozmiar })})", style = MaterialTheme.typography.titleMedium) } } } },
     ) { m ->
         Column(Modifier.padding(m).fillMaxSize()) {
             FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

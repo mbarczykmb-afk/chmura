@@ -30,7 +30,13 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.core.graphics.drawable.toBitmap
 import coil.imageLoader
 import coil.request.ImageRequest
-import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
+import org.osmdroid.tileprovider.MapTileProviderArray
+import org.osmdroid.tileprovider.MapTileProviderBasic
+import org.osmdroid.tileprovider.modules.MBTilesFileArchive
+import org.osmdroid.tileprovider.modules.MapTileApproximater
+import org.osmdroid.tileprovider.modules.MapTileFileArchiveProvider
+import org.osmdroid.tileprovider.tilesource.XYTileSource
+import org.osmdroid.tileprovider.util.SimpleRegisterReceiver
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
@@ -40,6 +46,7 @@ import org.osmdroid.views.Projection
 import org.osmdroid.views.overlay.Overlay
 import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
 import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
+import pl.katalogator.madera.MapaZapas
 import pl.katalogator.madera.Punkt
 import pl.katalogator.madera.WYSPA
 import pl.katalogator.madera.Zdjecie
@@ -50,6 +57,16 @@ data class Linia(val id: String, val odcinki: List<List<Punkt>>, val kolor: Int,
 data class Pinezka(val id: String, val punkt: Punkt, val kolor: Int, val znak: String = "", val opis: String = "")
 
 val CALA_WYSPA get() = WYSPA.obszar
+
+private enum class Podklad(val nazwa: String, val zrodlo: String) { TOPO("Mapa turystyczna", "© OpenStreetMap, SRTM · OpenTopoMap (CC-BY-SA)"), ZWYKLA("Zwykła mapa", "© autorzy OpenStreetMap"), ZAPAS("Mapa z telefonu (bez zasięgu)", "© autorzy OpenStreetMap, Overture Maps, SRTM") }
+private fun jestSiec(ctx: Context) = ctx.getSystemService(android.net.ConnectivityManager::class.java)?.let { it.getNetworkCapabilities(it.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) } != false
+private fun MapView.ustaw(ctx: Context, p: Podklad) {
+    if (p == Podklad.ZAPAS) {
+        val z = XYTileSource("zapas-${WYSPA.klucz}", 9, 15, 256, ".webp", arrayOf()); val r = SimpleRegisterReceiver(ctx.applicationContext)
+        val a = MapTileFileArchiveProvider(r, z, arrayOf(MBTilesFileArchive.getDatabaseFileArchive(MapaZapas(ctx.filesDir, WYSPA).plik)))
+        tileProvider = MapTileProviderArray(z, r, arrayOf(a, MapTileApproximater().apply { addProvider(a) }))      // większe zbliżenie: powiększone kafelki z zapasu
+    } else { if (tileProvider !is MapTileProviderBasic) tileProvider = MapTileProviderBasic(ctx.applicationContext); setTileSource(if (p == Podklad.TOPO) TileSourceFactory.OpenTopo else TileSourceFactory.MAPNIK) }
+}
 
 /** Jedna mapa dla całej aplikacji: linie szlaków, pinezki i grupowane zdjęcia. Obejrzane kafelki zostają w telefonie. */
 @Composable
@@ -68,7 +85,8 @@ fun Mapa(
 ) {
     val ctx = LocalContext.current
     val ust = remember { ctx.getSharedPreferences("ust", Context.MODE_PRIVATE) }
-    var topo by remember { mutableStateOf(ust.getBoolean("topo", true)) }
+    val zapas = remember { MapaZapas(ctx.filesDir, WYSPA).jest }
+    var podklad by remember { mutableStateOf(if (zapas && !jestSiec(ctx)) Podklad.ZAPAS else ust.getString("podklad", null)?.let { n -> Podklad.entries.find { it.name == n && (it != Podklad.ZAPAS || zapas) } } ?: if (ust.getBoolean("topo", true)) Podklad.TOPO else Podklad.ZWYKLA) }
     var gps by remember { mutableStateOf(false) }
     val warstwa = remember { WarstwaMadery(ctx) }
     warstwa.naLinie = naLinie; warstwa.naPinezke = naPinezke; warstwa.naZdjecia = naZdjecia; warstwa.miniatura = miniatura
@@ -76,7 +94,7 @@ fun Mapa(
         MapView(ctx).apply {
             setMultiTouchControls(true); zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             minZoomLevel = 8.0; maxZoomLevel = 19.0; isTilesScaledToDpi = true
-            setTileSource(if (topo) TileSourceFactory.OpenTopo else TileSourceFactory.MAPNIK)
+            runCatching { ustaw(ctx, podklad) }.onFailure { podklad = Podklad.TOPO; ustaw(ctx, podklad) }
             overlays += warstwa
         }
     }
@@ -114,13 +132,11 @@ fun Mapa(
     LaunchedEffect(linie, pinezki, zdjecia) { warstwa.ustaw(linie, pinezki, zdjecia); mapa.invalidate() }
     Box(modifier.clipToBounds()) {       // MapView rysuje poza swoim obszarem
         AndroidView({ mapa }, Modifier.fillMaxSize())
-        Text(if (topo) "© OpenStreetMap, SRTM · OpenTopoMap (CC-BY-SA)" else "© autorzy OpenStreetMap", Modifier.align(Alignment.BottomStart)
+        Text(podklad.zrodlo, Modifier.align(Alignment.BottomStart)
             .background(androidx.compose.ui.graphics.Color(0xB3FFFFFF)).padding(horizontal = 5.dp, vertical = 1.dp), fontSize = 9.sp, lineHeight = 11.sp, color = androidx.compose.ui.graphics.Color(0xFF333333))
         Column(Modifier.align(Alignment.TopEnd).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Kolko(Icons.Default.Layers, if (topo) "Zwykła mapa" else "Mapa turystyczna") {
-                topo = !topo; ust.edit().putBoolean("topo", topo).apply()
-                mapa.setTileSource(if (topo) TileSourceFactory.OpenTopo as OnlineTileSourceBase else TileSourceFactory.MAPNIK)
-            }
+            val nast = Podklad.entries.filter { it != Podklad.ZAPAS || zapas }.let { l -> l[(l.indexOf(podklad) + 1) % l.size] }
+            Kolko(Icons.Default.Layers, nast.nazwa) { runCatching { mapa.ustaw(ctx, nast) }.onSuccess { podklad = nast; ust.edit().putString("podklad", nast.name).apply(); mapa.invalidate() }.onFailure { mapa.ustaw(ctx, podklad) } }
             Kolko(Icons.Default.MyLocation, "Moje położenie", gps) {
                 if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) wlaczGps()
                 else zgoda.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))

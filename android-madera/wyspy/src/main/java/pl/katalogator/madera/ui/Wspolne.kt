@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.Role
+import androidx.compose.material.icons.automirrored.filled.DirectionsBike
 import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,7 +57,7 @@ fun otworz(ctx: Context, adres: String) = try { ctx.startActivity(Intent(Intent.
     catch (e: android.content.ActivityNotFoundException) { Toast.makeText(ctx, "Brak aplikacji, która otworzy ten adres.", Toast.LENGTH_SHORT).show() }
 fun nawiguj(ctx: Context, p: Punkt) = otworz(ctx, "https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}&travelmode=driving")
 
-fun kolorSzlaku(s: Szlak, p: Przejscie?): Int = (when { p?.zaliczony == true -> Blekit; !s.pr -> Color(0xFF7A6A4F); s.rodzaj == "trail" -> Bursztyn; s.otwarty -> Zielen; else -> Czerwien }).let {
+fun kolorSzlaku(s: Szlak, p: Przejscie?): Int = (when { p?.zaliczony == true -> Blekit; s.rodzaj == "rower" -> Color(0xFFBE185D); !s.pr -> Color(0xFF7A6A4F); s.rodzaj == "trail" -> Bursztyn; s.otwarty -> Zielen; else -> Czerwien }).let {
     android.graphics.Color.rgb((it.red * 255).toInt(), (it.green * 255).toInt(), (it.blue * 255).toInt()) }
 
 fun ikona(k: Kategoria): ImageVector = when (k) {
@@ -83,7 +84,7 @@ fun StanSzlaku(s: Szlak) { val z = LocalZnaczenia.current
     when { !WYSPA.ifcn -> Rodzaj(s); !s.otwarty -> Etykieta("Zamknięty", z.stop, Icons.Default.Block); s.uwaga.isEmpty() -> Etykieta("Otwarty", z.dobrze, Icons.Default.Check); else -> Etykieta("Otwarty – uwagi", z.uwaga, Icons.Default.Info) } }
 
 @Composable
-fun Rodzaj(s: Szlak) { val z = LocalZnaczenia.current; if (s.rodzaj == "trail") Etykieta("Trail", z.uwaga, Icons.AutoMirrored.Filled.DirectionsRun) else if (s.rodzaj.isNotEmpty()) Etykieta("Pieszo", z.dobrze, Icons.Default.Hiking) }
+fun Rodzaj(s: Szlak) { val z = LocalZnaczenia.current; if (s.rodzaj == "rower") Etykieta("Rower", z.uwaga, Icons.AutoMirrored.Filled.DirectionsBike) else if (s.rodzaj == "trail") Etykieta("Trail", z.uwaga, Icons.AutoMirrored.Filled.DirectionsRun) else if (s.rodzaj.isNotEmpty()) Etykieta("Pieszo", z.dobrze, Icons.Default.Hiking) }
 
 /** Kształt trasy na zielonym tle — okładka szlaku, dopóki nie ma Twojego zdjęcia. */
 @Composable
@@ -123,7 +124,7 @@ fun KartaSzlaku(s: Szlak, p: Przejscie?, okladka: Zdjecie?, url: String?, modifi
             if (s.start.isNotEmpty()) Text("${s.start} → ${s.meta}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(listOfNotNull(km(s.kmRazem), if (s.czasMin > 0) czas(s.czasMin) else null, if (s.przewyzszenie > 0) "+${s.przewyzszenie} m" else null, if (s.trudnosc > 0) trudnosc(s.trudnosc) else null).joinToString(" · ") { it.replace(' ', '\u00a0') }.replace(" ·", "\u00a0·"),
                 style = MaterialTheme.typography.labelLarge.liczby)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) { if (s.pr) { StanSzlaku(s); Oplata(s) }; OznaczeniePrzejscia(p) }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) { if (s.pr) { StanSzlaku(s); Oplata(s) } else if (s.rodzaj == "rower") Rodzaj(s); OznaczeniePrzejscia(p) }
         }
     }
 } }

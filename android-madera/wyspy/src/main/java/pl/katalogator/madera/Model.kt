@@ -25,7 +25,7 @@ data class Szlak(
     val parkingi: List<Parking> = emptyList(),       // przy początku, od najbliższego (OpenStreetMap)
     val parkingiMeta: List<Parking> = emptyList(),
     val dojscie: String = "",
-    val rodzaj: String = "",                         // „trail” albo „pieszy” (Majorka)
+    val rodzaj: String = "",                         // „trail”, „pieszy” albo „rower” (Majorka)
     val petla: Boolean = false,
     val przewyzszenie: Int = 0,
     val oplata: String = "",                         // zasady wstępu i opłaty, gdy nie ma oficjalnego cennika

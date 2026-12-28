@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -30,18 +31,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import pl.katalogator.madera.WyspaActivity
 
 class MainActivity : ComponentActivity() {
     private var prosba by mutableIntStateOf(0)      // wyspa poprosiła o ustawienia połączenia
+    private val vm: AppVM by viewModels()
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState); enableEdgeToEdge()
         if (savedInstanceState == null) sprawdz(intent)
-        setContent { Motyw { Glowny(viewModel(), prosba) } }
+        setContent { Motyw { Glowny(vm, prosba) } }
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); sprawdz(intent) }
-    private fun sprawdz(i: Intent) { if (i.getBooleanExtra(USTAWIENIA, false)) prosba++ }
+    private fun sprawdz(i: Intent) { if (i.getBooleanExtra(USTAWIENIA, false)) prosba++
+        if (i.action != Intent.ACTION_SEND && i.action != Intent.ACTION_SEND_MULTIPLE) return
+        @Suppress("DEPRECATION") val l = (if (i.action == Intent.ACTION_SEND) listOfNotNull(i.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)) else i.getParcelableArrayListExtra<android.net.Uri>(Intent.EXTRA_STREAM).orEmpty()) + (0 until (i.clipData?.itemCount ?: 0)).mapNotNull { i.clipData!!.getItemAt(it).uri }
+        val (inne, media) = l.filter { it.scheme == "content" }.distinct().partition { u -> (contentResolver.getType(u) ?: i.type).orEmpty().let { !it.startsWith("image/") && !it.startsWith("video/") } }      // tylko content:// — nikt nie podsunie nam naszych własnych plików
+        if (media.isNotEmpty()) vm.przyjmij(media) else inne.firstOrNull()?.let { vm.wyslijTimeline(it) }
+    }
 }
 
 enum class Zakladka(val nazwa: String, val ikona: ImageVector) { START("Start", Icons.Default.Home), PRZEGLADARKA("Przeglądarka", Icons.Default.PhotoLibrary), PODROZE("Podróże", Icons.Default.TravelExplore), DOGRAJ("Dograj", Icons.Default.Bolt) }
@@ -54,7 +60,7 @@ fun Glowny(vm: AppVM, prosbaUstawien: Int = 0, strona: (@Composable (AdresStrony
     var wybrana by rememberSaveable { mutableStateOf(Zakladka.START) }; var nad by rememberSaveable { mutableStateOf(Nad.NIC) }; var odswiezPrz by rememberSaveable { mutableIntStateOf(0) }
     var cel by rememberSaveable { mutableStateOf<Zakladka?>(null) }      // dokąd przejść po połączeniu z komputerem
     val zak = if (st.polaczony) wybrana else Zakladka.START
-    var otwarte by remember { mutableStateOf(setOf(wybrana)) }; var film by remember { mutableStateOf<Pair<View, () -> Unit>?>(null) }
+    var otwarte by remember { mutableStateOf(setOf(wybrana)) }; var ogladane by remember { mutableStateOf<Pair<List<DoObejrzenia>, Int>?>(null) }; var film by remember { mutableStateOf<Pair<View, () -> Unit>?>(null) }
     val dymek = remember { SnackbarHostState() }
     LaunchedEffect(st.komunikat) { st.komunikat?.let { dymek.showSnackbar(it, duration = SnackbarDuration.Long); vm.przeczytano() } }
     LaunchedEffect(prosbaUstawien) { if (prosbaUstawien > 0) nad = Nad.USTAWIENIA }
@@ -80,9 +86,9 @@ fun Glowny(vm: AppVM, prosbaUstawien: Int = 0, strona: (@Composable (AdresStrony
                                 else EkranStrony(vm, a, z == zak && nad == Nad.NIC, if (a == PRZEGLADARKA) odswiezPrz else 0, { v, koniec -> film = if (v != null && koniec != null) v to koniec else null }, doStartu, ustawienia)
                             }
                         }
-                        if (zak == Zakladka.START) EkranStartowy(st, przejdz, { WyspaActivity.otworz(ctx, it) }, ustawienia)
+                        if (zak == Zakladka.START) EkranStartowy(st, przejdz, { WyspaActivity.otworz(ctx, it) }, ustawienia, vm) { l, i -> ogladane = l to i }
                         if (zak == Zakladka.DOGRAJ) { BackHandler(onBack = doStartu)
-                            EkranDograj(st, { vm.dograj() }, { vm.przerwijSkan() }, { vm.sledz() }, { odswiezPrz++; przejdz(Zakladka.PRZEGLADARKA) }, { nad = Nad.WYBOR }, vm::przerwijWysylanie) }
+                            EkranDograj(st, { vm.dograj() }, { vm.przerwijSkan() }, { vm.sledz() }, { odswiezPrz++; przejdz(Zakladka.PRZEGLADARKA) }, { nad = Nad.WYBOR }, vm::przerwijWysylanie, vm) }
                     }
                 }
             }
@@ -90,6 +96,8 @@ fun Glowny(vm: AppVM, prosbaUstawien: Int = 0, strona: (@Composable (AdresStrony
         if (nad != Nad.NIC) { val zamknij = { nad = Nad.NIC; cel = null }; BackHandler(onBack = zamknij)
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { if (nad == Nad.WYBOR) EkranWyboru(st, vm, zamknij) else EkranPolaczenia(st, vm, zamknij) } }
         OknoWersji(st, vm)
+        if (st.zUdostepnienia.isNotEmpty()) OknoUdostepnionych(st, vm, { przejdz(Zakladka.DOGRAJ) }, ustawienia)
+        ogladane?.let { (l, i) -> Ogladanie(l, i) { ogladane = null } }
         st.przygotowanie?.let { (i, n) -> AlertDialog({}, { TextButton(vm::przerwijUdostepnianie) { Text("Anuluj") } }, title = { Text("Przygotowuję do wysłania") },
             text = { Column { LinearWavyProgressIndicator({ i / n.toFloat() }, Modifier.fillMaxWidth()); Text("$i z $n", Modifier.padding(top = 8.dp)) } }) }
         film?.let { (v, koniec) -> BackHandler { koniec(); film = null }; AndroidView({ v.apply { (parent as? android.view.ViewGroup)?.removeView(this) } }, Modifier.fillMaxSize().background(Color.Black)) }
@@ -110,12 +118,24 @@ fun EkranPolaczenia(st: Stan, vm: AppVM, wroc: () -> Unit) {
             st.trwa?.let { Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) { LinearWavyProgressIndicator(Modifier.fillMaxWidth()); Text(it, Modifier.padding(top = 6.dp)) } }
             Button({ vm.polacz(adres, adres2, pin) }, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = adres.isNotBlank() && pin.isNotBlank() && st.trwa == null) { Text("Połącz", style = MaterialTheme.typography.titleMedium) }
             if (st.polaczony) Text("Połączono" + st.droga?.let { ": $it" }.orEmpty() + (if (st.wersjaKomputera.isNotEmpty()) "\nKatalogator na komputerze: ${st.wersjaKomputera}" + (if (st.staryKomputer) " (za stary, potrzebny $POTRZEBNA)" else "") else ""), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (st.polaczony) SamoWDomu(st, vm)
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text("Wersja ${BuildConfig.VERSION_NAME}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant); TextButton({ vm.sprawdzWersje() }) { Text("Sprawdź aktualizacje") } }
             Spacer(Modifier.navigationBarsPadding())
         }
     }
 }
+
+@Composable
+private fun SamoWDomu(st: Stan, vm: AppVM) { val ctx = LocalContext.current; val prosba = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) { if (Galeria.zgoda(ctx)) vm.ustawAuto(true) else vm.powiedz("Bez zgody na zdjęcia automatyczne wysyłanie nie zadziała.") }
+    val k = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+        SegmentedListItem(checked = st.auto, onCheckedChange = { if (!it) vm.ustawAuto(false) else if (Galeria.zgoda(ctx) && Galeria.zGps(ctx)) vm.ustawAuto(true) else prosba.launch(Galeria.zgody) }, shapes = ListItemDefaults.segmentedShapes(0, if (st.auto) 2 else 1), colors = k, supportingContent = { Text("Co godzinę, na Wi-Fi w domu, gdy komputer jest włączony. Od dzisiejszych zdjęć.") }, trailingContent = { Switch(st.auto, null) }) { Text("Wysyłaj nowe zdjęcia same") }
+        if (st.auto) SegmentedListItem(checked = st.autoFilmy, onCheckedChange = { vm.ustawAuto(true, it) }, shapes = ListItemDefaults.segmentedShapes(1, 2), colors = k, trailingContent = { Switch(st.autoFilmy, null) }) { Text("Także filmy") } } }
+
+@Composable
+private fun OknoUdostepnionych(st: Stan, vm: AppVM, dalej: () -> Unit, ustawienia: () -> Unit) = AlertDialog(vm::odrzucUdostepnione, { if (st.polaczony) Button({ if (vm.wyslijUdostepnione()) dalej() }) { Text("Wyślij") } else Button(ustawienia) { Text("Połącz z komputerem") } }, dismissButton = { TextButton(vm::odrzucUdostepnione) { Text("Anuluj") } },
+    title = { Text("Wysłać na komputer?") }, text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { Text("${plikow(st.zUdostepnienia.size)}, ${rozmiar(st.zUdostepnienia.sumOf { it.rozmiar })}. Trafią do biblioteki, do folderu „Z telefonu”."); if (st.polaczony) WyborAlbumu(st, vm) } })
 
 @Composable
 private fun OknoWersji(st: Stan, vm: AppVM) {

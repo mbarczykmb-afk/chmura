@@ -5,6 +5,7 @@ import pl.katalogator.madera.BladKatalogatora
 import pl.katalogator.madera.Gospodarz
 import pl.katalogator.madera.JSON
 import pl.katalogator.madera.Klient
+import pl.katalogator.madera.PilnujSzlakow
 import pl.katalogator.madera.przygotujMapy
 import android.content.Context
 import android.content.Intent
@@ -24,18 +25,19 @@ class Aplikacja : Application(), ImageLoaderFactory, Gospodarz {
     val ust by lazy { getSharedPreferences("ust", Context.MODE_PRIVATE) }
     override val klient by lazy { Klient(ust.getString("adres", "")!!, ust.getString("token", "")!!, ust.getString("pin", "")!!) { ust.edit().putString("token", it).apply() }.also { it.zapasowy = ust.getString("adres2", "")!! } }
     val wyslane by lazy { Wyslane(filesDir) }
-    val wysylacz by lazy { Wysylacz(klient, wyslane) { Galeria.otworz(this, it) } }
+    val wysylacz by lazy { Wysylacz(klient, wyslane, ust.getString("telefon", null) ?: java.util.UUID.randomUUID().toString().take(8).also { ust.edit().putString("telefon", it).apply() }) { Galeria.otworz(this, it) } }
+    val ulubione by lazy { Ulubione(filesDir) }
     override val wersja get() = BuildConfig.VERSION_NAME
     override fun ustawieniaPolaczenia(ctx: Context) = ctx.startActivity(Intent(ctx, MainActivity::class.java).putExtra(USTAWIENIA, true).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
     override fun drugiAdres(adres: String) = ust.edit().putString("adres2", adres).apply()
-    override fun onCreate() { super.onCreate(); przygotujMapy(this, wersja) }
+    override fun onCreate() { super.onCreate(); przygotujMapy(this, wersja); runCatching { PilnujSzlakow.zaplanuj(this); AutoWysylanie.ustaw(this, ust.getBoolean("auto", false)) } }
     // miniatury z komputera zostają w telefonie: wyspy pokazują zdjęcia także w górach bez zasięgu
     override fun newImageLoader() = ImageLoader.Builder(this).okHttpClient { klient.http }.components { add(VideoFrameDecoder.Factory()) }
         .diskCache { DiskCache.Builder().directory(File(filesDir, "obrazy")).maxSizeBytes(600L shl 20).build() }.respectCacheHeaders(false).crossfade(true).build()
 }
 
 const val USTAWIENIA = "ustawienia"
-const val POTRZEBNA = "1.69"
+const val POTRZEBNA = "1.70"
 fun wersjaPilota(json: String) = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(json).let { (it as kotlinx.serialization.json.JsonObject)["wersja"] as? kotlinx.serialization.json.JsonPrimitive }?.content }.getOrNull().orEmpty()
 
 fun opisBledu(e: Throwable) = when (e) {
@@ -51,6 +53,8 @@ data class Stan(
     val komputer: StanKomputera? = null, val bladKomputera: String? = null, val zlecono: Boolean = false,
     val pliki: List<Plik>? = null, val zgoda: Boolean = false, val czesciowo: Boolean = false, val dni: Int = 7, val filmy: Boolean = false, val tylkoAparat: Boolean = true, val odznaczone: Set<String> = emptySet(),
     val wysylka: Postep = Postep(), val przygotowanie: Pair<Int, Int>? = null, val nowaWersja: NowaWersja? = null, val coNowego: List<Zmiany> = emptyList(), val teraz: Long = System.currentTimeMillis(),
+    val wspomnienia: List<Foto> = emptyList(), val ulubione: List<Foto> = emptyList(), val zUdostepnienia: List<Plik> = emptyList(), val albumy: List<Album> = emptyList(), val album: Album? = null,
+    val auto: Boolean = false, val autoFilmy: Boolean = false, val pilnuje: Boolean = false, val zwalnianie: Zwalnianie? = null,
 ) {
     val staryKomputer get() = wersjaKomputera.isNotEmpty() && Aktualizacje.porownaj(wersjaKomputera, POTRZEBNA) < 0
     /** Kandydaci do wysłania według filtrów (już wysłanych tu nie ma). */
@@ -58,17 +62,22 @@ data class Stan(
     val wybrane: List<Plik> by lazy { lista.filter { it.klucz !in odznaczone } }
 }
 
+@kotlinx.serialization.Serializable data class Album(val id: Long, val nazwa: String = "", val n: Int = 0)
+@kotlinx.serialization.Serializable private data class Albumy(val albumy: List<Album> = emptyList())
+/** Sprawdzanie, które zdjęcia z telefonu na pewno są na komputerze. */
+data class Zwalnianie(val trwa: Boolean = true, val zrobione: Int = 0, val razem: Int = 0, val gotowe: List<Plik> = emptyList(), val blad: String? = null)
+
 class AppVM(app: Application) : AndroidViewModel(app) {
     private val a = app as? Aplikacja
     private val ust = app.getSharedPreferences("ust", Context.MODE_PRIVATE)
     val klient = a?.klient ?: Klient()
-    private val _stan = MutableStateFlow(Stan(klient.adres, klient.zapasowy, klient.pin, klient.token.isNotEmpty(), dni = ust.getInt("dni", 7), filmy = ust.getBoolean("filmy", false), tylkoAparat = ust.getBoolean("aparat", true)))
+    private val _stan = MutableStateFlow(Stan(klient.adres, klient.zapasowy, klient.pin, klient.token.isNotEmpty(), dni = ust.getInt("dni", 7), filmy = ust.getBoolean("filmy", false), tylkoAparat = ust.getBoolean("aparat", true), auto = ust.getBoolean("auto", false), autoFilmy = ust.getBoolean("autoFilmy", false), pilnuje = ust.getBoolean("pilnuj", false)))
     val stan = _stan.asStateFlow()
     private var odpytywanie: Job? = null
 
     init {
         a?.wysylacz?.let { w -> viewModelScope.launch { var bylo = false; w.stan.collect { p -> _stan.update { it.copy(wysylka = p) }; if (bylo && !p.trwa) { wczytajPliki(); sledz() }; bylo = p.trwa } } }
-        poAktualizacji(); sprawdzWersje(cicho = true)
+        poAktualizacji(); sprawdzWersje(cicho = true); podReka()
     }
 
     // --- połączenie ---
@@ -78,7 +87,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         val blad = runCatching { klient.zaloguj(); zapamietajWersje(klient.pobierz("api/pilot")) }.exceptionOrNull()
         ust.edit().putString("adres", klient.adres).putString("adres2", klient.zapasowy).putString("pin", klient.pin).putString("token", klient.token).apply()
         _stan.update { it.copy(trwa = null, polaczony = blad == null, droga = klient.polaczenie(), komunikat = blad?.let(::opisBledu)) }
-        if (blad == null) sledz()
+        if (blad == null) { sledz(); podReka() }
     }
 
     /** Sprawdza stronę przed otwarciem w zakładce: loguje, wybiera działający adres i oddaje go. */
@@ -129,9 +138,59 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     fun zaznaczWszystko(tak: Boolean) = _stan.update { it.copy(odznaczone = if (tak) emptySet() else it.lista.map { p -> p.klucz }.toSet()) }
     fun wyslij() {
         val w = a?.wysylacz ?: return; if (w.stan.value.trwa || _stan.value.wybrane.isEmpty()) return
-        w.kolejka = _stan.value.wybrane.sortedBy { it.czas }; w.stan.value = Postep(trwa = true)
-        androidx.core.content.ContextCompat.startForegroundService(getApplication(), Intent(getApplication(), UslugaWysylania::class.java))
+        uruchom(w, _stan.value.wybrane.sortedBy { it.czas })
     }
+    private fun uruchom(w: Wysylacz, l: List<Plik>) { w.kolejka = l; w.album = _stan.value.album?.id ?: 0; w.stan.value = Postep(trwa = true)
+        val i = Intent(getApplication(), UslugaWysylania::class.java); val obce = l.filter { it.id < 0 }.map { android.net.Uri.parse(it.uri) }
+        if (obce.isNotEmpty()) i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).clipData = android.content.ClipData.newRawUri("", obce[0]).apply { obce.drop(1).forEach { addItem(android.content.ClipData.Item(it)) } }      // zgoda na odczyt przechodzi na usługę
+        androidx.core.content.ContextCompat.startForegroundService(getApplication(), i) }
+
+    // --- „Udostępnij” z innych aplikacji ---
+    fun przyjmij(l: List<android.net.Uri>) = viewModelScope.launch(Dispatchers.IO) { val p = udostepnione(getApplication(), l); _stan.update { it.copy(zUdostepnienia = p, komunikat = if (p.isEmpty()) "Nie da się odczytać tych plików." else it.komunikat) }; if (p.isNotEmpty()) wczytajAlbumy() }
+    fun wyslijUdostepnione(): Boolean { val w = a?.wysylacz ?: return false; if (w.stan.value.trwa) { powiedz("Poczekaj, aż skończy się poprzednie wysyłanie."); return false }; uruchom(w, _stan.value.zUdostepnienia); _stan.update { it.copy(zUdostepnienia = emptyList()) }; return true }
+    fun odrzucUdostepnione() = _stan.update { it.copy(zUdostepnienia = emptyList()) }
+    /** Timeline.json: komputer dopisuje z niego brakujące wyprawy. */
+    fun wyslijTimeline(u: android.net.Uri) = viewModelScope.launch(Dispatchers.IO) { _stan.update { it.copy(trwa = "Wysyłam oś czasu na komputer…") }
+        val w = runCatching { val cr = getApplication<Application>().contentResolver; val dl = cr.openAssetFileDescriptor(u, "r")?.use { it.length } ?: -1
+            val o = klient.zapytaj("api/os-czasu", object : okhttp3.RequestBody() { override fun contentType(): okhttp3.MediaType? = null; override fun contentLength() = dl; override fun writeTo(sink: okio.BufferedSink) { (cr.openInputStream(u) ?: throw java.io.IOException("nie da się otworzyć pliku")).use { i -> val b = ByteArray(128 * 1024); while (true) { val n = i.read(b); if (n < 0) break; sink.write(b, 0, n) } } } },
+                http = klient.http.newBuilder().writeTimeout(5, java.util.concurrent.TimeUnit.MINUTES).readTimeout(10, java.util.concurrent.TimeUnit.MINUTES).build())
+            (kotlinx.serialization.json.Json.parseToJsonElement(o) as kotlinx.serialization.json.JsonObject)["dodano"].toString().toIntOrNull() ?: 0 }
+        _stan.update { it.copy(trwa = null, komunikat = w.fold({ n -> if (n > 0) "Dopisano wyprawy do Podróży: $n." else "Oś czasu wczytana. Wszystkie wyprawy już są w Podróżach." }, ::opisBledu)) } }
+
+    // --- albumy przy wysyłaniu ---
+    fun wczytajAlbumy() = viewModelScope.launch(Dispatchers.IO) { runCatching { JSON.decodeFromString<Albumy>(klient.pobierz("api/g/albumy", "z" to "przegladarka")).albumy }.onSuccess { l -> _stan.update { it.copy(albumy = l) } } }
+    fun wybierzAlbum(x: Album?) = _stan.update { it.copy(album = x) }
+    fun nowyAlbum(nazwa: String) = viewModelScope.launch(Dispatchers.IO) { runCatching { JSON.decodeFromString<Album>(klient.wyslij("api/g/album/nowy", kotlinx.serialization.json.JsonObject(mapOf("nazwa" to kotlinx.serialization.json.JsonPrimitive(nazwa))).toString(), "z" to "przegladarka")) }
+        .onSuccess { x -> _stan.update { it.copy(album = x, albumy = listOf(x) + it.albumy) } }.onFailure { powiedz("Nie udało się założyć albumu: ${opisBledu(it)}") } }
+
+    // --- wspomnienia i ulubione na ekranie startowym ---
+    private var ulubioneTrwa: Job? = null
+    fun podReka() = viewModelScope.launch(Dispatchers.IO) { val u = a?.ulubione ?: return@launch; _stan.update { it.copy(ulubione = u.lista()) }; if (!klient.skonfigurowany || klient.token.isEmpty()) return@launch
+        runCatching { wspomnienia(klient.pobierz("api/g/tego-dnia", "z" to "przegladarka", "dni" to "0")) }.onSuccess { l -> _stan.update { it.copy(wspomnienia = l, droga = klient.polaczenie()) } } }
+    fun zapiszUlubione() { val u = a?.ulubione ?: return; if (ulubioneTrwa?.isActive == true) return
+        ulubioneTrwa = viewModelScope.launch(Dispatchers.IO) { val w = runCatching { u.odswiez(klient) { i, n -> ensureActive(); _stan.update { it.copy(przygotowanie = i to n) } } }; ust.edit().putBoolean("ulubione", true).apply()
+            _stan.update { it.copy(przygotowanie = null, ulubione = u.lista(), komunikat = w.fold({ n -> if (n == 0) "Nie masz jeszcze ulubionych. Oznacz zdjęcia gwiazdką w Przeglądarce." else "W telefonie: ${liczba(n, "ulubione zdjęcie", "ulubione zdjęcia", "ulubionych zdjęć")}. Obejrzysz je bez internetu." }, { e -> if (e is CancellationException) null else opisBledu(e) })) } } }
+    fun male(x: Foto) = klient.url("api/g/miniatura", "id" to "${x.id}", "z" to "przegladarka", "srednia" to "1")
+    fun duze(x: Foto) = klient.url("api/g/podglad", "id" to "${x.id}", "z" to "przegladarka")
+    fun zTelefonu(x: Foto) = a?.ulubione?.plik(x)
+
+    // --- samo w domu / pilnowanie komputera ---
+    fun ustawAuto(wlacz: Boolean, filmy: Boolean = _stan.value.autoFilmy) { if (wlacz && !_stan.value.auto) ust.edit().putLong("autoOd", System.currentTimeMillis() - 86_400_000L).apply()
+        ust.edit().putBoolean("auto", wlacz).putBoolean("autoFilmy", filmy).apply(); _stan.update { it.copy(auto = wlacz, autoFilmy = filmy) }; runCatching { AutoWysylanie.ustaw(getApplication(), wlacz) } }
+    fun pilnuj(tak: Boolean) { a?.let { if (tak) { ust.edit().putInt("pilnujPudla", 0).apply(); PilnujKomputera.zaplanuj(it) } else PilnujKomputera.odwolaj(it) }; _stan.update { it.copy(pilnuje = tak) } }
+
+    // --- zwalnianie miejsca ---
+    private var zwalnianie: Job? = null
+    /** Liczy sumę kontrolną zdjęcia w telefonie i pyta komputer, czy ma na dysku dokładnie taki sam plik. Bez „tak” z komputera zdjęcie nie trafi na listę. */
+    fun sprawdzKopie(dni: Int) { if (zwalnianie?.isActive == true) return; val c = getApplication<Application>()
+        zwalnianie = viewModelScope.launch(Dispatchers.IO) { _stan.update { it.copy(zwalnianie = Zwalnianie()) }
+            val l = runCatching { Galeria.pliki(c).filter { it.aparat && it.czas < System.currentTimeMillis() - dni * 86_400_000L }.sortedByDescending { it.rozmiar }.take(1000) }.getOrDefault(emptyList()); val ok = ArrayList<Plik>(); var blad: String? = null
+            for ((i, p) in l.withIndex()) { ensureActive(); _stan.update { it.copy(zwalnianie = Zwalnianie(true, i, l.size, ok.toList())) }
+                try { val (n, h) = suma(Galeria.otworz(c, p).first) { ensureActive() }; val o = klient.zapytaj("api/g/jest-kopia", "{\"rozmiar\":\"$n\",\"sha1\":\"$h\"}".toByteArray().let { b -> okhttp3.RequestBody.Companion.run { b.toRequestBody() } }, http = klient.http.newBuilder().readTimeout(10, java.util.concurrent.TimeUnit.MINUTES).build()); if ("\"jest\": true" in o || "\"jest\":true" in o) ok += p }
+                catch (e: CancellationException) { throw e } catch (e: BladKatalogatora) { blad = opisBledu(e); break } catch (e: java.net.SocketException) { blad = opisBledu(e); break } catch (e: java.net.SocketTimeoutException) { blad = opisBledu(e); break } catch (_: Exception) { } }
+            _stan.update { it.copy(zwalnianie = Zwalnianie(false, l.size, l.size, ok.toList(), blad)) } } }
+    fun przerwijZwalnianie() { zwalnianie?.cancel(); _stan.update { it.copy(zwalnianie = null) } }
+    fun poZwolnieniu(usunieto: Boolean) { val z = _stan.value.zwalnianie; _stan.update { it.copy(zwalnianie = null, komunikat = if (usunieto && z != null) "W koszu telefonu: ${plikow(z.gotowe.size)}, ${rozmiar(z.gotowe.sumOf { p -> p.rozmiar })}. Miejsce zwolni się po 30 dniach albo po opróżnieniu kosza." else it.komunikat) }; wczytajPliki() }
     fun przerwijWysylanie() { getApplication<Application>().startService(Intent(getApplication(), UslugaWysylania::class.java).setAction(UslugaWysylania.STOP)) }
 
     // --- wyślij do komunikatora / e-maila ---
@@ -174,3 +233,5 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     fun przeczytano() = _stan.update { it.copy(komunikat = null) }
     fun podstaw(s: Stan) { _stan.value = s }      // podgląd ekranów w testach
 }
+
+fun suma(s: java.io.InputStream, sprawdz: () -> Unit = {}): Pair<Long, String> { val h = java.security.MessageDigest.getInstance("SHA-1"); var n = 0L; s.use { i -> val b = ByteArray(1 shl 20); while (true) { sprawdz(); val k = i.read(b); if (k < 0) break; h.update(b, 0, k); n += k } }; return n to h.digest().joinToString("") { "%02x".format(it) } }

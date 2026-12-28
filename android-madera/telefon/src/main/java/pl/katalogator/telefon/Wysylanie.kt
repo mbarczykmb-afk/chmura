@@ -60,8 +60,8 @@ object Galeria {
 
     /** Oryginalny plik, z GPS (bez tego Android usuwa współrzędne z kopii dla aplikacji). */
     fun otworz(ctx: Context, p: Plik): Pair<InputStream, Long> {
-        val u = Uri.parse(p.uri).let { if (Build.VERSION.SDK_INT >= 29 && zGps(ctx)) MediaStore.setRequireOriginal(it) else it }
-        val f = ctx.contentResolver.openAssetFileDescriptor(u, "r") ?: throw IOException("nie da się otworzyć pliku")
+        val u = Uri.parse(p.uri); val zGalerii = Build.VERSION.SDK_INT >= 29 && u.authority == MediaStore.AUTHORITY && zGps(ctx)
+        val f = (if (zGalerii) runCatching { ctx.contentResolver.openAssetFileDescriptor(MediaStore.setRequireOriginal(u), "r") }.getOrNull() else null) ?: ctx.contentResolver.openAssetFileDescriptor(u, "r") ?: throw IOException("nie da się otworzyć pliku")
         return f.createInputStream() to f.length
     }
 }
@@ -75,21 +75,41 @@ class Wyslane(folder: File) {
 }
 
 /** Wysyłanie plik po pliku; działa też po schowaniu aplikacji (UslugaWysylania). */
-class Wysylacz(private val klient: Klient, private val wyslane: Wyslane, private val otworz: (Plik) -> Pair<InputStream, Long>) {
+class Wysylacz(private val klient: Klient, private val wyslane: Wyslane, private val telefon: String = "telefon", private val pauza: Long = 2000, private val otworz: (Plik) -> Pair<InputStream, Long>) {
     val stan = MutableStateFlow(Postep())
-    var kolejka: List<Plik> = emptyList()
+    var kolejka: List<Plik> = emptyList(); var album = 0L
     private val http by lazy { klient.http.newBuilder().writeTimeout(5, TimeUnit.MINUTES).readTimeout(15, TimeUnit.MINUTES).build() }     // komputer liczy sumę kontrolną dużych filmów
 
-    private inner class Tresc(val p: Plik, val dlugosc: Long, val sprawdz: () -> Unit, val postep: (Long) -> Unit) : RequestBody() {
+    private inner class Tresc(val p: Plik, val dlugosc: Long, val od: Long, val sprawdz: () -> Unit, val postep: (Long) -> Unit) : RequestBody() {
         override fun contentType() = "application/octet-stream".toMediaType()
-        override fun contentLength() = dlugosc
+        override fun contentLength() = dlugosc - od
         override fun writeTo(sink: BufferedSink) = otworz(p).first.use { i ->
             val b = ByteArray(256 * 1024); var n = 0L
+            while (n < od) { val k = i.skip(od - n); if (k > 0) n += k else if (i.read() >= 0) n++ else throw IOException("plik zmienił się w trakcie") }
             while (n < dlugosc) { sprawdz(); val k = i.read(b, 0, minOf(b.size.toLong(), dlugosc - n).toInt()); if (k < 0) throw IOException("plik zmienił się w trakcie"); sink.write(b, 0, k); n += k; postep(n) }
         }
     }
 
-    suspend fun wyslij(pliki: List<Plik>) = withContext(Dispatchers.IO) {
+    /** Jeden plik. Duże idą z numerem, po którym komputer pamięta, ile już ma: po zerwaniu połączenia (także jutro) leci tylko reszta. */
+    private suspend fun jeden(p: Plik, dl: Long, album: Long, sprawdz: () -> Unit, postep: (Long) -> Unit): JsonObject {
+        val klucz = "$telefon:${p.klucz}:${p.czas}"; fun pytaj() = Json.parseToJsonElement(klient.wyslij("api/g/wyslij/stan", buildJsonObject { put("klucz", klucz) }.toString())).jsonObject["mam"]!!.jsonPrimitive.long
+        var od = if (dl < DUZY) -1L else try { pytaj() } catch (e: BladKatalogatora) { if (e.kod == 404) -1L else throw e }      // starszy program: po staremu, w całości
+        var proby = 0
+        while (true) {
+            sprawdz()
+            try {
+                val q = listOf("nazwa" to p.nazwa, "mtime" to "${p.czas}") + (if (album > 0) listOf("album" to "$album") else emptyList()) + if (od >= 0) listOf("klucz" to klucz, "od" to "$od", "rozmiar" to "$dl") else emptyList()
+                val o = Json.parseToJsonElement(klient.zapytaj("api/g/wyslij", Tresc(p, dl, maxOf(od, 0), sprawdz, postep), *q.toTypedArray(), http = http)).jsonObject
+                if (o["ok"]?.jsonPrimitive?.booleanOrNull == true || od < 0) return o
+                if (++proby > 60) throw IOException("komputer nie przyjął całego pliku"); if ("zajete" in o) delay(pauza); od = o["mam"]?.jsonPrimitive?.longOrNull ?: 0
+            } catch (e: IOException) {
+                sprawdz(); if (e is BladKatalogatora || od < 0 || ++proby > 5) throw e
+                delay(pauza * proby); od = runCatching { pytaj() }.getOrDefault(od)
+            }
+        }
+    }
+
+    suspend fun wyslij(pliki: List<Plik>, album: Long = 0) = withContext(Dispatchers.IO) {
         val razem = pliki.sumOf { it.rozmiar }; var przed = 0L; var polaczenie: IOException? = null
         stan.value = Postep(true, 0, pliki.size, bajtyRazem = razem)
         try {
@@ -97,8 +117,7 @@ class Wysylacz(private val klient: Klient, private val wyslane: Wyslane, private
                 ensureActive(); stan.update { it.copy(numer = i + 1, nazwa = p.nazwa, bajty = przed) }
                 try {
                     val dl = otworz(p).let { (s, n) -> s.close(); if (n > 0) n else p.rozmiar }
-                    val o = klient.zapytaj("api/g/wyslij", Tresc(p, dl, { ensureActive() }) { n -> stan.update { it.copy(bajty = przed + n) } }, "nazwa" to p.nazwa, "mtime" to "${p.czas}", http = http)
-                    val juz = Json.parseToJsonElement(o).jsonObject["juz_jest"]?.jsonPrimitive?.booleanOrNull == true
+                    val juz = jeden(p, dl, album, { ensureActive() }) { n -> stan.update { it.copy(bajty = przed + n) } }["juz_jest"]?.jsonPrimitive?.booleanOrNull == true
                     wyslane.dodaj(p); stan.update { if (juz) it.copy(juz = it.juz + 1) else it.copy(wyslane = it.wyslane + 1) }
                 } catch (e: IOException) {
                     ensureActive()
@@ -113,6 +132,7 @@ class Wysylacz(private val klient: Klient, private val wyslane: Wyslane, private
             stan.update { it.copy(trwa = false, zakonczone = true) }
         } catch (e: CancellationException) { stan.update { it.copy(trwa = false, zakonczone = true, przerwane = true) }; throw e }
     }
+    companion object { const val DUZY = 8L shl 20 }
     private fun brakSieci(e: IOException) = e is java.net.ConnectException || e is java.net.NoRouteToHostException || e is java.net.UnknownHostException || e is java.net.SocketTimeoutException || e is java.net.SocketException
 }
 
@@ -129,7 +149,7 @@ class UslugaWysylania : Service() {
         val nieSpij = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "katalogator:wysylanie").apply { acquire(6 * 3600_000L) }
         praca = zakres.launch {
             val p = launch { while (true) { delay(1000); getSystemService(NotificationManager::class.java).notify(1, powiadomienie(w.stan.value)) } }
-            try { w.wyslij(w.kolejka) } finally { p.cancel(); if (nieSpij.isHeld) nieSpij.release(); ServiceCompat.stopForeground(this@UslugaWysylania, ServiceCompat.STOP_FOREGROUND_REMOVE); stopSelf() }
+            try { w.wyslij(w.kolejka, w.album) } finally { p.cancel(); if (nieSpij.isHeld) nieSpij.release(); ServiceCompat.stopForeground(this@UslugaWysylania, ServiceCompat.STOP_FOREGROUND_REMOVE); stopSelf() }
         }
         return START_NOT_STICKY
     }

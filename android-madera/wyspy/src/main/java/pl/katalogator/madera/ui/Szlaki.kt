@@ -38,6 +38,11 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.ui.unit.sp
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import pl.katalogator.madera.*
 import java.text.Normalizer
@@ -45,9 +50,9 @@ import java.text.Normalizer
 private fun prosty(t: String) = Normalizer.normalize(t.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}"), "").replace('ł', 'l')
 fun pasuje(q: String, vararg t: String): Boolean = prosty(t.joinToString(" ")).let { c -> prosty(q).split(' ').filter { it.isNotBlank() }.all { it in c } }
 
-enum class Filtr(val nazwa: String) { OTWARTE("Otwarte"), WSZYSTKIE("Wszystkie"), PIESZE("Piesze"), TRAIL("Trail"), BLISKO("Blisko hotelu"), DO_PRZEJSCIA("Do przejścia"), LATWE("Łatwe"), KROTKIE("Do 2 godzin"), BEZPLATNE("Bezpłatne"), ZAMKNIETE("Zamknięte"), INNE("Bez numeru PR");
+enum class Filtr(val nazwa: String) { OTWARTE("Otwarte"), WSZYSTKIE("Wszystkie"), PIESZE("Piesze"), TRAIL("Trail"), ROWER("Rowerem"), BLISKO("Blisko hotelu"), DO_PRZEJSCIA("Do przejścia"), LATWE("Łatwe"), KROTKIE("Do 2 godzin"), BEZPLATNE("Bezpłatne"), ZAMKNIETE("Zamknięte"), INNE("Bez numeru PR");
     val napis get() = if (this == INNE && !WYSPA.ifcn) "GR 221 i lokalne" else nazwa
-    companion object { val nasze get() = if (WYSPA.rodzaje) listOf(WSZYSTKIE, PIESZE, TRAIL, BLISKO, DO_PRZEJSCIA, LATWE, KROTKIE, INNE) else entries - listOf(PIESZE, TRAIL, BLISKO) } }
+    companion object { val nasze get() = if (WYSPA.rodzaje) listOf(WSZYSTKIE, PIESZE, TRAIL, ROWER, BLISKO, DO_PRZEJSCIA, LATWE, KROTKIE, INNE) else entries - listOf(PIESZE, TRAIL, ROWER, BLISKO) } }
 
 /** Szacowany dojazd autem z hotelu do początku szlaku. */
 fun zHotelu(s: Szlak): Int? { val h = WYSPA.hotel?.let { WYSPA.bazy[it] } ?: return null; val p = s.parkingi.firstOrNull()?.punkt ?: s.punkty.firstOrNull()?.firstOrNull() ?: return null; return Planer.jazda(h, p).first }
@@ -60,10 +65,10 @@ fun EkranSzlaki(st: Stan, klient: Klient, otworz: (String) -> Unit, ustawienia: 
     var f by rememberSaveable { mutableStateOf(Filtr.nasze.first()) }
     var mapa by rememberSaveable { mutableStateOf(false) }
     val lista = remember(st, q, f) {
-        (if (f == Filtr.INNE) st.inne else st.pr).filter { s ->
+        (if (f == Filtr.INNE || f == Filtr.ROWER) st.inne else st.pr).filter { s ->
             when (f) {
                 Filtr.OTWARTE -> s.otwarty; Filtr.ZAMKNIETE -> !s.otwarty; Filtr.BEZPLATNE -> !s.platny && s.otwarty; Filtr.LATWE -> s.trudnosc == 1; Filtr.KROTKIE -> s.czasMin in 1..120
-                Filtr.PIESZE -> s.rodzaj == "pieszy"; Filtr.TRAIL -> s.rodzaj == "trail"; Filtr.BLISKO -> (zHotelu(s) ?: 99) <= 30
+                Filtr.PIESZE -> s.rodzaj == "pieszy"; Filtr.TRAIL -> s.rodzaj == "trail"; Filtr.ROWER -> s.rodzaj == "rower"; Filtr.INNE -> s.rodzaj != "rower"; Filtr.BLISKO -> (zHotelu(s) ?: 99) <= 30
                 Filtr.DO_PRZEJSCIA -> s.otwarty && st.przejscia[s.id]?.zaliczony != true; else -> true
             } && (q.isBlank() || pasuje(q, s.ref, s.nazwa, s.start, s.meta))
         }
@@ -110,7 +115,7 @@ fun EkranSzlaki(st: Stan, klient: Klient, otworz: (String) -> Unit, ustawienia: 
             val linie = remember(lista, st.przejscia) { lista.map { Linia(it.id, it.punkty, kolorSzlaku(it, st.przejscia[it.id])) } }
             Box(Modifier.fillMaxSize()) {
                 Mapa(Modifier.fillMaxSize(), linie, naLinie = otworz)
-                Legenda(Modifier.align(Alignment.TopStart).padding(10.dp), f == Filtr.INNE)
+                if (f != Filtr.ROWER) Legenda(Modifier.align(Alignment.TopStart).padding(10.dp), f == Filtr.INNE)
             }
         } else if (lista.isEmpty()) Pusto(Icons.Default.Hiking, "Brak szlaków", "Zmień filtr albo wyszukiwane słowo.")
         else LazyVerticalGrid(GridCells.Adaptive(340.dp), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -171,18 +176,23 @@ fun EkranSzlaku(st: Stan, id: String, klient: Klient, wroc: () -> Unit, oznacz: 
                 Spacer(Modifier.height(16.dp))
                 Text(s.nazwa, Modifier.semantics { heading() }, style = MaterialTheme.typography.displaySmall)
                 if (s.start.isNotEmpty()) Text("${s.start} → ${s.meta}", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { if (s.pr) { StanSzlaku(s); Oplata(s) }; OznaczeniePrzejscia(p) }
+                FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { if (s.pr) { StanSzlaku(s); Oplata(s) } else if (s.rodzaj == "rower") Rodzaj(s); OznaczeniePrzejscia(p) }
                 if (s.pr && (!s.otwarty || s.uwaga.isNotEmpty())) Ostrzezenie(s, st.statusZ)
                 Row(Modifier.fillMaxWidth().padding(top = 14.dp), Arrangement.spacedBy(10.dp)) {
                     val w = Modifier.weight(1f)
                     Parametr(Icons.Default.Straighten, km(s.kmRazem), if (s.tamIzPowrotem) "tam i z powrotem" else if (s.petla) "pętla" else "w jedną stronę", w)
-                    if (s.czasMin > 0) Parametr(Icons.Default.Schedule, czas(s.czasMin), if (s.rodzaj == "trail") "czas biegu" else "czas przejścia", w)
+                    if (s.czasMin > 0) Parametr(Icons.Default.Schedule, czas(s.czasMin), if (s.rodzaj == "trail") "czas biegu" else if (s.rodzaj == "rower") "czas przejazdu" else "czas przejścia", w)
                     if (s.trudnosc > 0) Parametr(Icons.Default.Terrain, trudnosc(s.trudnosc), if (s.przewyzszenie > 0) "+${s.przewyzszenie} m podejść" else "trudność", w)
                     else if (s.profil.isNotEmpty()) Parametr(Icons.Default.Terrain, "${s.profil.maxOf { it[1] }} m", "najwyżej", w)
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 14.dp), Arrangement.spacedBy(10.dp)) {
                     val cel = s.parkingi.firstOrNull()?.punkt ?: start
                     if (cel != null) Button({ nawiguj(ctx, cel) }, modifier = Modifier.weight(1f).heightIn(ButtonDefaults.MediumContainerHeight), shapes = ButtonDefaults.shapesFor(ButtonDefaults.MediumContainerHeight), contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MediumContainerHeight)) { Icon(Icons.Default.Directions, null); Spacer(Modifier.width(6.dp)); Text(if (s.parkingi.isNotEmpty()) "Dojazd na parking" else "Dojazd na start", style = MaterialTheme.typography.titleMedium) }
+                }
+                if (s.slad.isNotEmpty()) Prowadz(s)
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
+                    if (s.slad.isNotEmpty()) OutlinedButton({ Gpx.udostepnij(ctx, s) }, Modifier.weight(1f)) { Icon(Icons.Default.Watch, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Na zegarek", maxLines = 1) }
+                    (s.parkingi.firstOrNull()?.punkt ?: start)?.let { c -> OutlinedButton({ otworz(ctx, autobus(c)) }, Modifier.weight(1f)) { Icon(Icons.Default.DirectionsBus, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Autobusem", maxLines = 1) } }
                 }
                 DodajDoPlanu(st, listOf(PrzystanekDnia("szlak", s.id)), Modifier.fillMaxWidth().padding(top = 8.dp))
                 zHotelu(s)?.let { Text(opisDojazdu(it) + if (it > 5) " (szacunek bez korków)" else "", Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -203,6 +213,18 @@ fun EkranSzlaku(st: Stan, id: String, klient: Klient, wroc: () -> Unit, oznacz: 
             Spacer(Modifier.navigationBarsPadding().height(12.dp))
         }
     }
+}
+
+/** Prowadzenie po śladzie z alarmem; działa ze zgaszonym ekranem i bez zasięgu. */
+@Composable
+private fun Prowadz(s: Szlak) {
+    val ctx = LocalContext.current; val u by UslugaProwadzenia.stan.collectAsStateWithLifecycle(); var odmowa by remember { mutableStateOf(false) }
+    val prosba = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { if (UslugaProwadzenia.zgoda(ctx)) UslugaProwadzenia.start(ctx, s) else odmowa = true }
+    if (u.szlak == s.id) { val t = u.trasa; val k = if (t?.poza == true) LocalZnaczenia.current.stop else LocalZnaczenia.current.dobrze
+        Surface(Modifier.fillMaxWidth().padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }, MaterialTheme.shapes.medium, k.tlo, k.tresc) { Row(Modifier.padding(16.dp, 10.dp, 8.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (t?.poza == true) Icons.Default.Warning else Icons.Default.Navigation, null); Text(t?.let(UslugaProwadzenia::opis) ?: "Szukam sygnału GPS…", Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.titleSmall); TextButton({ UslugaProwadzenia.stop(ctx) }, colors = ButtonDefaults.textButtonColors(contentColor = k.tresc)) { Text("Zakończ") } } }
+    } else FilledTonalButton({ odmowa = false; if (UslugaProwadzenia.zgoda(ctx)) UslugaProwadzenia.start(ctx, s) else prosba.launch(UslugaProwadzenia.zgody) }, Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp)) { Icon(Icons.Default.Navigation, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Prowadź mnie") }
+    if (odmowa) Text("Bez dokładnej lokalizacji telefon nie ostrzeże o zejściu ze szlaku. Zgodę włączysz w ustawieniach aplikacji.", Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable

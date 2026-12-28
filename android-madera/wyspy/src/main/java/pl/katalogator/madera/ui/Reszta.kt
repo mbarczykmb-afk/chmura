@@ -89,6 +89,7 @@ fun EkranPrzebyte(st: Stan, klient: Klient, otworz: (String) -> Unit, ustawienia
             sekcja(if (WYSPA.ifcn) "Przebyte lewady i ścieżki bez numeru" else "Inne przebyte szlaki", pewne.filter { !it.first.pr }.sortedWith(wg))
             sekcja("Prawdopodobnie przebyte", przebyte.filter { it.second.prawdopodobny }.sortedWith(wg))
             sekcja("Przebyte częściowo", przebyte.filter { it.second.dowod == Dowod.CZESCIOWO }.sortedByDescending { it.second.pokrycie })
+            item(key = "odznaki") { Odznaki(st) }
             for (w in st.wyprawy.wyprawy) {
                 val a = st.wyprawy.aktywnosci.filter { it.data in w.od..w.`do` }
                 if (a.isEmpty()) continue
@@ -98,6 +99,18 @@ fun EkranPrzebyte(st: Stan, klient: Klient, otworz: (String) -> Unit, ustawienia
             }
         }
     }
+}
+
+@Composable
+private fun Odznaki(st: Stan) { val l = remember(st.linki, st.przebyte) { st.linki.odznaki.map { it to it.ile(st.przebyte) } }; if (l.isEmpty()) return; var opis by remember { mutableStateOf<String?>(null) }
+    Column { Naglowek("Odznaki (${l.count { (o, n) -> n >= o.prog }} z ${l.size})")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp), maxItemsInEachRow = 4) { for ((o, n) in l) { val ma = n >= o.prog
+            Column(Modifier.width(78.dp).clip(MaterialTheme.shapes.medium).clickable(onClickLabel = "Pokaż opis") { opis = if (opis == o.id) null else o.id }.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(58.dp), Alignment.Center) { if (!ma) CircularProgressIndicator({ n / o.prog.toFloat() }, Modifier.fillMaxSize(), strokeWidth = 3.dp)
+                    Box(Modifier.size(if (ma) 58.dp else 46.dp).clip(if (ma) MaterialShapes.Cookie9Sided.toShape() else CircleShape).background(if (ma) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh), Alignment.Center) {
+                        Icon(when (o.typ) { "wysokosc" -> Icons.Default.Landscape; "km" -> Icons.Default.Straighten; "trudne" -> Icons.Default.Terrain; "rower" -> Icons.Default.PedalBike; "zbior" -> Icons.Default.Star; else -> Icons.Default.Hiking }, null, Modifier.size(24.dp), if (ma) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant) } }
+                Text(o.nazwa, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2) } } }
+        l.find { it.first.id == opis }?.let { (o, n) -> Text("${o.nazwa}: ${o.opis}. " + if (n >= o.prog) "Zdobyta." else "Masz $n z ${o.prog}.", Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) } }
 }
 
 // ---------------------------------------------------------------- zdjęcia
@@ -222,7 +235,7 @@ fun EkranPrzewodnik(st: Stan, otworz: (Int) -> Unit, ustawienia: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EkranMiejsca(st: Stan, id: Int, strona: (Int) -> Any?, wroc: () -> Unit) {
+fun EkranMiejsca(st: Stan, id: Int, strona: (Int) -> Any?, morze: suspend (Punkt) -> Result<List<DzienMorza>>, wroc: () -> Unit) {
     val m = st.przewodnik.miejsca.find { it.id == id } ?: return; val ctx = LocalContext.current; val k = Kategoria.z(m.kategoria)
     var pelna by remember { mutableStateOf<Int?>(null) }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -233,6 +246,7 @@ fun EkranMiejsca(st: Stan, id: Int, strona: (Int) -> Any?, wroc: () -> Unit) {
                 Text(listOfNotNull(m.region.ifEmpty { null }, "€".repeat(m.ceny).ifEmpty { null }, m.km.takeIf { it > 0 }?.let { km(it) }, m.czas.ifEmpty { null }, m.podejscie.takeIf { it > 0 }?.let { "podejście $it m" }).joinToString("  ·  "), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             item { Button({ m.punkt?.let { nawiguj(ctx, it) } ?: otworz(ctx, m.url) }) { Icon(Icons.Default.Directions, null); Spacer(Modifier.width(6.dp)); Text(if (m.punkt != null) "Nawiguj" else "Otwórz w Google Maps") } }
+            m.punkt?.let { p -> item { Column { PrzyMiejscu(m.nazwa, p, k == Kategoria.PLAZE, morze) } } }
             m.punkt?.let { p -> item { Mapa(Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(14.dp)), pinezki = listOf(Pinezka("m", p, kolor(k).toArgb())), obszar = listOf(p), kluczObszaru = id) } }
             if (m.opis.isNotEmpty()) item { SelectionContainer { Text(m.opis, style = MaterialTheme.typography.bodyLarge, lineHeight = 25.sp) } }
             if (m.strony.isNotEmpty()) item { Naglowek("Strony przewodnika") }
@@ -253,7 +267,7 @@ fun EkranMiejsca(st: Stan, id: Int, strona: (Int) -> Any?, wroc: () -> Unit) {
 // ---------------------------------------------------------------- połączenie
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EkranPolaczenia(st: Stan, polaczenie: () -> Unit, synchronizuj: () -> Unit, strony: () -> Unit, kolory: (Boolean) -> Unit, wroc: () -> Unit) {
+fun EkranPolaczenia(st: Stan, polaczenie: () -> Unit, synchronizuj: () -> Unit, strony: () -> Unit, kolory: (Boolean) -> Unit, mapa: (String) -> Unit, wroc: () -> Unit) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         TopAppBar({ Text("Ustawienia", Modifier.semantics { heading() }) }, navigationIcon = { IconButton(wroc) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Wróć") } }, colors = belka())
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -262,11 +276,16 @@ fun EkranPolaczenia(st: Stan, polaczenie: () -> Unit, synchronizuj: () -> Unit, 
             if (st.polaczony && st.przewodnik.miejsca.isNotEmpty()) FilledTonalButton(strony, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = st.trwa == null) { Icon(Icons.Default.Download, null); Spacer(Modifier.width(8.dp)); Text("Zapisz strony przewodnika w telefonie") }
             if (st.polaczony) TextButton(polaczenie) { Text("Połączenie z komputerem") } else Button(polaczenie, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Połącz z komputerem") }
             if (st.synchronizacja.isNotEmpty()) Text("Ostatnia synchronizacja: ${st.synchronizacja}${st.droga?.let { " ($it)" }.orEmpty()}\nWyjazdy: ${st.wyprawy.wyprawy.size} · ślady: ${st.wyprawy.aktywnosci.size} · zdjęcia: ${st.zdjecia.size} · miejsca z przewodnika: ${st.przewodnik.miejsca.size}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Mapa na zapas", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium); val mb = ((MapaZapas.ZRODLA[WYSPA.klucz]?.bajty ?: 0) + 500_000) / 1_000_000
+            Text(if (st.mapaZapas) "Mapa całej wyspy jest w telefonie. Bez zasięgu włączy się sama, a ręcznie wybierzesz ją przyciskiem warstw na mapie." else "Cała wyspa z ścieżkami i poziomicami do użycia bez zasięgu. Zajmie $mb MB, najlepiej pobierz przez Wi-Fi.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            when { st.mapaPobiera != null -> Column { LinearWavyProgressIndicator({ st.mapaPobiera / 100f }, Modifier.fillMaxWidth()); Row(verticalAlignment = Alignment.CenterVertically) { Text("Pobieram mapę: ${st.mapaPobiera}%", Modifier.weight(1f)); TextButton({ mapa("przerwij") }) { Text("Przerwij") } } }
+                st.mapaZapas -> TextButton({ mapa("usun") }) { Text("Usuń mapę z telefonu") }
+                else -> FilledTonalButton({ mapa("pobierz") }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Icon(Icons.Default.Download, null); Spacer(Modifier.width(8.dp)); Text("Pobierz mapę ($mb MB)") } }
             if (android.os.Build.VERSION.SDK_INT >= 31) SegmentedListItem(checked = st.zTapety, onCheckedChange = kolory, shapes = ListItemDefaults.segmentedShapes(0, 1), colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                 supportingContent = { Text("Zamiast barw ${WYSPA.dopelniacz}") }, trailingContent = { Switch(st.zTapety, null) }) { Text("Kolory z tapety telefonu") }
             Text("Skąd dane z komputera", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             Text("Na komputerze: Podróże → Dane i zdjęcia → zaznacz „Udostępnij dane Madery i Majorki”. Tam też wczytasz przewodnik PDF.")
-            Text("${WYSPA.zrodlo}. Mapa: OpenTopoMap (CC-BY-SA).${if (WYSPA.ifcn) " Status szlaków: IFCN." else ""} Obejrzane fragmenty mapy zostają w telefonie, więc przed wyjściem w góry przybliż trasę, mając zasięg.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("${WYSPA.zrodlo}. Mapa: OpenTopoMap (CC-BY-SA).${if (WYSPA.ifcn) " Status szlaków: IFCN." else ""}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.navigationBarsPadding())
         }
     }
