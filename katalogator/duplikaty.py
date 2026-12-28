@@ -28,7 +28,7 @@ BLOK = 1 << 20
 DUZY_PLIK = 64 * BLOK
 FOLDER_ODLOZONE = "Odłożone"   # <korzeń>/Odłożone/{Duplikaty,Podobne,Nieostre}/<ścieżka>
 PODFOLDERY = {"duplikat": "Duplikaty", "podobne": "Podobne", "nieostre": "Nieostre", "smieci": "Śmieci",
-              "usuniete": "Usunięte"}
+              "usuniete": "Usunięte", "raw": "RAW"}
 FOLDER_DUPLIKATOW = "_Duplikaty_Katalogator"  # do wersji 1.3 — nadal pomijany przy skanie
 
 SCHEMAT = """

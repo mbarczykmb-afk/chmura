@@ -73,6 +73,38 @@ def przygotuj(db: sqlite3.Connection) -> None:
     db.commit()
 
 
+RAW = (".dng", ".cr2", ".cr3", ".nef", ".arw", ".orf", ".rw2", ".raf")   # surowe zdjęcia z aparatu
+
+
+def podglad_raw(sciezka: str) -> Image.Image:
+    """Największy zwykły JPEG osadzony w pliku RAW (dane z matrycy bywają zapisane jako JPEG bezstratny — tych nie czytamy)."""
+    with open(sciezka, "rb") as f:
+        dane = f.read(80 << 20)
+    naj, i, prob, orientacja = None, dane.find(b"\xff\xd8\xff"), 0, 1
+    try:
+        with Image.open(io.BytesIO(dane[:NAGLOWEK])) as im:
+            orientacja = im.getexif().get(0x0112, 1) or 1
+    except Exception:  # noqa: BLE001 — nagłówek nie do odczytania: bez obrotu
+        pass
+    while i >= 0 and prob < 40:
+        prob += 1
+        try:
+            im = Image.open(io.BytesIO(memoryview(dane)[i:]))
+            if naj is None or im.size[0] * im.size[1] > naj.size[0] * naj.size[1]:
+                im.draft("RGB", (1800, 1800))
+                im.load()
+                naj = im
+        except Exception:  # noqa: BLE001 — przypadkowe bajty albo JPEG bezstratny
+            pass
+        i = dane.find(b"\xff\xd8\xff", i + 3)
+    if naj is None:   # brak podglądu JPEG: niektóre DNG mają zwykły obraz TIFF
+        naj = Image.open(io.BytesIO(dane))
+    naj = naj.convert("RGB")
+    for t in _ORIENTACJA.get(orientacja, ()):
+        naj = naj.transpose(t)
+    return naj
+
+
 def miniatura(sciezka: str, min_bok: int = 100) -> tuple[Image.Image, tuple[int, int] | None]:
     """(mały obraz RGB we właściwej orientacji, rozmiar oryginału)."""
     with open(sciezka, "rb") as f:
@@ -97,6 +129,10 @@ def miniatura(sciezka: str, min_bok: int = 100) -> tuple[Image.Image, tuple[int,
                         mini = mini.transpose(t)
             except Exception:
                 mini = None
+    if mini is None and sciezka.lower().endswith(RAW):   # surowe z aparatu: podgląd JPEG zapisany w środku pliku
+        mini = podglad_raw(sciezka)
+        rozmiar = rozmiar or mini.size
+        mini.thumbnail((min_bok * 3, min_bok * 3))
     if mini is None:
         with Image.open(sciezka) as im:
             rozmiar = rozmiar or im.size
@@ -255,6 +291,10 @@ def ocena_tekstu(im: Image.Image, bok: int = 1000, pasy: int = 6) -> float:
 
 
 def _obraz_do_tekstu(sciezka: str, bok: int = 1000) -> Image.Image:
+    if sciezka.lower().endswith(RAW):
+        im = podglad_raw(sciezka)
+        im.thumbnail((bok, bok))
+        return im
     with Image.open(sciezka) as im:
         im.draft("RGB", (bok, bok))  # JPEG: dekodowanie od razu w zmniejszonej skali
         im = ImageOps.exif_transpose(im).convert("RGB")

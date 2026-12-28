@@ -2033,6 +2033,8 @@ def _handler(stan: Stan, token: str, zamknij):
                 if self.headers.get("X-Z-Telefonu") and u.path in ("/api/g/ukrywanie", "/api/g/album/ukryj"):
                     return self._wyslij({"blad": "Ukrywanie albumów zmienia się tylko na komputerze."},
                                         kod=HTTPStatus.FORBIDDEN)
+                if self.headers.get("X-Z-Telefonu") and u.path == "/api/g/raw/na-stale":
+                    return self._wyslij({"blad": "Usuwanie na stałe jest dostępne tylko na komputerze."}, kod=HTTPStatus.FORBIDDEN)
                 w = galeria.obsluz_post(stan.galeria(z), u.path, dane)
                 if w is None:
                     return self._wyslij({"blad": "nie ma"}, kod=HTTPStatus.NOT_FOUND)
@@ -2040,7 +2042,7 @@ def _handler(stan: Stan, token: str, zamknij):
                     stan.rozeslij_lokalizacje(z, w)
                 if u.path == "/api/g/data" and w.get("sciezki"):
                     stan.rozeslij_daty(z, w)
-                if u.path == "/api/g/usun" and w.get("usuniete_sciezki"):
+                if u.path in ("/api/g/usun", "/api/g/raw/usun") and w.get("usuniete_sciezki"):
                     stan.rozeslij_usuniecie(z, w)
                 if u.path == "/api/g/album/udostepnij" and w.get("token"):  # link działa przez serwer telefonu
                     s = stan.serwer_tel

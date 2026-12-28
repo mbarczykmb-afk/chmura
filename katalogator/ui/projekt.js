@@ -55,7 +55,7 @@ async function wczytajDziennik() {
 
 // ↶ historia operacji: porządkowania i odłożenia — każdą można cofnąć (nie tylko ostatnią)
 const OPIS_OP = {duplikat: "Duplikaty odłożone", podobne: "Podobne odłożone", nieostre: "Nieostre odłożone",
-                 smieci: "Śmieci odłożone", usuniete: "Usunięte (do kosza)"};
+                 smieci: "Śmieci odłożone", usuniete: "Usunięte (do kosza)", raw: "RAW z parą JPG (do kosza)"};
 async function wczytajHistorie() {
   const d = $("proj-historia");
   let r;

@@ -17,8 +17,8 @@ def _plan(db: sqlite3.Connection) -> bool:
     return bool(db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='plan'").fetchone())
 
 
-def usun(db: sqlite3.Connection, ids: list[int]) -> dict:
-    w = duplikaty.odloz(db, ids, "usuniete")
+def usun(db: sqlite3.Connection, ids: list[int], typ: str = "usuniete") -> dict:
+    w = duplikaty.odloz(db, ids, typ)
     usuniete = [s for (s,) in db.execute("SELECT z_ FROM operacje WHERE partia=?", (w["partia"],))]
     if usuniete and _plan(db):  # propozycja drzewa: usuniętego pliku nie porządkujemy
         for i in range(0, len(usuniete), 500):

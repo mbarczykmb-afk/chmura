@@ -175,6 +175,7 @@ async function wczytajPliki(wiecej = false) {
   const r = z.typ === "szukaj" ? await api("/api/g/szukaj", {q: z.q, od, ile: 200})
     : z.typ === "kolekcja" ? await api("/api/g/kolekcja", {typ: z.kol, album: z.album || 0, od, ile: 200})
     : z.typ === "po-skanie" ? await api("/api/g/po-skanie", {kat: z.kat, od, ile: 200})
+    : z.typ === "raw" ? await api("/api/g/raw", {od, ile: 200})
     : z.typ === "osoba" ? await api("/api/g/osoba", {id: z.osoba, od, ile: 200})
     : z.typ === "folder" ? await api("/api/g/folder", {f: z.f, pod: z.pod ? 1 : 0, od, ile: 200})
     : z.typ === "dzien" ? await api("/api/g/tego-dnia", {md: z.md || mdDzis(), dni: z.dni || 0})
@@ -195,6 +196,7 @@ async function wczytajPliki(wiecej = false) {
   if (r.nazwa) z.nazwa = r.nazwa;
   if (z.typ === "dzien") { z.md = r.md; z.lata = r.lata; z.najblizszy = r.najblizszy; }
   if (z.typ === "miejsce") z.lata = r.lata;
+  if (z.typ === "raw") z.dane = r;
   rysujSiatke(bylo); rysujFiltr(); odswiezZazn();
 }
 // Przewijanie do końca siatki doczytuje kolejne zdjęcia (bez klikania „Pokaż kolejne”)
@@ -229,6 +231,10 @@ function rysujSiatke(odIndeksu = 0) {  // odIndeksu > 0: dopisujemy tylko nowe (
     if (p.albumy) {  // 🗂 już jest w albumie
       const a = document.createElement("span"); a.className = "alb"; a.textContent = "🗂 " + p.albumy;
       a.title = "Jest w albumie: " + p.albumy; ob.append(a);
+    }
+    if (p.raw) {  // 📷 para RAW + JPG pokazana jako jedno zdjęcie
+      const a = document.createElement("span"); a.className = "raw"; a.textContent = "RAW";
+      a.title = "Obok jest surowy plik z aparatu (np. DNG). Wszystkie takie pliki: ⭐ Kolekcje → 📷 RAW"; ob.append(a);
     }
     if (MOZE_USUWAC && p.rodzaj === "zdjecie") {  // ✏ tryb edycji: szybki obrót / edytor na miniaturze
       const sz = document.createElement("span"); sz.className = "szyb";
@@ -1032,6 +1038,29 @@ function rysujFiltr() {
     f.append(znacznik(z.nazwa || "Dograne", () => { $("szukaj").value = ""; widok("os"); }, "Wróć do osi czasu"), inf(ile(g.razem)));
     const p = pokaz(); if (p) f.append(p);
     if (W_PROGRAMIE && g.razem && z.kat !== "nieczytelne") f.append(przycisk("＋ Zapisz jako album", () => zapiszJakoAlbum(z.nazwa || "Dograne"), "Nowy album z tych zdjęć"));
+  } else if (g.widok === "os" && z.typ === "raw") {
+    const d = z.dane || {kosz: {}}, n = d.razem || 0, plikow = k => `${k.toLocaleString("pl-PL")} ${k === 1 ? "plik" : [2, 3, 4].includes(k % 10) && ![12, 13, 14].includes(k % 100) ? "pliki" : "plików"}`;
+    f.append(przycisk("← Kolekcje", () => widok("kolekcje")));
+    const t = document.createElement("span"); t.className = "tyt"; t.textContent = "📷 RAW z parą JPG"; f.append(t);
+    f.append(inf(n ? `${plikow(n)} · ${rozmiarTxt(d.bajty)} — każdy ma obok gotowe zdjęcie JPG` : "Nie ma surowych plików z gotowym zdjęciem obok."));
+    const zrob = async (sciezka, tekst) => {
+      try { toastG("📷 Pracuję…"); const w = await post(sciezka, {}); toastG(tekst(w) + ((w.bledy || w.pominiete || []).length ? ` · pominięto ${(w.bledy || w.pominiete).length}: ${(w.bledy || w.pominiete)[0]}` : "")); }
+      catch (e) { toastG(e.message); }
+      wczytajLata(true).catch(() => {}); wczytajPliki().catch(() => {});
+    };
+    if (MOZE_USUWAC && n) f.append(przycisk(`🗑 Usuń wszystkie RAW (${rozmiarTxt(d.bajty)})`, async () => {
+      if (await oknoTak(`Usunąć ${plikow(n)} RAW (${rozmiarTxt(d.bajty)})?\n\nZdjęcia JPG zostają. Każde sprawdzę przed usunięciem: gdy JPG-a nie da się otworzyć, RAW zostanie. Pliki trafią do kosza programu, a miejsce zwolni się po usunięciu ich na stałe.`))
+        zrob("/api/g/raw/usun", w => `🗑 W koszu: ${plikow(w.usuniete)} RAW (${rozmiarTxt(w.bajty)})`);
+    }, "Do kosza programu (można przywrócić)", "akt"));
+    if (d.kosz.n) {
+      f.append(inf(`🗑 W koszu: ${plikow(d.kosz.n)} · ${rozmiarTxt(d.kosz.bajty)}`));
+      if (MOZE_USUWAC) f.append(przycisk("↩ Przywróć", () => zrob("/api/g/raw/przywroc", w => `↩ Przywrócono: ${plikow(w.n)}`)));
+      if (W_PROGRAMIE) f.append(przycisk("Usuń na stałe i zwolnij miejsce", async () => {
+        if (await oknoTak(`Usunąć NA STAŁE ${plikow(d.kosz.n)} RAW (${rozmiarTxt(d.kosz.bajty)})?\n\nTego nie da się cofnąć. Zdjęcia JPG zostają, reszta kosza też.`))
+          zrob("/api/g/raw/na-stale", w => `Zwolniono ${rozmiarTxt(w.bajty)} (${plikow(w.n)} RAW).`);
+      }));
+    }
+    if (d.bez_pary) f.append(inf(`Bez gotowego zdjęcia: ${plikow(d.bez_pary)} (${rozmiarTxt(d.bez_pary_bajty)}). Tych nie ruszam — to jedyne wersje.`));
   } else if (g.widok === "os" && z.typ === "kolekcja") {
     f.append(przycisk("← Kolekcje", () => widok("kolekcje")));
     const t = document.createElement("span"); t.className = "tyt"; t.textContent = z.nazwa || ""; f.append(t, inf(ile(g.razem)));
@@ -1146,6 +1175,11 @@ async function rysujKolekcje() {
     k.append(ob, op); k.onclick = klik; s.append(k);
   };
   kafel("⭐", "Ulubione", r.ulubione.n, r.ulubione.okladka, () => pokazWyniki({typ: "kolekcja", kol: "ulubione"}));
+  api("/api/g/raw", {ile: 1}).then(w => {   // 📷 surowe pliki, które mają gotowe zdjęcie — ile zajmują miejsca
+    if (g.widok !== "kolekcje" || !(w.razem || w.kosz.n)) return;
+    kafel("📷", w.razem ? `RAW · ${rozmiarTxt(w.bajty)}` : `RAW w koszu · ${rozmiarTxt(w.kosz.bajty)}`, w.razem || w.kosz.n, w.pliki[0] && w.pliki[0].id, () => pokazWyniki({typ: "raw"}));
+    const n = s.querySelector(".nowy"); if (n) s.append(n);
+  }).catch(() => {});
   for (const a of r.albumy) kafel("🗂", a.nazwa, a.n, a.okladka, () => pokazWyniki({typ: "kolekcja", kol: "album", album: a.id, nazwa: a.nazwa, udostepniony: a.udostepniony, ukryty: a.ukryty}), a.ukryty ? "ukryty" : "");
   if (W_PROGRAMIE) kafel("＋", "Nowy album", null, null, async () => {
     const n = await oknoWpisz("Nazwa nowego albumu:", "Wakacje " + new Date().getFullYear()); if (!n) return;

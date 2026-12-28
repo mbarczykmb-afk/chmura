@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import analiza, indeks, miejsca, skaner
+from . import analiza, duplikaty, indeks, miejsca, skaner
 from .logi import LOG
 
 UI = Path(__file__).parent / "ui"
@@ -62,6 +62,20 @@ _KOLUMNY = ("rowid id, wzgledna, rodzaj, data, lat, lon, rozmiar, "  # + 🗂 al
             "WHERE a.sciezka = pliki.sciezka) albumy, "  # 📄 dokument: Twoja decyzja albo folder „Dokumenty…”
             "(rodzaj = 'zdjecie' AND coalesce((SELECT d.dokument FROM decyzje_dok d WHERE d.sciezka = pliki.sciezka), "
             "lower(wzgledna) LIKE '%dokument%')) dokument")
+# 📷 para RAW + JPG: surowy plik (DNG…) obok gotowego zdjęcia o tej samej nazwie w tym samym folderze = jedno zdjęcie
+_RAW = "(" + ",".join(f"'{x}'" for x in analiza.RAW) + ")"
+_GOTOWE = (".jpg", ".jpeg", ".heic", ".heif")
+_RDZEN = "substr(pliki.sciezka, 1, length(pliki.sciezka) - length(pliki.rozszerzenie))"
+
+
+def _obok(alias: str, rozsz) -> str:
+    """Warunek SQL: plik o tej samej nazwie z jednym z rozszerzeń (po kluczu głównym, więc szybko)."""
+    return f"{alias}.sciezka IN (" + ",".join(f"{_RDZEN} || '{e}'" for r in rozsz for e in (r, r.upper())) + ")"
+
+
+_JEST_RAW = f"(pliki.rozszerzenie IN {_RAW} AND EXISTS (SELECT 1 FROM pliki jp WHERE {_obok('jp', _GOTOWE)}))"
+_KOLUMNY += (f", (CASE WHEN pliki.rozszerzenie IN ('.jpg','.jpeg','.heic','.heif') THEN "
+             f"(SELECT r.rowid FROM pliki r WHERE {_obok('r', analiza.RAW)} LIMIT 1) END) raw")
 _PORY = {"rano": (5, 11), "dzien": (11, 17), "wieczor": (17, 22), "noc": (22, 5)}  # 🕐 godziny [od, do)
 _UKR: dict = {}  # baza → (ukrywanie włączone, id ukrytych albumów) — wspólne dla wszystkich galerii tej bazy
 
@@ -181,8 +195,11 @@ class Galeria:
         self._bez_zmian_kolekcji = None if n else stan
         return n
 
-    def _warunek(self, obszar: tuple | None = None, ukryte: bool = True) -> tuple[str, list]:
+    def _warunek(self, obszar: tuple | None = None, ukryte: bool = True, raw: bool = False) -> tuple[str, list]:
+        """raw=False: surowe pliki, które mają obok gotowe zdjęcie, nie są osobną pozycją."""
         w, arg = self._zakres(ukryte)
+        if not raw:
+            w += f" AND NOT {_JEST_RAW}"
         if obszar:  # prostokąt z mapy: (lat1, lat2, lon1, lon2)
             w += " AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?"
             arg = arg + [min(obszar[:2]), max(obszar[:2]), min(obszar[2:]), max(obszar[2:])]
@@ -411,7 +428,7 @@ class Galeria:
                 "pliki": [_nazwa(x) for x in wiersze]}
 
     def _wiersz(self, id_: int):
-        w, arg = self._warunek(ukryte=not getattr(_FILTR, "okno", False))
+        w, arg = self._warunek(ukryte=not getattr(_FILTR, "okno", False), raw=True)
         db = self._db()
         try:
             return db.execute(f"SELECT rowid id, * FROM pliki WHERE rowid = ? {w}", [int(id_)] + arg).fetchone()
@@ -535,6 +552,13 @@ class Galeria:
             # odświeżeniu bazy = nowa miniatura
             plik_cache = self.pamiec_min / f"{id_ % 100:02d}" / f"{id_}-{int(wiersz['mtime'] or 0)}-{wiersz['rozmiar']}.jpg"
         dane = None
+        if wiersz["rozszerzenie"] in analiza.RAW:   # podgląd z gotowego zdjęcia obok — bez czytania dziesiątek MB z dysku sieciowego
+            db = self._db()
+            try:
+                jp = db.execute(f"SELECT jp.sciezka FROM pliki JOIN pliki jp ON {_obok('jp', _GOTOWE)} WHERE pliki.rowid=? LIMIT 1", (int(id_),)).fetchone()
+            finally:
+                db.close()
+            sc = jp[0] if jp else sc
         if plik_cache and plik_cache.exists():
             dane = plik_cache.read_bytes()
         if dane is None:
@@ -757,9 +781,10 @@ class Galeria:
                 "pliki": [_nazwa(r) for r in wiersze], "najblizszy": najblizszy}
 
     # --- 🗑 usuwanie: do kosza programu (Odłożone/Usunięte), z cofaniem ------------------------------------------
-    def usun(self, ids: list[int]) -> dict:
+    def usun(self, ids: list[int], typ: str = "usuniete") -> dict:
+        """Zdjęcie z pary RAW + JPG usuwa się razem ze swoim surowym plikiem (widać je jako jedno); „Cofnij” przywraca oba."""
         from . import usuwanie
-        w, arg = self._warunek()
+        w, arg = self._warunek(raw=True)
         db = self._db()
         try:
             dozwolone = [int(i) for i in ids[:5000]
@@ -768,7 +793,14 @@ class Galeria:
                 return {"blad": "Nie ma takiego pliku — odśwież widok."}
             sciezki = [r[0] for r in db.execute(
                 f"SELECT sciezka FROM pliki WHERE rowid IN ({','.join('?' * len(dozwolone))})", dozwolone)]
-            w = usuwanie.usun(db, dozwolone)
+            pary = [r[0] for r in db.execute(
+                f"SELECT (SELECT r.rowid FROM pliki r WHERE {_obok('r', analiza.RAW)} LIMIT 1) FROM pliki WHERE rowid IN "
+                f"({','.join('?' * len(dozwolone))}) AND pliki.rozszerzenie IN ('.jpg','.jpeg','.heic','.heif')", dozwolone)
+                    if r[0] and r[0] not in dozwolone] if typ == "usuniete" else []
+            sciezki += [r[0] for i in pary for r in db.execute("SELECT sciezka FROM pliki WHERE rowid=?", (i,))]
+            w = usuwanie.usun(db, dozwolone + pary, typ)
+            zniklo = sum(1 for i in pary if not db.execute("SELECT 1 FROM pliki WHERE rowid=?", (i,)).fetchone())
+            w["usuniete"] -= zniklo   # liczymy zdjęcia, nie pliki pary
             # odłożone pliki — do usunięcia także z pozostałych baz (projekty / Przeglądarka)
             w["usuniete_sciezki"] = [x for x in sciezki if not os.path.exists(x)]
             return w
@@ -929,7 +961,7 @@ class Galeria:
 
     # --- ⬇ ZIP: zaznaczone albo cały album (oryginały) -------------------------------------------------
     def pliki_zip(self, ids=None, album: int | None = None) -> list[str]:
-        w, arg = self._warunek()
+        w, arg = self._warunek(raw=bool(ids))
         db = self._db()
         try:
             if album:
@@ -956,6 +988,97 @@ class Galeria:
         finally:
             db.close()
 
+    # --- 📷 RAW: surowe pliki, które mają gotowe zdjęcie JPG / HEIC --------------------------------------------
+    def _raw_wiersze(self, db) -> list[dict]:
+        w, arg = self._warunek(raw=True)
+        return [dict(r) for r in db.execute(
+            f"""SELECT rowid id, sciezka, rozmiar, data, zrodlo_daty, (SELECT jp.rowid FROM pliki jp WHERE {_obok('jp', _GOTOWE)} LIMIT 1) para
+                FROM pliki WHERE rodzaj='zdjecie' AND pliki.rozszerzenie IN {_RAW} {w}""", arg)]
+
+    def raw(self, od: int = 0, ile: int = 200) -> dict:
+        """Lista surowych plików z parą + ile miejsca zajmują; osobno te bez pary (ich program nie proponuje usunąć)."""
+        k = self._kier("nowe")
+        db = self._db()
+        try:
+            wszystkie = self._raw_wiersze(db)
+            pary = sorted((r for r in wszystkie if r["para"]), key=lambda r: (r["data"] or "", r["sciezka"]), reverse=k == "DESC")
+            strona = [r["id"] for r in pary[od:od + ile]]
+            w = {r["id"]: _nazwa(dict(r)) for r in db.execute(
+                f"SELECT {_KOLUMNY} FROM pliki WHERE rowid IN ({','.join('?' * len(strona))})", strona)} if strona else {}
+            kosz = self._raw_kosz(db)
+        finally:
+            db.close()
+        bez = [r for r in wszystkie if not r["para"]]
+        return {"razem": len(pary), "bajty": sum(r["rozmiar"] for r in pary), "pliki": [w[i] for i in strona if i in w],
+                "bez_pary": len(bez), "bez_pary_bajty": sum(r["rozmiar"] for r in bez), "kosz": kosz, "nazwa": "📷 RAW z parą JPG"}
+
+    @staticmethod
+    def _raw_kosz(db) -> dict:
+        duplikaty.przygotuj(db)
+        r = db.execute("SELECT COUNT(*), coalesce(SUM(json_extract(wiersz, '$.rozmiar')), 0) FROM operacje WHERE typ='raw' AND cofnieta=0").fetchone()
+        return {"n": r[0], "bajty": r[1]}
+
+    @staticmethod
+    def _para_sprawdzona(db, r: dict) -> str | None:
+        """Powód, dla którego surowego pliku nie wolno odłożyć: gotowe zdjęcie musi być na dysku, dać się odczytać i być z tej samej chwili."""
+        jp = db.execute("SELECT sciezka, data, zrodlo_daty FROM pliki WHERE rowid=?", (r["para"],)).fetchone() if r["para"] else None
+        nazwa = os.path.basename(r["sciezka"])
+        if not jp:
+            return f"{nazwa}: nie ma gotowego zdjęcia"
+        if r["zrodlo_daty"] == jp["zrodlo_daty"] == "exif" and r["data"] and jp["data"]:
+            try:
+                if abs((datetime.datetime.fromisoformat(r["data"]) - datetime.datetime.fromisoformat(jp["data"])).total_seconds()) > 120:
+                    return f"{nazwa}: gotowe zdjęcie ma inną godzinę zrobienia"
+            except (ValueError, TypeError):
+                pass
+        try:
+            analiza._obraz_do_tekstu(jp["sciezka"], 200)
+        except Exception:  # noqa: BLE001 — każdy błąd odczytu znaczy: nie ruszamy surowego pliku
+            return f"{nazwa}: gotowego zdjęcia nie da się odczytać"
+        return None
+
+    def raw_usun(self, ids=None) -> dict:
+        """Surowe pliki z parą → kosz programu (Odłożone/RAW). Bez `ids` — wszystkie z listy."""
+        db = self._db()
+        try:
+            wybrane = {int(i) for i in ids} if ids else None
+            wiersze = [r for r in self._raw_wiersze(db) if r["para"] and (wybrane is None or r["id"] in wybrane)]
+            dobre, pominiete = [], []
+            for r in wiersze:
+                powod = self._para_sprawdzona(db, r)
+                if powod:
+                    pominiete.append(powod)
+                else:
+                    dobre.append(r["id"])
+        finally:
+            db.close()
+        if not dobre:
+            return {"blad": pominiete[0] if pominiete else "Nie ma surowych plików z parą JPG."}
+        w = {"usuniete": 0, "bajty": 0, "usuniete_sciezki": [], "pominiete": pominiete}
+        for i in range(0, len(dobre), 5000):
+            c = self.usun(dobre[i:i + 5000], "raw")
+            if "blad" in c:
+                return c
+            for k in ("usuniete", "bajty", "usuniete_sciezki", "pominiete"):
+                w[k] += c[k]
+        return w
+
+    def raw_kosz(self, na_stale: bool) -> dict:
+        """Surowe pliki z kosza: przywróć albo usuń na stałe (tylko one — reszta kosza zostaje)."""
+        from . import sprzatanie, usuwanie
+        db = self._db()
+        try:
+            duplikaty.przygotuj(db)
+            w = {"n": 0, "bajty": 0, "bledy": []}
+            for (p,) in db.execute("SELECT DISTINCT partia FROM operacje WHERE typ='raw' AND cofnieta=0 ORDER BY partia DESC").fetchall():
+                c = sprzatanie.usun_partie(db, p) if na_stale else usuwanie.cofnij(db, p)
+                w["n"] += c["usuniete" if na_stale else "przywrocone"]
+                w["bajty"] += c.get("bajty", 0)
+                w["bledy"] += c["bledy"]
+            return w
+        finally:
+            db.close()
+
     def cofnij_usuniecie(self, partia: int) -> dict:
         from . import usuwanie
         db = self._db()
@@ -966,7 +1089,7 @@ class Galeria:
 
     # --- ulubione i albumy ----------------------------------------------------------------------------
     def _sciezki(self, db, ids, z_kluczem: bool = False) -> list:
-        w, arg = self._warunek()
+        w, arg = self._warunek(raw=True)
         wynik = []
         for i in ids[:5000]:
             r = db.execute(f"SELECT sciezka, {self._klucz_sql()} klucz FROM pliki WHERE rowid=? {w}",
@@ -1142,7 +1265,7 @@ class Galeria:
         """Pliki z ostatniego dograwania wymagające uwagi: nowe / duplikaty / bez_gps / bez_daty / nieczytelne."""
         if kat not in ("nowe", "duplikaty", "bez_gps", "bez_daty", "nieczytelne"):
             return {"blad": "nieznana lista"}
-        w, arg = self._warunek()
+        w, arg = self._warunek(raw=True)   # liczby z dogrywania obejmują każdy plik
         if self.filtr:   # liczby w komunikacie obejmują wszystkie dograne pliki — także drobne obrazki, które widok pomija
             w = w.replace(self.filtr, "", 1)
         db = self._db()
@@ -1597,7 +1720,7 @@ def wyslij_zip(h: BaseHTTPRequestHandler, sciezki: list[str], nazwa: str) -> Non
 
 
 _FILTR = threading.local()
-_LISTY = ("/api/g/lata", "/api/g/pliki", "/api/g/szukaj", "/api/g/tego-dnia", "/api/g/kolekcja", "/api/g/po-skanie", "/api/g/mapa",
+_LISTY = ("/api/g/lata", "/api/g/pliki", "/api/g/szukaj", "/api/g/tego-dnia", "/api/g/kolekcja", "/api/g/po-skanie", "/api/g/mapa", "/api/g/raw",
           "/api/g/osoba", "/api/g/foldery", "/api/g/folder", "/api/g/serie", "/api/g/to-samo-miejsce")  # filtr rodzaju na czas jednego zapytania (galeria jest wspólna dla okna i telefonu)
 
 
@@ -1772,6 +1895,8 @@ def obsluz_api(g: Galeria, sciezka: str, q: dict, okno: bool = False):
         return g.albumy(), None
     if sciezka == "/api/g/po-skanie":
         return g.po_skanie(q.get("kat", [""])[0], i("od"), min(i("ile", 200), 500)), None
+    if sciezka == "/api/g/raw":
+        return g.raw(i("od"), min(i("ile", 200), 500)), None
     if sciezka == "/api/g/kolekcja":
         return g.kolekcja(q.get("typ", [""])[0], i("album"), i("od"), min(i("ile", 200), 500)), None
     if sciezka == "/api/g/mapa":
@@ -1934,7 +2059,7 @@ def obsluz_post(g: Galeria, sciezka: str, dane: dict) -> dict | None:
     return obsluz_usuwanie(g, sciezka, dane)
 
 
-ZMIANY_PLIKOW = ("/api/g/usun", "/api/g/usun/cofnij", "/api/g/lokalizacja", "/api/g/data", "/api/g/edytuj",
+ZMIANY_PLIKOW = ("/api/g/raw/usun", "/api/g/raw/przywroc", "/api/g/raw/na-stale", "/api/g/usun", "/api/g/usun/cofnij", "/api/g/lokalizacja", "/api/g/data", "/api/g/edytuj",
                  "/api/g/edytuj/cofnij", "/api/g/dokument", "/api/g/przenies-z-powrotem", "/api/g/zmien-nazwe")
 
 
@@ -1945,6 +2070,12 @@ def obsluz_usuwanie(g: Galeria, sciezka: str, dane: dict, okno: bool = True) -> 
     _FILTR.okno = okno
     if sciezka == "/api/g/usun":
         return g.usun([int(x) for x in (dane.get("ids") or []) if str(x).isdigit()])
+    if sciezka == "/api/g/raw/usun":
+        return g.raw_usun([int(x) for x in (dane.get("ids") or []) if str(x).isdigit()])
+    if sciezka == "/api/g/raw/przywroc":
+        return g.raw_kosz(False)
+    if sciezka == "/api/g/raw/na-stale":
+        return g.raw_kosz(True) if okno else {"blad": "Usuwanie na stałe jest dostępne tylko na komputerze."}
     if sciezka == "/api/g/usun/cofnij":
         return g.cofnij_usuniecie(int(dane.get("partia") or 0))
     if sciezka == "/api/g/data":
