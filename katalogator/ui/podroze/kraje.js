@@ -53,7 +53,8 @@
     return trip._kraje;
   }
 
-  const moc = (n) => n >= 8 ? 0.62 : n >= 4 ? 0.46 : n >= 2 ? 0.32 : 0.2;
+  // od żółtego do ciemnego fioletu: jasność maleje z liczbą wypraw, więc skalę widać też bez rozróżniania barw
+  const barwa = (n) => n >= 8 ? '#4a148c' : n >= 4 ? '#c2185b' : n >= 2 ? '#ef6c1a' : '#f5b700';
 
   function przelicz() {
     liczniki = new Map();
@@ -62,7 +63,7 @@
   function styl(a2) {   // z bliska wypełnienie znika, żeby było widać mapę; obrys wybranego państwa zostaje
     const n = liczniki.get(a2) || 0, wyb = wybrane === a2, blisko = mapa && mapa.getZoom() >= 7;
     if (!n) return { stroke: false, fillOpacity: 0 };
-    return { stroke: true, fillColor: '#6d28d9', fillOpacity: blisko ? 0.04 : wyb ? 0.72 : wybrane ? moc(n) * 0.4 : moc(n), color: '#6d28d9', weight: wyb ? 3 : 1, opacity: blisko && !wyb ? 0.3 : 0.9 };
+    return { stroke: true, fillColor: barwa(n), fillOpacity: blisko ? 0.05 : wyb ? 0.85 : wybrane ? 0.28 : 0.68, color: barwa(n), weight: wyb ? 3 : 1, opacity: blisko && !wyb ? 0.3 : 0.9 };
   }
 
   function rysujMape() {

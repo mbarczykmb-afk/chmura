@@ -29,7 +29,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import (__version__, aktualizacje, analiza, duplikaty, dyski, filmy, galeria, indeks, kopia, logi, lokalizacja, most, naprawa, odzyskiwanie, pilot, planista, projekty, przegladarka,
                przychodzace, raport, kategorie, skaner, sprzatanie, stabilnosc, twarze, usuwanie, wykonawca, wysylanie)
-from . import bez_gps, dodatki, madera, odzyskane, podroze, reguly, serwis, slady, tresc, wyprawy, wyspa, zdjecia_wypraw
+from . import bez_gps, dodatki, madera, odzyskane, plik_json, podroze, reguly, serwis, slady, tresc, wyprawy, wyspa, zdjecia_wypraw
 from .logi import LOG
 
 UI = Path(__file__).parent / "ui"
@@ -51,7 +51,7 @@ class Stan:
         self.przerwij = threading.Event()
         self.ostatni_ping = time.time()
         self.wersja_danych = 0          # rośnie po każdej zmianie danych
-        self._samo, self._samo_znak = threading.Lock(), None   # ✈ automatyczne dopisywanie wypraw
+        self._samo, self._samo_znak, self._samo_kiedy = threading.Lock(), None, 0.0   # ✈ automatyczne dopisywanie wypraw
         self._raport_blok = threading.Lock()  # raport HTML — liczony raz na wersję danych
         self._podsumowania = (-1, {})   # (wersja, dane) — okno pyta o stan co sekundę
         self._licze_podsumowania = threading.Lock()
@@ -67,7 +67,7 @@ class Stan:
         tresc.KATALOG_MODELI = Path(katalog) / "modele"  # 🧠 wyszukiwanie po treści (CLIP)
         twarze.SILNIK = aktualizacje._ustawienia(katalog).get("twarze_silnik") or "sface"
         dodatki.KATALOG = odzyskane.KATALOG = Path(katalog)
-        slady.PO_POBRANIU = self.podroze_samo
+        slady.PO_POBRANIU = lambda: self.podroze_samo(True)
         dodatki.PO_ZMIANIE = self._po_dodatkach
         self.serwer_tel = None
         self.wzorce_pamiec: dict = {}  # marka ftyp → wzorce, które zadziałały przy naprawie filmów
@@ -98,7 +98,8 @@ class Stan:
         foldery Przeglądarki i dodatkowe z ustawień. Nic spoza nich."""
         korz: list[str] = []
         try:
-            korz += [p["cel"] for p in self.projekty.lista() if p.get("cel")]
+            for p in self.projekty.lista():   # biblioteka i źródła: zdjęcia przed porządkowaniem też są Twoje
+                korz += [p.get("cel") or ""] + [z["sciezka"] for z in dyski.normalizuj_wybor(p.get("zrodla") or [])]
         except OSError:
             pass
         korz += self.przegladarka.wszystkie_foldery()
@@ -116,12 +117,8 @@ class Stan:
         pam = getattr(self, "_podroze_nazwy", None)
         if not pam or teraz - pam[0] > 600:
             slownik: dict[str, str] = {}
-            db = self.przegladarka.galeria._db()
-            try:
-                for sc, wz in db.execute("SELECT sciezka, wzgledna FROM pliki WHERE rodzaj = 'zdjecie'"):
-                    slownik.setdefault(re.split(r"[\\/]", wz or sc)[-1].lower(), sc)
-            finally:
-                db.close()
+            for z in zdjecia_wypraw.wszystkie(self):
+                slownik.setdefault(re.split(r"[\\/]", z[1])[-1].lower(), z[1])
             pam = self._podroze_nazwy = (teraz, slownik)
         return pam[1].get(nazwa.lower())
 
@@ -151,36 +148,44 @@ class Stan:
             except Exception:  # noqa: BLE001 — dodatek po skanie nie może go zepsuć
                 LOG.exception("Podróże: automatyczne wyprawy")
 
-    def podroze_samo(self) -> None:
+    def podroze_samo(self, po_sladach: bool = False) -> None:
         """✈ Otwarcie Podróży: w tle dopisuje zakończone wyjazdy ze zdjęć i najnowszego pliku osi czasu, gdy coś się zmieniło."""
-        if not self.podroze_ust().get("auto_wyprawy", True) or not self._samo.acquire(blocking=False):
-            return
+        if time.time() - self._samo_kiedy < 60 and not po_sladach or not self.podroze_ust().get("auto_wyprawy", True) or not self._samo.acquire(blocking=False):
+            return   # okno dopytuje o stan co kilka sekund
+        self._samo_kiedy = time.time()
 
         def praca() -> None:
+            r = {"czas": time.time(), "dopisano": 0, "bledy": []}
+
+            def krok(nazwa, f):
+                try:
+                    return f()
+                except Exception as e:  # noqa: BLE001 — jeden krok nie może zatrzymać pozostałych
+                    LOG.exception("Podróże: %s", nazwa)
+                    r["bledy"].append(f"{nazwa}: {e}")
+                    return None
             try:
-                plik, z = wyprawy.najnowsza_os(self.katalog), self.zdjecia_z_gps()
-                znak = (plik, os.path.getmtime(plik) if plik else 0, len(z), max((x[0] for x in z), default=""), slady.stan(self.katalog)["ze_sladem"], time.strftime("%Y-%m-%d"))
+                plik = krok("plik osi czasu", lambda: wyprawy.najnowsza_os(self.katalog)) or ""
+                z = krok("zdjęcia z położeniem", self.zdjecia_z_gps) or []
+                sl = krok("ślady", lambda: slady.stan(self.katalog)) or {}
+                znak = (plik, os.path.getmtime(plik) if plik else 0, len(z), max((x[0] for x in z), default=""), sl.get("ze_sladem"), time.strftime("%Y-%m-%d"))
+                r.update(plik=plik, zdjec=len(z), ostatnie_zdjecie=max((x[0] for x in z), default="")[:10], sladow=sl.get("ze_sladem", 0), klucze=any((sl.get("klucze") or {}).values()))
                 if znak != self._samo_znak:
-                    wyprawy.popraw_tytuly(self.katalog)
-                    n = wyprawy.dodaj_samo(self.katalog, z, plik)
-                    self._samo_znak = znak
-                    if n:
-                        LOG.info("Podróże: dopisano wyprawy: %s", n)
-                slady.pobierz_samo(self.katalog)
-            except Exception:  # noqa: BLE001 — dodatek w tle
-                LOG.exception("Podróże: automatyczne wyprawy")
+                    krok("nazwy wypraw", lambda: wyprawy.popraw_tytuly(self.katalog))
+                    r["dopisano"] = krok("dopisywanie wypraw", lambda: wyprawy.dodaj_samo(self.katalog, z, plik)) or 0
+                    self._samo_znak = znak if not r["bledy"] else None
+                    plik_json.zapisz(Path(self.katalog) / "podroze" / "samo.json", r)
+                krok("ślady GPS", lambda: slady.pobierz_samo(self.katalog))
             finally:
                 self._samo.release()
         threading.Thread(target=praca, daemon=True, name="podroze-samo").start()
 
     def zdjecia_z_gps(self) -> list[tuple]:
-        """(data, lat, lon) zdjęć i filmów z Przeglądarki, z których powstają brakujące wyprawy."""
-        db = self.przegladarka.galeria._db()
-        try:
-            return [tuple(r) for r in db.execute("SELECT data, lat, lon FROM pliki WHERE rodzaj IN ('zdjecie', 'film') AND lat IS NOT NULL "
-                                                 "AND lon IS NOT NULL AND data IS NOT NULL AND zrodlo_daty IS NOT 'plik'")]
-        finally:
-            db.close()
+        """(data, lat, lon) zdjęć i filmów z Przeglądarki i bibliotek wszystkich projektów — z nich powstają brakujące wyprawy."""
+        return zdjecia_wypraw.polozenia(self)
+
+    def podroze_mini(self, plik, prostuj: bool) -> bytes | None:
+        return zdjecia_wypraw.mini_pliku(self, plik, prostuj)
 
     def podroze_miniatura(self, id_: int, baza: str = "", duza: bool = False) -> bytes | None:
         """Miniatura zdjęcia wyprawy: numer pochodzi z bazy Przeglądarki (baza = "") albo projektu o podanym id."""
@@ -203,7 +208,7 @@ class Stan:
 
     def podroze_info(self) -> dict:
         return {**podroze.stan(self.katalog, self.podroze_ust(), self.podroze_korzenie()), "slady": slady.stan(self.katalog),
-                "os_czasu": wyprawy.najnowsza_os(self.katalog), "auto_wyprawy": bool(self.podroze_ust().get("auto_wyprawy", True)), "podroze_telefon": bool(self.podroze_ust().get("podroze_telefon")),
+                "os_czasu": wyprawy.najnowsza_os(self.katalog), "samo": {**(plik_json.czytaj(Path(self.katalog) / "podroze" / "samo.json") or {}), "trwa": self._samo.locked()}, "auto_wyprawy": bool(self.podroze_ust().get("auto_wyprawy", True)), "podroze_telefon": bool(self.podroze_ust().get("podroze_telefon")),
                 "madera": {**madera.stan(self.katalog), "telefon": bool(self.podroze_ust().get("madera_telefon"))}}
 
     def podroze_akcja(self, dane: dict) -> dict:
@@ -244,6 +249,9 @@ class Stan:
                 return wyprawy.brakujace(self.katalog, self.zdjecia_z_gps(), str(dane.get("plik") or ""))
             except (ValueError, OSError, zipfile.BadZipFile) as e:
                 return {"blad": f"Nie udało się: {e}"}
+        elif akcja == "wyprawa-recznie":
+            w = wyprawy.recznie(self.katalog, self.zdjecia_z_gps(), str(dane.get("od") or ""), str(dane.get("do") or ""), str(dane.get("tytul") or ""))
+            return w if "blad" in w else {**self.podroze_info(), **w}
         elif akcja == "dodaj-wyprawy":
             w = wyprawy.dodaj(self.katalog, dane.get("id") or [])
             return w if "blad" in w else {**self.podroze_info(), **w}

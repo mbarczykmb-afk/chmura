@@ -2065,7 +2065,7 @@ function renderCatalogGrid() {
     const h = document.createElement('h3'); h.textContent = bezMiesiaca(trip.title);
     const kiedy = document.createElement('p'); kiedy.textContent = `${okresSlownie(trip)}, ${dniWyprawy(trip) === 1 ? '1 dzień' : dniWyprawy(trip) + ' dni'}`;
     tresc.append(h, kiedy, faktyWyprawy(trip));
-    const m = [...new Set((trip.highlights || []).map(x => String(x).split('(')[0].trim()).filter(x => x && !/^(dom|odwiedzone miejsce)$/i.test(x)))];
+    const mia = miejscowosci(trip), m = mia.length ? mia : [...new Set((trip.highlights || []).map(x => String(x).split('(')[0].trim()).filter(x => x && !/^(dom|odwiedzone miejsce)$/i.test(x)))];
     if (m.length) { const p = document.createElement('p'); p.className = 'wyp-miejsca'; p.textContent = m.slice(0, 3).join(', ') + (m.length > 3 ? ` i jeszcze ${m.length - 3}` : ''); tresc.append(p); }
     card.append(okladkaWyprawy(trip), tresc);
     card.addEventListener('keydown', (e) => { if (e.key === 'Enter') showDetailView(originalIndex); });
@@ -2092,27 +2092,55 @@ function faktyWyprawy(t) {
   for (const [n, co] of f) { const li = document.createElement('li'), b = document.createElement('b'); b.textContent = n; li.append(b, ' ' + co); o.append(li); }
   return o;
 }
-// prawdziwy przebieg wyjazdu jako rysunek: okładka wyprawy bez zdjęć
-function szkicTrasy(t) {
-  let p = (t.days || []).flatMap(d => d.path || []).map(x => Array.isArray(x) ? x : [x.lat, x.lon]).filter(x => isFinite(x[0]) && isFinite(x[1]) && (x[0] || x[1]));
-  if (p.length < 2) p = (t.events || []).filter(e => e.type === 'place' && e.lat && e.lon).map(e => [e.lat, e.lon]);
-  if (p.length < 2) {   // bez trasy: kontur państwa
-    const k = window.kraje ? window.kraje.krajeTripu(t)[0] : '', s = k && window.kraje.sylwetka(k);
-    return s ? `<svg class="wyp-szkic wyp-kontur" viewBox="0 0 100 100" aria-hidden="true"><path d="${s}"/></svg>` : '';
+// miejsca samego wyjazdu: bez domu i bez dojazdu (mediana odcina pojedyncze odległe punkty)
+function celeWyprawy(t) {
+  const m = (t.events || []).filter(e => e.type === 'place' && !['home', 'airport'].includes(e.category) && !/^dom$/i.test(e.name || '') && isFinite(e.lat) && isFinite(e.lon) && (e.lat || e.lon)).map(e => [e.lat, e.lon]);
+  const p = m.length ? m : (t.days || []).flatMap(d => (d.mountainTracks || []).flatMap(x => (x.polyline || []).filter((_, i) => i % 40 === 0).map(q => [q.lat, q.lon])));
+  if (p.length < 3) return p;
+  const sr = (k) => p.map(q => q[k]).sort((a, b) => a - b)[p.length >> 1], a = sr(0), b = sr(1), d = p.map(q => Math.hypot(q[0] - a, (q[1] - b) * Math.cos(a * Math.PI / 180)));
+  const granica = Math.max(0.15, [...d].sort((x, y) => x - y)[Math.floor(d.length * 0.8)] * 1.5);
+  return p.filter((_, i) => d[i] <= granica);
+}
+// okładka bez zdjęć: prawdziwa mapa okolicy z odwiedzonymi miejscami (kafelki OpenStreetMap, wczytywane przy przewijaniu)
+function mapkaWyprawy(t, W = 420, H = 210) {
+  const p = celeWyprawy(t); if (!p.length) return null;
+  const sw = (z) => 256 * 2 ** z, X = (lon, z) => (lon + 180) / 360 * sw(z), Y = (lat, z) => { const s = Math.sin(lat * Math.PI / 180); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * sw(z); };
+  let z = 13; const roz = (k) => { const x = p.map(q => X(q[1], k)), y = p.map(q => Y(q[0], k)); return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)]; };
+  while (z > 3) { const [a, b, c, d] = roz(z); if (c - a <= W * 0.62 && d - b <= H * 0.58) break; z--; }
+  const [a, b, c, d] = roz(z), x0 = Math.round((a + c) / 2 - W / 2), y0 = Math.round((b + d) / 2 - H / 2), o = document.createElement('div'); o.className = 'wyp-mapka';
+  const s = document.createElement('div'); s.style.cssText = `position:absolute;left:50%;top:50%;width:${W}px;height:${H}px;margin:${-H / 2}px 0 0 ${-W / 2}px`; o.append(s);
+  for (let ty = Math.floor(y0 / 256); ty * 256 < y0 + H; ty++) for (let tx = Math.floor((x0 - 90) / 256); tx * 256 < x0 + W + 90; tx++) {
+    if (ty < 0 || ty >= 2 ** z) continue;
+    const i = new Image(); i.loading = 'lazy'; i.alt = ''; i.draggable = false; i.className = 'kafle-osm'; i.style.left = `${tx * 256 - x0}px`; i.style.top = `${ty * 256 - y0}px`; i.onerror = () => i.remove();
+    i.src = `https://tile.openstreetmap.org/${z}/${((tx % 2 ** z) + 2 ** z) % 2 ** z}/${ty}.png`; s.append(i);
   }
-  const c = Math.cos(p[0][0] * Math.PI / 180), krok = Math.ceil(p.length / 500), q = p.filter((_, i) => i % krok === 0 || i === p.length - 1).map(([a, b]) => [b * c, -a]);
-  const X = q.map(x => x[0]), Y = q.map(x => x[1]), a = Math.min(...X), b = Math.min(...Y), s = Math.min(260 / Math.max(Math.max(...X) - a, 1e-4), 130 / Math.max(Math.max(...Y) - b, 1e-4));
-  const ox = (320 - (Math.max(...X) - a) * s) / 2, oy = (190 - (Math.max(...Y) - b) * s) / 2, r = q.map(x => [((x[0] - a) * s + ox).toFixed(1), ((x[1] - b) * s + oy).toFixed(1)]);
-  return `<svg class="wyp-szkic" viewBox="0 0 320 190" aria-hidden="true"><polyline points="${r.map(x => x.join()).join(' ')}"/><circle cx="${r[0][0]}" cy="${r[0][1]}" r="5"/><circle class="koniec" cx="${r[r.length - 1][0]}" cy="${r[r.length - 1][1]}" r="6"/></svg>`;
+  const jest = new Set(), kropki = p.map(q => [Math.round(X(q[1], z) - x0), Math.round(Y(q[0], z) - y0)]).filter(([x, y]) => { const k = `${x >> 3},${y >> 3}`; return !jest.has(k) && jest.add(k); });
+  s.insertAdjacentHTML('beforeend', `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true">${kropki.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="7"/>`).join('')}</svg>`);
+  o.insertAdjacentHTML('beforeend', '<small>© OpenStreetMap</small>'); return o;
+}
+function tloWyprawy(o, t, W, H) {
+  const m = mapkaWyprawy(t, W, H); if (m) return o.append(m);
+  const k = window.kraje ? window.kraje.krajeTripu(t)[0] : '', s = k && window.kraje.sylwetka(k); if (s) o.innerHTML = `<svg class="wyp-szkic wyp-kontur" viewBox="0 0 100 100" aria-hidden="true"><path d="${s}"/></svg>`;
+}
+window.mapkaWyprawy = mapkaWyprawy;
+// miejscowości wyjazdu, najczęstsze najpierw („Beckbuschstraße, Düsseldorf” → „Düsseldorf”)
+function miejscowosci(t) {
+  const l = new Map();
+  for (const e of t.events || []) {
+    if (e.type !== 'place' || ['home', 'airport'].includes(e.category)) continue;
+    const n = String(e.name || ''), naw = /\(([^()]+)\)\s*$/.exec(n), m = (e.city || (naw ? naw[1] : n.includes(',') ? n.split(',').pop() : '')).trim();
+    if (m && !/\d/.test(m) && m.length < 40 && !/^(dom|odwiedzone miejsce)$/i.test(m)) l.set(m, (l.get(m) || 0) + 1);
+  }
+  return [...l.entries()].sort((a, b) => b[1] - a[1]).map(x => x[0]);
 }
 const duza = (u) => /library-mini/.test(u || '') ? u + '&duza=1' : u;
 function okladkaWyprawy(t) {
   const o = document.createElement('div'); o.className = 'wyp-okladka';
   const mini = t._mini || (t.photos || []).slice(0, 5).map(p => p.thumbnailUrl || p.url).filter(Boolean), glowne = t._okladka || (t.coverPhoto && (t.coverPhoto.url || t.coverPhoto)) || mini[0];
-  const boczne = mini.filter(u => u !== glowne); o.innerHTML = szkicTrasy(t);
-  const wstaw = (u, klasa) => { const i = new Image(); i.alt = ''; i.loading = 'lazy'; i.className = klasa; i.onerror = () => { i.remove(); o.dataset.ile = o.querySelectorAll('img').length; }; i.src = u; o.append(i); };
+  const boczne = mini.filter(u => u !== glowne); if (!glowne) tloWyprawy(o, t);
+  const wstaw = (u, klasa) => { const i = new Image(); i.alt = ''; i.loading = 'lazy'; i.className = klasa; i.onerror = () => { i.remove(); const n = o.querySelectorAll(':scope>img').length; o.dataset.ile = n; if (!n) tloWyprawy(o, t); }; i.src = u; o.append(i); };
   if (typeof glowne === 'string') { wstaw(duza(glowne), 'duze'); if (boczne.length > 2) [boczne[0], boczne[boczne.length - 1]].forEach(u => wstaw(u, 'male')); }
-  o.dataset.ile = o.querySelectorAll('img').length;
+  o.dataset.ile = o.querySelectorAll(':scope>img').length;
   return o;
 }
 
@@ -2203,7 +2231,7 @@ function renderTripDetail(trip) {
   const hero = document.getElementById('trip-hero-foto'), foto = (trip.photos || []).filter(p => p.hasGps && p.fullUrl), wybrane = foto.length ? foto[foto.length >> 1] : (trip.photos || [])[0];
   const klucz = String(trip.id) + (wybrane ? wybrane.id || wybrane.url : '') + (trip._okladka || '');
   if (hero.dataset.klucz !== klucz) {
-    hero.dataset.klucz = klucz; hero.innerHTML = szkicTrasy(trip);
+    hero.dataset.klucz = klucz; hero.replaceChildren(); if (!ileZdjec(trip)) tloWyprawy(hero, trip, 760, 420);
     const kolejka = [wybrane && wybrane.fullUrl, wybrane && duza(wybrane.url), duza(trip._okladka)].filter(Boolean);
     const nast = () => { const u = kolejka.shift(); if (!u) return; const i = new Image(); i.alt = ''; i.onload = () => { if (hero.dataset.klucz === klucz && i.naturalWidth > 1) hero.append(i); }; i.onerror = nast; i.src = u; }; nast();
   }
@@ -3868,8 +3896,8 @@ function generateMarkdownForTrip(trip) {
 }
 
 function loadPreparsedTrips(tripsArray) {
-  detectedTrips = tripsArray.map(t => {
-    const trip = { ...t };
+  detectedTrips = tripsArray.map((t, nrWyprawy) => {
+    const trip = { ...t }; if (trip.id === undefined || trip.id === null || trip.id === '') trip.id = `trip-${nrWyprawy}`;   // jak serwer
     trip.startDate = new Date(trip.startDate);
     trip.endDate = new Date(trip.endDate);
     trip.year = trip.startDate.getFullYear();
@@ -3885,7 +3913,7 @@ function loadPreparsedTrips(tripsArray) {
     trip.photos = (trip.photos || []).map(p => typeof p === 'object' && p ? { ...p } : { url: String(p) });
     trip.photos.forEach(p => {   // dane ze starego importu: adres pliku podaje teraz program, a dzień wynika z daty
       const m = /[?&](?:path|file)=([^&]+)/.exec(p.url || ''), sc = p.filePath || (m && decodeURIComponent(m[1])) || (!/^(data:|blob:|https?:|api\/|thumbnails\/)/.test(p.url || '') && (p.url || p.filename)) || '';
-      if (sc) p.url = `api/photo?path=${encodeURIComponent(sc)}`;
+      if (sc) { p.fullUrl = `api/photo?path=${encodeURIComponent(sc)}`; p.url = p.thumbnailUrl = p.fullUrl + '&mini=1'; }
       if (!p.dayNumber) { const d = p.timestamp instanceof Date ? p.timestamp.toISOString() : String(p.timestamp || ''), i = (trip.days || []).findIndex(x => x.date && x.date === d.slice(0, 10)); if (i >= 0) p.dayNumber = i + 1; }
     });
 

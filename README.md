@@ -174,6 +174,8 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.70.2:** ✈ Podróże szukają wyjazdów i zdjęć we wszystkich bibliotekach projektów i ich źródłach, nie tylko w Przeglądarce (dlatego brakowało grudnia i zdjęć). U góry widać, co i kiedy program sprawdził. W „Dodaj brakujące wyprawy” wystarczy podać daty i nazwę. Zdjęcia leżące na boku są prostowane. Wyprawy bez zdjęć mają na okładce prawdziwą mapę okolicy. Kontrastowe kolory państw na mapie. Menu „?” nie chowa się już pod zakładką.
+
 **1.70.1:** poprawki Podróży.
 🗺 Mapa znów się wyświetla (poprzedni dostawca zaczął żądać klucza), a bez internetu zostają kontury lądów.
 🕒 **Timeline:** „Nowe → Wczytaj plik Google Timeline” zapisuje plik i od razu dopisuje wyprawy; przedtem znikały po zamknięciu. Program sam bierze też najnowszy Timeline.json z Pobranych i z telefonu. Wyjazd dopisuje się zaraz po powrocie do domu, a dłuższy eksport uzupełnia wyprawę uciętą w połowie. Błędne nazwy starego importu (np. „Czechy i Praga” dla wyjazdu pod Wałbrzych) poprawiają się same; własnych nazw program nie rusza.

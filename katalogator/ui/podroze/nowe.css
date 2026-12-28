@@ -35,7 +35,7 @@
 .np-szukaj input{padding-left:38px}.np-szukaj input::placeholder{color:var(--kat-mut);opacity:1}.np-mapa-filtry select{width:auto}
 .np-mapa-pole{position:relative;min-width:0}
 .np-mapa-pole .np-legenda-kraje{position:absolute;left:10px;bottom:26px;z-index:500;padding:6px 10px;border-radius:9px;background:color-mix(in srgb,var(--kat-panel) 92%,transparent);color:var(--kat-fg);font-size:12px;pointer-events:none}
-.np-legenda-kraje .l1{background:color-mix(in srgb,#7c3aed 28%,#fff)}.np-legenda-kraje .l2{background:color-mix(in srgb,#7c3aed 48%,#fff)}.np-legenda-kraje .l3{background:color-mix(in srgb,#7c3aed 70%,#fff)}.np-legenda-kraje .l4{background:#6d28d9}
+.np-legenda-kraje .l1{background:#f5b700}.np-legenda-kraje .l2{background:#ef6c1a}.np-legenda-kraje .l3{background:#c2185b}.np-legenda-kraje .l4{background:#4a148c}
 .np-wyp{width:20px;height:20px;border-radius:50%;background:#6d28d9;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.4)}
 .np-grupa{display:grid;place-items:center;border-radius:50%;background:#1e1b4b;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35);color:#fff;font-size:13px;font-weight:700}
 .np-wyp-okno{display:flex;flex-direction:column;gap:6px;min-width:220px;font:13px/1.45 var(--kat-font);color:var(--kat-fg)}.np-wyp-okno img{width:100%;height:110px;object-fit:cover;border-radius:9px;background:var(--kat-lin)}
@@ -137,3 +137,12 @@ html[data-samodzielnie] .np-menu{display:none}
 .np-trasa-leg summary{cursor:pointer;font-weight:600}#btn-floating-gps-toggle,#map-subtitle{display:none!important}
 @media (max-width:560px){.dz-karta{padding:16px}.dz-os li{grid-template-columns:40px minmax(0,1fr);gap:26px}.dz-os li::before{left:52px}.dz-os li::after{left:47px}.dz-foto button{width:68px;height:68px}}
 .wyp-kontur{inset:14%;width:72%;height:72%}.wyp-kontur path{fill:var(--kat-akc);opacity:.45}
+
+/* okładka z mapy: gdy wyprawa nie ma zdjęć */
+.wyp-mapka{position:absolute;inset:0;overflow:hidden;background:color-mix(in srgb,#38bdf8 14%,var(--kat-panel))}
+.wyp-mapka img{position:absolute!important;width:256px!important;height:256px!important;max-width:none;object-fit:fill!important}
+.wyp-mapka svg{position:absolute;inset:0;width:100%;height:100%}.wyp-mapka circle{fill:var(--kat-akc);stroke:#fff;stroke-width:2.5}
+.wyp-mapka small{position:absolute;right:0;bottom:0;padding:1px 5px;background:rgb(255 255 255/.75);color:#333;font:10px/1.4 var(--kat-font)}
+.os-foto .wyp-mapka small{display:none}
+.np-legenda-kraje::before{content:"Wypraw:";font-weight:600}
+.np-mapa-pole{isolation:isolate}

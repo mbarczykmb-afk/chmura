@@ -148,3 +148,54 @@ def test_bledna_nazwa_starego_generatora(tmp_path):
     t = {x["id"]: x for x in _trips(tmp_path)}
     assert t["a"]["title"] == "Wałbrzych (Wrzesień 2026)" and t["a"]["staryTytul"].startswith("Czechy")
     assert t["b"]["title"].startswith("Czechy i Praga") and t["c"]["title"] == "Czechy moje" and t["d"]["title"].startswith("Tatry")
+
+
+def test_wyprawa_z_podanych_dat(tmp_path):
+    zdj = [(f"2026-12-{d}T1{h}:00:00", 32.65 + h * .02, -16.9) for d in (19, 21) for h in range(4)]
+    assert "blad" in wyprawy.recznie(tmp_path, zdj, "", "", "") and "blad" in wyprawy.recznie(tmp_path, zdj, "2026-12-27", "2026-12-19", "")
+    w = wyprawy.recznie(tmp_path, zdj, "2026-12-19", "2026-12-22", "Madera na święta")
+    t = _trips(tmp_path)[0]
+    assert w["dodano"] == 1 and t["title"] == t["wlasnyTytul"] == "Madera na święta" and t["durationDays"] == 4 and len(t["days"]) == 4
+    assert t["days"][0]["events"] and not t["days"][1]["events"]
+    assert wyprawy.recznie(tmp_path, [], "2020-01-01", "2020-01-02", "")["tytul"] == "Wyprawa (Styczeń 2020)"      # nawet bez danych
+
+
+def test_granice_panstw_i_brak_id(tmp_path):
+    assert wyprawy.kraj_punktu(50.52, 16.51) == "PL" and wyprawy.kraj_punktu(50.08, 14.43) == "CZ"            # Ścinawka Średnia, Praga
+    d = podroze.folder_danych(tmp_path)
+    d.mkdir(parents=True)
+    (d / "sample-trips.json").write_text(json.dumps({"trips": [{"title": "Tatry", "startDate": "2025-08-01", "endDate": "2025-08-02", "days": []}]}), encoding="utf-8")
+    wyprawy.popraw_tytuly(tmp_path)
+    assert _trips(tmp_path)[0]["id"] == "trip-2025-08-01-s0"
+
+
+def test_miniatura_importu_dopiero_gdy_nie_ma_oryginalu(tmp_path):
+    m = podroze.folder_danych(tmp_path) / "thumbnails" / "a.jpg"
+    f = tmp_path / "bib" / "a.jpg"
+    for x in (m, f):
+        x.parent.mkdir(parents=True)
+        x.write_bytes(b"x")
+    assert podroze.rozwiaz_zdjecie("a.jpg", [str(f.parent)], tmp_path, lambda n: str(f))[0] == f
+    assert podroze.rozwiaz_zdjecie("a.jpg", [str(f.parent)], tmp_path, lambda n: None)[0] == m
+
+
+def test_mini_i_prostowanie(tmp_path, monkeypatch):
+    import sys
+    import types
+    from PIL import Image
+    im = Image.new("RGB", (400, 300), "red")
+    f = tmp_path / "x.jpg"
+    im.save(f)
+    s = SimpleNamespace(katalog=tmp_path)
+    a = zdjecia_wypraw.mini_pliku(s, f, True)
+    assert a[:2] == b"\xff\xd8" and zdjecia_wypraw.mini_pliku(s, f, True) == a and zdjecia_wypraw.mini_pliku(s, tmp_path / "brak.jpg") is None
+    assert zdjecia_wypraw.wyprostuj(im).size == (400, 300)                         # bez twarzy nic nie obracamy
+
+    class Det:                                                                   # twarz widać dopiero po obrocie o 90°
+        def setInputSize(self, r):
+            self.r = r
+
+        def detect(self, _):
+            return 1, [[0] * 14 + [0.95 if self.r[1] > self.r[0] else 0.1]]
+    monkeypatch.setitem(sys.modules, "cv2", types.SimpleNamespace(FaceDetectorYN=types.SimpleNamespace(create=lambda *a: Det())))
+    assert zdjecia_wypraw.wyprostuj(im).size == (300, 400)

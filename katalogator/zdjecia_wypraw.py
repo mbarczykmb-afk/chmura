@@ -70,6 +70,21 @@ def wszystkie(stan) -> list[tuple]:
         return wynik
 
 
+def polozenia(stan) -> list[tuple]:
+    """(data, lat, lon) zdjęć i filmów ze wszystkich baz; data musi być z aparatu, nie z pliku."""
+    wynik = set()
+    for _, plik in bazy(stan):
+        db = skaner.otworz_baze(plik)
+        try:
+            for sc, data, lat, lon in db.execute("SELECT sciezka, data, lat, lon FROM pliki WHERE rodzaj IN ('zdjecie','film') AND lat IS NOT NULL AND lon IS NOT NULL "
+                                                 "AND data IS NOT NULL AND zrodlo_daty IS NOT 'plik'"):
+                if duplikaty.FOLDER_ODLOZONE not in sc:
+                    wynik.add((str(data)[:19].replace(" ", "T"), round(lat, 5), round(lon, 5)))
+        finally:
+            db.close()
+    return sorted(wynik)
+
+
 def trasy(katalog) -> dict[str, tuple[str, str, frozenset]]:
     """id wyprawy → (od, do, kratki trasy poza okolicą domu)."""
     plik = podroze.folder_danych(katalog) / "sample-trips.json"
@@ -157,3 +172,49 @@ def wiersz(stan, id_: int, baza: str = ""):
         return db.execute("SELECT sciezka, rozmiar, mtime FROM pliki WHERE rowid=? AND rodzaj='zdjecie'", (id_,)).fetchone()
     finally:
         db.close()
+
+
+def wyprostuj(im):
+    """Zdjęcie leżące na boku, bez zapisanego obrotu (miniatury starego importu): o właściwym ułożeniu decydują twarze."""
+    try:
+        import cv2
+        import numpy as np
+        from . import twarze
+        det = cv2.FaceDetectorYN.create(str(twarze.MODEL_WYKRYWANIA), "", (320, 320), 0.6, 0.3, 20)
+    except Exception:  # noqa: BLE001 — bez OpenCV zdjęcie zostaje, jakie jest
+        return im
+    mala = im.copy()
+    mala.thumbnail((640, 640))
+    wyniki = {}
+    for kat in (0, 90, 270, 180):
+        o = mala.rotate(kat, expand=True) if kat else mala
+        det.setInputSize(o.size)
+        _, w = det.detect(np.ascontiguousarray(np.asarray(o.convert("RGB"))[:, :, ::-1]))
+        wyniki[kat] = max((float(f[14]) for f in w), default=0.0) if w is not None else 0.0
+    kat = max(wyniki, key=wyniki.get)
+    return im.rotate(kat, expand=True) if kat and wyniki[kat] >= 0.75 and wyniki[kat] > wyniki[0] + 0.1 else im
+
+
+def mini_pliku(stan, plik, prostuj: bool = False) -> bytes | None:
+    """Mała wersja zdjęcia podanego ścieżką (dane starego importu), zapamiętana na dysku."""
+    import hashlib
+    import io
+    from pathlib import Path
+
+    from . import analiza
+    try:
+        st = os.stat(plik)
+        k = hashlib.sha1(f"{plik}|{st.st_size}|{st.st_mtime}|{prostuj}".encode()).hexdigest()
+        cel = Path(stan.katalog) / "miniatury" / "podroze" / f"{k}.jpg"
+        if cel.is_file():
+            return cel.read_bytes()
+        im, _ = analiza.miniatura(str(plik), min_bok=200)
+        im = wyprostuj(im) if prostuj else im
+        im.thumbnail((600, 600))
+        buf = io.BytesIO()
+        im.convert("RGB").save(buf, "JPEG", quality=84)
+        cel.parent.mkdir(parents=True, exist_ok=True)
+        cel.write_bytes(buf.getvalue())
+        return buf.getvalue()
+    except Exception:  # noqa: BLE001 — nieczytelny plik: aplikacja pokaże znak zastępczy
+        return None

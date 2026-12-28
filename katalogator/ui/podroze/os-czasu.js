@@ -23,7 +23,7 @@
   // zdjęcie przystanku: z biblioteki (app.js: policzZdjecia), a gdy go nie ma, zapisane w wyprawie; wczytywane, gdy przystanek jest widoczny
   function wstawZdjecie(ramka, t) {
     const f = t.coverPhoto || (t.photos || [])[0], kolejka = [t._okladka, f && (typeof f === 'string' ? f : f.thumbnailUrl || f.url)].filter(Boolean);
-    const nast = () => { const u = kolejka.shift(); if (!u) return; const i = new Image(); i.alt = ''; i.draggable = false; i.onload = () => ramka.append(i); i.onerror = nast; i.src = u; };
+    const nast = () => { const u = kolejka.shift(); if (!u) { const m = window.mapkaWyprawy && window.mapkaWyprawy(t, 168, 118); if (m) ramka.replaceChildren(m); return; } const i = new Image(); i.alt = ''; i.draggable = false; i.onload = () => ramka.append(i); i.onerror = nast; i.src = u; };
     nast();
   }
 

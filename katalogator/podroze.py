@@ -240,9 +240,7 @@ def rozwiaz_zdjecie(zadanie: str, korzenie: list[str], katalog, szukaj=None) -> 
             kod = "zabronione"
         # plik przeniesiony po imporcie danych podróży: szukamy go niżej po nazwie, zawsze tylko w bibliotece
     nazwa = re.split(r"[\\/]", zadanie)[-1]
-    mini = folder_danych(katalog) / "thumbnails" / nazwa
-    if mini.is_file():
-        return mini, "ok"
+    # najpierw plik z biblioteki: miniatury starego importu nie mają zapisanego obrotu i bywają bokiem
     if szukaj:
         try:
             znaleziony = szukaj(nazwa)
@@ -250,6 +248,9 @@ def rozwiaz_zdjecie(zadanie: str, korzenie: list[str], katalog, szukaj=None) -> 
             znaleziony = None
         if znaleziony and os.path.isfile(znaleziony) and _pod(os.path.realpath(znaleziony), korzenie):
             return Path(znaleziony), "ok"
+    mini = folder_danych(katalog) / "thumbnails" / nazwa
+    if mini.is_file():
+        return mini, "ok"
     return None, kod
 
 
@@ -290,6 +291,11 @@ def odpowiedz_get(katalog, rel: str, q: dict, korzenie: list[str], szukaj=None, 
             return ("zabronione",)
         if p is None or ukryte and str(p) in {str(Path(u).resolve()) for u in ukryte}:
             return ("bajty", zastepcze_svg(re.split(r"[\\/]", zadanie)[-1]), "image/svg+xml; charset=utf-8")
+        importu = p.parent == folder_danych(katalog) / "thumbnails"   # bez zapisanego obrotu
+        if (q.get("mini") or importu) and hasattr(biblioteka, "podroze_mini"):
+            dane = biblioteka.podroze_mini(p, importu)
+            if dane:
+                return ("bajty", dane, "image/jpeg")
         return ("plik", p, ZDJECIA[p.suffix.lower()], "private, max-age=86400")
     if rel.startswith("api/"):
         return ("brak",)

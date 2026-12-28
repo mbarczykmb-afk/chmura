@@ -42,12 +42,19 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", wyslijMoty
 
 const adresPodrozy = () => `/podroze/?t=${encodeURIComponent(TOKEN)}`;
 
+// co program ostatnio sprawdził: żeby było widać, dlaczego jakiejś wyprawy nie ma
+function opisSamo(d) {
+  const s = d.samo || {}; if (s.trwa) return "szukam nowych wypraw…"; if (!s.czas) return `dane z ${dataCzas(d.zaimportowano)}`;
+  if (s.bledy && s.bledy.length) return "nie udało się: " + s.bledy[0];
+  return `sprawdzono ${dataCzas(s.czas)}` + (s.dopisano ? `, dopisano: ${s.dopisano}` : ", nic nowego") + `. Zdjęcia z położeniem do ${s.ostatnie_zdjecie || "—"}, ${s.plik ? "oś czasu Google jest" : "brak pliku osi czasu"}, ${s.klucze ? `śladów GPS: ${s.sladow}` : "brak kluczy do Stravy"}`;
+}
 function pokazRamkePodrozy() {
   const r = $("podroze-ramka");
   $("podroze-konfig").hidden = true; r.hidden = false;
   if (!pod.zaladowana) { r.src = adresPodrozy(); pod.zaladowana = true; }   // aplikacja zostaje załadowana między zakładkami
   const d = pod.d;
-  $("podroze-opis").textContent = d && d.wyprawy ? `${d.wyprawy} wypraw · dane z ${dataCzas(d.zaimportowano)}` : "";
+  $("podroze-opis").textContent = d && d.wyprawy ? `${d.wyprawy} wypraw · ${opisSamo(d)}` : "";
+  if (d && d.samo && d.samo.trwa) setTimeout(() => { if (!$("podroze-nakladka").hidden) odswiezPodroze().then(() => { $("podroze-opis").textContent = `${pod.d.wyprawy} wypraw · ${opisSamo(pod.d)}`; if (pod.d.samo.trwa) pokazRamkePodrozy(); }).catch(() => {}); }, 4000);
 }
 function pokazKonfiguracjePodrozy() {
   $("podroze-ramka").hidden = true; $("podroze-konfig").hidden = false;
@@ -132,9 +139,16 @@ async function brakujaceWyprawy() {
       dodaj.hidden = !w.brakujace.length && !w.usuniete.length;
     } catch (e) { lista.replaceChildren(el("div", {className: "zle", textContent: e.message})); }
   };
+  const od = el("input", {type: "date"}), doo = el("input", {type: "date"}), tyt = el("input", {type: "text", placeholder: "Nazwa, np. Madera na święta"});
+  const recznie = przyc("Dodaj z tych dat", async () => {
+    if (!od.value) return od.focus();
+    recznie.disabled = true;
+    try { const w = await api("/api/podroze", {akcja: "wyprawa-recznie", od: od.value, do: doo.value || od.value, tytul: tyt.value.trim()}); pod.d = w; pod.zaladowana = false; zamknij(); toast(`Dodano: ${w.tytul}.`); pokazRamkePodrozy(); } catch (e) { toast(e.message); recznie.disabled = false; }
+  });
   okno.append(el("h3", {textContent: "🧩 Brakujące wyprawy"}), el("div", {className: "info", textContent: "Wyprawa to pobyt dalej niż 100 km od domu. Dotychczasowe wyprawy zostają bez zmian, a poprzedni plik jest zapisywany jako kopia. " +
       "Jeśli wyjazdu nie ma na liście, dograj jego zdjęcia w Przeglądarce (muszą mieć lokalizację) albo podaj nowy eksport osi czasu: Mapy Google w telefonie → Ustawienia → Twoja oś czasu → Eksportuj."}),
-    lista, wiersz(etyk("Oś czasu"), plik, przyc("Wybierz plik…", () => wybierzOsCzasu(async () => { if (pod.d && pod.d.os_czasu) plik.value = pod.d.os_czasu; await szukaj(); })), przyc("Szukaj ponownie", szukaj)), wiersz(dodaj, przyc("Zamknij", zamknij)));
+    lista, wiersz(etyk("Oś czasu"), plik, przyc("Wybierz plik…", () => wybierzOsCzasu(async () => { if (pod.d && pod.d.os_czasu) plik.value = pod.d.os_czasu; await szukaj(); })), przyc("Szukaj ponownie", szukaj)),
+    el("b", {textContent: "Znasz daty? Dodaj od razu"}), el("div", {className: "info", textContent: "Miejsca, trasa i zdjęcia z tych dni dopiszą się same, jeśli są w bibliotece albo w Stravie."}), wiersz(od, doo, tyt, recznie), wiersz(dodaj, przyc("Zamknij", zamknij)));
   okno.addEventListener("cancel", e => { e.preventDefault(); zamknij(); }); document.body.append(okno); okno.showModal();
   if (pod.d && pod.d.os_czasu) plik.value = pod.d.os_czasu;
   await szukaj();
