@@ -153,3 +153,17 @@ def szukaj_tekstu(slowo: str, ile: int = 5000) -> list[str]:
             db.close()
     except sqlite3.Error:
         return []
+
+
+def teksty() -> dict[str, str]:
+    """Cały odczytany tekst: {ścieżka zdjęcia: tekst} — dokumenty w Przeglądarce."""
+    if not _SCIEZKA:
+        return {}
+    try:
+        db = _polacz()
+        try:
+            return {r[0]: r[1] for r in db.execute("SELECT sciezka, tekst FROM ocr WHERE znaki >= 20")}
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return {}

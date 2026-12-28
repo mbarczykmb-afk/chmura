@@ -584,3 +584,40 @@ async function odswiezPoUwagach() {
   if (zakladka === "drzewo" && przyPokazaniu.drzewo) przyPokazaniu.drzewo();
 }
 $("plan-uwagi").onclick = oknoUwag;
+
+
+// ---------- 🔁 przed i po: skąd przyjdą pliki i gdzie trafią ----------
+$("f-przedpo").onclick = async () => {
+  let w; try { w = await api("/api/plan/przed-po?folder=" + encodeURIComponent(plan.folder)); } catch (e) { toast(e.message); return; }
+  const lista = (l, f) => l.length ? l.map(f) : [el("div", {className: "info", textContent: "Nic się tu nie zmieni."})];
+  const nazwy = x => el("small", {className: "info", textContent: x.nazwy.join(", ") + ((x.n || x.nowe) > x.nazwy.length ? "…" : "")});
+  oknoPlanu(`Przed i po: ${plan.folder || "cała biblioteka"}`, el("div", {className: "przedpo"},
+    el("div", {}, el("h3", {textContent: "Teraz na dyskach"}), ...lista(w.przed, x => el("div", {className: "pp"}, el("b", {textContent: x.folder}), el("span", {textContent: `${plikow(x.n)}, ${rozmiar(x.bajty)} · ${x.tryb === "przenies" ? "zostaną przeniesione" : "zostaną skopiowane"}`}), nazwy(x),
+      ...x.dokad.map(d => el("small", {textContent: `→ ${d.folder || "główny folder"} (${d.n})`}))))),
+    el("div", {}, el("h3", {textContent: "Po uporządkowaniu"}), ...lista(w.po, x => el("div", {className: "pp"}, el("b", {textContent: x.folder || "główny folder"}), el("span", {textContent: `+ ${plikow(x.nowe)}, ${rozmiar(x.bajty)}` + (x.byly ? ` · już jest ${x.byly}` : "")}), nazwy(x))))));
+};
+
+// ---------- 🧷 własne reguły ----------
+function oknoPlanu(tytul, ...tresc) {
+  const n = el("div", {className: "nakladka", style: "z-index:1600"}), zamknij = () => { document.removeEventListener("keydown", kl); n.remove(); }, kl = e => { if (e.key === "Escape" && !document.querySelector(".dlg-pyt")) zamknij(); };
+  n.append(el("div", {className: "okno szer-reg"}, el("div", {className: "wiersz"}, el("h2", {textContent: tytul, style: "flex:1;margin:0"}), przyc("Zamknij", zamknij)), ...tresc));
+  n.onmousedown = e => { if (e.target === n) zamknij(); }; document.addEventListener("keydown", kl); document.body.append(n); return zamknij;
+}
+async function oknoRegul() {
+  let d; try { d = await api("/api/reguly"); } catch (e) { toast(e.message); return; }
+  const lista = el("div", {className: "reguly"}), stanR = el("div", {className: "info"});
+  const lst = (o, v, f) => { const s = el("select", {}, ...o.map(([k, n]) => el("option", {value: k, textContent: n}))); s.value = v; s.onchange = f; return s; };
+  const wierszR = r => {
+    const x = {typ: lst(Object.entries(d.typy), r.typ, () => { x.tekst.hidden = x.typ.value === "zrzut"; }), tekst: el("input", {type: "text", value: r.tekst || "", placeholder: "Np. WhatsApp"}), rodzaj: lst(Object.entries(d.rodzaje), r.rodzaj || "", () => {}),
+      folder: el("input", {type: "text", value: r.folder || "", placeholder: "Zdjęcia/Zrzuty ekranu/{rok}"}), wl: el("input", {type: "checkbox", checked: r.wl !== false, title: "Włączona"})};
+    x.tekst.hidden = r.typ === "zrzut"; const w = el("div", {className: "regula"}, x.wl, x.typ, x.tekst, x.rodzaj, el("span", {textContent: "→"}), x.folder, przyc("Usuń", () => w.remove())); w.dane = () => ({typ: x.typ.value, tekst: x.tekst.value, rodzaj: x.rodzaj.value, folder: x.folder.value, wl: x.wl.checked}); lista.append(w);
+  };
+  d.reguly.forEach(wierszR); if (!d.reguly.length) wierszR({typ: "zrzut", folder: "Zdjęcia/Zrzuty ekranu/{rok}"});
+  const zamknij = oknoPlanu("🧷 Własne reguły", el("div", {className: "info", textContent: "Gdy plik pasuje do kilku reguł, liczy się pierwsza. W nazwie folderu możesz użyć {rok} i {miesiąc}. Decyzja podjęta przy konkretnym pliku zawsze wygrywa z regułą."}), lista, stanR,
+    el("div", {className: "wiersz"}, przyc("Dodaj regułę", () => wierszR({typ: "nazwa"})), el("span", {style: "flex:1"}), przyc("Zapisz", async () => {
+      try { await api("/api/reguly", {reguly: [...lista.children].map(x => x.dane())}); } catch (e) { stanR.textContent = e.message; stanR.className = "zle"; return; }
+      zamknij(); if (stan.plan && stan.cel && !zajety() && await oknoTak("Reguły zapisane. Utworzyć propozycję drzewa od nowa?" + (stan.plan.cofnij ? "\n\nTwoje ręczne zmiany w drzewie zostaną utracone." : "\n\nReguły zaczną działać w nowej propozycji."), {ok: "Utwórz od nowa", anuluj: "Później"})) { try { stan = await api("/api/plan/generuj", {}); rysuj(); } catch (e) { toast(e.message); } }
+      else toast("Reguły zapisane. Zadziałają przy następnej propozycji drzewa.");
+    }, "glowny")));
+}
+$("plan-reguly").onclick = oknoRegul;

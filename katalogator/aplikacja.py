@@ -29,7 +29,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import (__version__, aktualizacje, analiza, duplikaty, dyski, filmy, galeria, indeks, kopia, logi, lokalizacja, most, naprawa, odzyskiwanie, pilot, planista, projekty, przegladarka,
                przychodzace, raport, kategorie, skaner, sprzatanie, stabilnosc, twarze, usuwanie, wykonawca, wysylanie)
-from . import bez_gps, madera, podroze, serwis, slady, tresc, wyprawy, wyspa
+from . import bez_gps, dodatki, madera, odzyskane, podroze, reguly, serwis, slady, tresc, wyprawy, wyspa
 from .logi import LOG
 
 UI = Path(__file__).parent / "ui"
@@ -65,6 +65,8 @@ class Stan:
         bez_gps.KATALOG = Path(katalog)  # 📍 zdjęcia bez GPS: ślady, oś czasu Podróży, model GeoCLIP
         tresc.KATALOG_MODELI = Path(katalog) / "modele"  # 🧠 wyszukiwanie po treści (CLIP)
         twarze.SILNIK = aktualizacje._ustawienia(katalog).get("twarze_silnik") or "sface"
+        dodatki.KATALOG = odzyskane.KATALOG = Path(katalog)
+        dodatki.PO_ZMIANIE = self._po_dodatkach
         self.serwer_tel = None
         self.wzorce_pamiec: dict = {}  # marka ftyp → wzorce, które zadziałały przy naprawie filmów
         pid = self.projekty.ostatni() or self.projekty.nowy("Mój projekt")
@@ -146,6 +148,15 @@ class Stan:
                           "lat": lat if gps else None, "lon": lon if gps else None, "hasGps": gps,
                           "geotagSource": "exif_camera" if gps else "", "fromLibrary": True})
         return wynik
+
+    def _po_dodatkach(self, usuniete: list[str]) -> None:
+        """🎬 / 🗜 Nowy albo zmniejszony film: pozostałe bazy i widoki."""
+        for b in [self.projekty.baza(p["id"]) for p in self.projekty.lista()] + [self.przegladarka.baza] if usuniete else []:
+            if os.path.exists(b):
+                lokalizacja.rozeslij_usuniecie(b, usuniete)
+        with self.blokada:
+            self.wersja_danych += 1
+        self.przegladarka.zglos_zmiany()
 
     def _po_dograniu(self, po: dict | None) -> None:
         """✈ Zakończone wyjazdy ze świeżo dogranych zdjęć trafiają do Podróży same (można wyłączyć w ustawieniach Podróży)."""
@@ -1477,7 +1488,7 @@ class Stan:
         def f(db, postep, przerwij):
             wyprawy = podroze.wyprawy_do_planu(self.katalog) if self.projekt.get("nazwy_wypraw", True) else []
             w = planista.generuj(db, zrodla, cel, postep=postep, przerwij=przerwij, wyprawy=wyprawy,
-                                 dom=(self.projekt.get("dom") or "").strip() or None)   # miejscowość z projektu
+                                 dom=(self.projekt.get("dom") or "").strip() or None, wlasne=reguly.wczytaj(self.katalog))   # miejscowość z projektu
             k = f"Propozycja gotowa: {w['kopiuj'] + w['przenies']} plików do uporządkowania."
             if not w["kopiuj"] + w["przenies"]:   # częsta pułapka: plan liczy się z OSTATNIEGO skanu, nie z dysku
                 kon = db.execute("SELECT MAX(koniec) FROM skany").fetchone()[0]
@@ -1923,6 +1934,10 @@ def _handler(stan: Stan, token: str, zamknij):
             if u.path == "/api/plan/pliki":
                 return self._wyslij(stan.z_db(planista.pliki_folderu, q.get("folder", [""])[0],
                                               _int(q, "od", 0), min(_int(q, "ile", 200), 500)))
+            if u.path == "/api/plan/przed-po":
+                return self._wyslij(stan.z_db(planista.przed_po, q.get("folder", [""])[0]))
+            if u.path == "/api/reguly":
+                return self._wyslij({"reguly": reguly.wczytaj(stan.katalog), "typy": reguly.TYPY, "rodzaje": reguly.RODZAJE})
             if u.path == "/api/plan/szukaj":
                 return self._wyslij(stan.z_db(planista.szukaj, q.get("q", [""])[0], q.get("filtr", [""])[0],
                                               _int(q, "od", 0), min(_int(q, "ile", 200), 500)))
@@ -2087,7 +2102,15 @@ def _handler(stan: Stan, token: str, zamknij):
                         stan.wersja_danych += 1
                     stan.przegladarka.zglos_zmiany()
                 return self._wyslij(w, kod=HTTPStatus.BAD_REQUEST if "blad" in w else HTTPStatus.OK)
+            if u.path == "/api/g/film-muzyka":   # 🎵 plik z muzyką do filmu ze zdjęć — treść to sam plik
+                w = dodatki.muzyka_przyjmij(self.rfile, int(self.headers.get("Content-Length") or 0), parse_qs(u.query).get("nazwa", [""])[0])
+                return self._wyslij(w, kod=HTTPStatus.BAD_REQUEST if "blad" in w else HTTPStatus.OK)
             dane = self._json()
+            if u.path == "/api/g/film-ze-zdjec":
+                z = parse_qs(u.query).get("z", ["biblioteka"])[0]
+                w = dodatki.film_ze_zdjec(stan.galeria(z), [int(x) for x in (dane.get("ids") or []) if str(x).isdigit()], str(dane.get("tytul") or ""),
+                                          float(dane.get("sekundy") or 4), str(dane.get("muzyka") or ""), stan.ustawienia["cel"])
+                return self._wyslij(w, kod=HTTPStatus.BAD_REQUEST if "blad" in w else HTTPStatus.OK)
             if u.path == "/api/g/wyslij/stan":   # ⏯ wznawianie: ile już mam
                 return self._wyslij({"mam": wysylanie.ile_mam(stan.ustawienia["cel"], str(dane.get("klucz") or "")[:200])})
             if u.path == "/api/g/jest-kopia":   # 🧹 zwalnianie miejsca w telefonie: czy ten plik naprawdę leży na dysku
@@ -2209,6 +2232,9 @@ def _handler(stan: Stan, token: str, zamknij):
                         w = {"blad": "To nie jest kopia ustawień Katalogatora."}
                     return self._wyslij(w, kod=HTTPStatus.BAD_REQUEST if "blad" in w else HTTPStatus.OK)
                 return self._wyslij({"zip": base64.b64encode(serwis.kopia(stan.katalog, dane.get("okno"))).decode()})
+            if u.path == "/api/reguly":
+                w = reguly.zapisz(stan.katalog, dane.get("reguly"))
+                return self._wyslij(w, kod=HTTPStatus.BAD_REQUEST if "blad" in w else HTTPStatus.OK)
             if u.path == "/api/historia-ustawien":
                 w = serwis.cofnij(stan.katalog, str(dane.get("cofnij") or ""))
                 return self._wyslij(w, kod=HTTPStatus.BAD_REQUEST if "blad" in w else HTTPStatus.OK)

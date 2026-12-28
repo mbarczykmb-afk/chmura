@@ -15,7 +15,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 from pathlib import PurePath
 
-from . import analiza, duplikaty, dyski, kategorie, miejsca
+from . import analiza, duplikaty, dyski, kategorie, miejsca, reguly
 
 SCHEMAT = """
 CREATE TABLE IF NOT EXISTS plan (
@@ -172,7 +172,7 @@ def _dt(iso: str | None) -> datetime | None:
 # --- generowanie propozycji ---------------------------------------------------------
 
 def generuj(db: sqlite3.Connection, zrodla: list[dict], cel: str, postep=None, przerwij=None,
-            dom: str | None = None, wyprawy: list[tuple] | None = None) -> dict:
+            dom: str | None = None, wyprawy: list[tuple] | None = None, wlasne: list[dict] | None = None) -> dict:
     """dom: nazwa miejscowości zamieszkania (np. „Olkusz”) — gdy pusta, wykrywana z najczęstszego miejsca."""
     przygotuj(db)
     if not cel:
@@ -267,12 +267,14 @@ def generuj(db: sqlite3.Connection, zrodla: list[dict], cel: str, postep=None, p
         d_uz = decyzje.get(p["sciezka"])
         w = wym.get(p["sciezka"])
         powod_s = kategorie.smieci(p, w)
-        if d_uz == "smieci" or (powod_s and d_uz is None):
+        if d_uz == "smieci" or (powod_s and d_uz is None and not (wlasne and p["rozmiar"] and reguly.folder(wlasne, p))):
             f, uw = folder_smieci(p), [f"śmieci: {powod_s}" if powod_s else "śmieci (Twoja decyzja)"]
             kat[p["id"]] = "smieci"
         elif d_uz == "dokument" or (p["sciezka"] in dokumenty and d_uz != "zdjecie"):
             f, uw = folder_dokumentow(p["data"]), []
             kat[p["id"]] = "dokument"
+        elif wlasne and (fw := reguly.folder(wlasne, p)):   # 🧷 własna reguła
+            f, uw = fw, []
         elif d_uz is None:
             powod_p = kategorie.podejrzane(p, w)
             if powod_p:
@@ -660,6 +662,37 @@ def pliki_folderu(db: sqlite3.Connection, folder: str, od: int = 0, ile: int = 2
     for w in wiersze:
         w["nazwa"] = w["cel"].rsplit("/", 1)[-1]
     return {"folder": folder, "razem": n, "pliki": wiersze}
+
+
+def przed_po(db: sqlite3.Connection, folder: str) -> dict:
+    """🔁 Podgląd „przed i po” folderu drzewa (z podfolderami): z których folderów na dysku przyjdą pliki i gdzie trafią."""
+    przygotuj(db)
+    folder = folder.strip("/")
+    przed: dict[str, dict] = {}
+    po: dict[str, dict] = {}
+    for r in db.execute("SELECT sciezka, cel, rozmiar, tryb, pominiety, wynik FROM plan WHERE cel LIKE ? ESCAPE '\\' ORDER BY data, cel",
+                        (_like(folder + "/") + "%" if folder else "%",)):
+        cel, nazwa = r["cel"].rsplit("/", 1) if "/" in r["cel"] else ("", r["cel"])
+        q = po.setdefault(cel, {"folder": cel, "nowe": 0, "byly": 0, "bajty": 0, "nazwy": []})
+        if r["tryb"] == "istniejacy":
+            q["byly"] += 1
+            continue
+        if r["pominiety"]:
+            continue
+        zr, stara = re.split(r"[\\/](?=[^\\/]*$)", r["sciezka"], maxsplit=1) if re.search(r"[\\/]", r["sciezka"]) else ("", r["sciezka"])
+        z = przed.setdefault(zr, {"folder": zr, "n": 0, "bajty": 0, "tryb": r["tryb"], "nazwy": [], "dokad": {}})
+        z["n"] += 1
+        z["bajty"] += r["rozmiar"]
+        z["dokad"][cel] = z["dokad"].get(cel, 0) + 1
+        q["nowe"] += 1
+        q["bajty"] += r["rozmiar"]
+        if len(z["nazwy"]) < 4:
+            z["nazwy"].append(stara)
+        if len(q["nazwy"]) < 4:
+            q["nazwy"].append(nazwa)
+    for z in przed.values():
+        z["dokad"] = [{"folder": f, "n": n} for f, n in sorted(z["dokad"].items(), key=lambda x: -x[1])[:4]]
+    return {"folder": folder, "przed": sorted(przed.values(), key=lambda x: -x["n"])[:200], "po": sorted((x for x in po.values() if x["nowe"]), key=lambda x: x["folder"].lower())[:200]}
 
 
 def _like(s: str) -> str:

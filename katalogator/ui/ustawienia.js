@@ -406,6 +406,7 @@ function rysujUstZakl() {
     pole("Od razu usuń na stałe, bez kosza", dup.checked, v => { dup.checked = v; dup.dispatchEvent(new Event("change")); },
          "Dotyczy tylko identycznych kopii (sprawdzonych bajt w bajt) — oryginał zawsze zostaje. Bez zaznaczenia kopie trafiają do Odłożone\\Duplikaty i można je cofnąć."),
     el("div", {className: "uwaga-ust", textContent: "Bez zaznaczenia kopie trafiają do kosza programu (Odłożone\\Duplikaty) i można je cofnąć."})));
+  t.append(sekcja("🧷 Własne reguły porządkowania", el("div", {className: "info", textContent: "Np. wszystkie zrzuty ekranu do jednego folderu albo zdjęcia z WhatsAppa osobno."}), wiersz(przyc("Zmień reguły", oknoRegul))));
   t.append(sekcja("🔀 Podobne",
     pole("Jedna grupa na ekran (Enter — zatwierdź i następna, S — zostaw wszystkie)", lsCzytaj("kat_pod_jedna", "0") === "1",
          v => { if (an.jedna !== v) $("pod-jedna").click(); })));

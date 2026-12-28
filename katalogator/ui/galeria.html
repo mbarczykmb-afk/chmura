@@ -345,6 +345,19 @@ body.tryb-edycji .k:hover .ob .szyb{display:flex}
 .dlg .wiersz{display:flex;gap:6px} .dlg .wiersz input{flex:1}
 .dlg .przyc{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
 .dlg .znaczniki{display:flex;flex-wrap:wrap;gap:5px}.dlg .znaczniki button{font-size:12px;padding:3px 8px;border-radius:999px}
+/* dodatki: przegląd, liczby, film */
+.dod-liczby{display:flex;flex-wrap:wrap;gap:10px}.dod-liczby>div{flex:1 1 110px;background:var(--panel);border-radius:12px;padding:12px 14px;font-size:12.5px;color:var(--mut)}
+.dod-liczby b{display:block;font-size:21px;color:var(--fg);font-variant-numeric:tabular-nums}.dod-okno p{margin:0;font-size:13.5px}
+.dod-foldery{display:grid;gap:5px}.dod-foldery button{display:flex;gap:10px;text-align:left;border:0;border-radius:8px;padding:8px 10px;font:inherit;font-size:13px;color:inherit;cursor:pointer;
+  background:linear-gradient(90deg,color-mix(in srgb,var(--akc) 24%,transparent) var(--p),var(--panel) var(--p))}.dod-foldery span{flex:1;overflow-wrap:anywhere}.dod-foldery em{font-style:normal;white-space:nowrap;font-variant-numeric:tabular-nums}
+.dod-zdj{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px}.dod-zdj button{padding:0;border:0;background:var(--panel);border-radius:9px;overflow:hidden;aspect-ratio:4/3;cursor:pointer}.dod-zdj img{width:100%;height:100%;object-fit:cover;display:block}
+.dod-dwa{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}.dod-dwa figure{margin:0;font-size:12.5px}.dod-dwa video,.dod-film{width:100%;max-height:46vh;background:#000;border-radius:10px;display:block}.dod-dwa figcaption{padding-top:5px}
+.dod-okno progress{width:100%}.dod-okno .przyc{flex-wrap:wrap}.dod-guzik{align-self:center;color:var(--akc)}
+.przeg{position:fixed;inset:0;z-index:2100;background:var(--bg);display:flex;flex-direction:column;user-select:none;-webkit-user-select:none}
+.przeg-gora{display:flex;align-items:center;gap:10px;padding:10px 14px}.przeg-scena{flex:1;min-height:0;overflow:hidden;touch-action:pan-y;padding:0 12px;display:grid}.przeg-karta{position:relative;display:grid;place-items:center;min-height:0;min-width:0}
+.przeg-karta.leci{transition:transform .18s ease-in}.przeg-karta :is(img,video){max-width:100%;max-height:100%;min-height:0;border-radius:14px;object-fit:contain}
+.przeg-znak{position:absolute;top:18px;font-size:22px;font-weight:700;padding:6px 14px;border-radius:12px}.przeg-znak:empty{display:none}.przeg-znak.l{right:18px;background:#b91c1c;color:#fff}.przeg-znak.p{left:18px;background:#15803d;color:#fff}
+.przeg-dol{display:flex;gap:12px;padding:14px;justify-content:center}.przeg-dol button{flex:1;max-width:260px;min-height:52px;font-size:16px;border-radius:14px}
 #nzw-podglad{max-height:300px;overflow:auto;border:1px solid var(--lin);border-radius:8px;font-size:12.5px}
 #nzw-podglad table{width:100%;border-collapse:collapse} #nzw-podglad td{padding:4px 8px;border-bottom:1px solid var(--lin);word-break:break-all}
 #nzw-podglad td.zle{color:var(--blad)} #nzw-podglad td:first-child{color:var(--mut)}
@@ -540,6 +553,8 @@ header .znaczek{position:absolute;top:-6px;right:-6px;background:var(--akc);colo
       <button id="menu-wyslij" class="tylko-tel" hidden>📤 Wyślij zdjęcia do biblioteki</button>
       <label class="menu-cb" id="menu-ukr-w" hidden title="Zdjęcia z albumów oznaczonych 🙈 (np. „Praca”) nie pokazują się na osi czasu, mapie, w szukaniu ani na telefonie">
         <input type="checkbox" id="menu-ukr"> 🙈 Ukrywaj wybrane albumy</label>
+      <button id="menu-przeglad" hidden title="Zdjęcie po zdjęciu: w lewo do kosza, w prawo zostaje">👈 Szybki przegląd 👉</button>
+      <button id="menu-podsum" title="Ile zdjęć, jakie miejsca, najlepsze zdjęcia">📅 Podsumowanie miesiąca</button>
       <button id="menu-pokaz">▶ Pokaz slajdów</button>
       <button id="menu-pomoc" hidden title="Instrukcja Przeglądarki, skróty klawiszy (F1)">📖 Pomoc</button>
       <button id="pasek-schowaj" title="Więcej miejsca na zdjęcia — pasek wróci przyciskiem „▾ Narzędzia” w prawym górnym rogu">▴ Schowaj ten pasek</button>
@@ -669,6 +684,8 @@ header .znaczek{position:absolute;top:-6px;right:-6px;background:var(--akc);colo
   <button id="zz-por" title="Porównaj obok siebie (2–8 zdjęć) — wybierz najlepsze">🔀 Porównaj</button>
   <button id="zz-eksport" hidden title="Zapisz kopie w wybranym folderze: mniejsze, bez GPS, ze znakiem wodnym — np. do wysłania">📦 Eksport</button>
   <button id="zz-nazwy" hidden title="Zmień nazwy plików według wzorca (np. 2019-07-14_Hel_001.jpg) — z podglądem i „Cofnij”">✎ Nazwy</button>
+  <button id="zz-film" hidden title="Zrób film z zaznaczonych zdjęć, z przejściami i Twoją muzyką">🎬 Film</button>
+  <button id="zz-zmniejsz" hidden title="Zmniejsz zaznaczone filmy: podgląd jakości, oryginał do kosza programu">🗜 Zmniejsz</button>
   <button id="zz-zip" title="Pobierz zaznaczone jako ZIP (oryginały)">⬇ ZIP</button>
   <button id="zz-usun" title="Usuń zaznaczone (Delete) — do kosza programu, można cofnąć">🗑 Usuń</button>
   <button id="zz-koniec" title="Zakończ zaznaczanie (Esc)">✕</button>
@@ -789,6 +806,7 @@ Bez zaznaczenia: obok powstaje kopia „(edytowane)”."><input type="checkbox" 
 <script src="/ui/ikony.js"></script>
 <script src="/ui/aktywnosc.js"></script>
 <script src="/ui/galeria.js"></script>
+<script src="/ui/dodatki.js"></script>
 <script src="/ui/wyslij.js"></script>
 <script src="/ui/edytor.js"></script>
 <script src="/ui/porownanie.js"></script>

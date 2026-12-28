@@ -202,6 +202,10 @@ details.reczne summary{cursor:pointer;margin-bottom:6px}
 .ust-spis a.akt{color:var(--fg);box-shadow:inset 3px 0 0 var(--akc);background:var(--hover)}
 .ust-kol{display:flex;flex-direction:column;gap:30px;min-width:0}
 .ust-grupa{scroll-margin-top:12px}
+.nakladka>.okno.szer-reg{width:min(980px,94vw);height:auto;max-height:88vh;overflow:auto;display:flex;flex-direction:column;gap:12px}
+.przedpo{display:grid;grid-template-columns:1fr 1fr;gap:18px}.przedpo h3{margin:0 0 8px;font-size:15px}.pp{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:10px;background:var(--hover);margin-bottom:8px;font-size:13px;overflow-wrap:anywhere}
+.szer-reg .wiersz .glowny{flex:none;width:auto}.szer-reg .regula select{padding:7px;border-radius:8px;border:1px solid var(--lin);background:var(--panel);color:inherit;font:inherit;width:auto}
+.regula{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 0}.regula input[type=text]{flex:1 1 150px;min-width:0}
 .ust-grupa>h2{font-size:20px;margin:0 0 4px}
 .ust-grupa>.opis{margin:0 0 10px;color:var(--mut)}
 #strona-ust .ust{overflow:visible;padding-right:0}
@@ -931,6 +935,7 @@ body.zdalnie #zamknij,body.zdalnie #telefon-btn{display:none}
           <option value="bledy">⚠ Błędy</option><option value="dokumenty">📄 Dokumenty</option>
           <option value="nie_z_aparatu">❔ Nie z aparatu</option><option value="smieci">🗑 Śmieci</option></select>
         <button class="maly" id="plan-uwagi" title="Uwagi „do sprawdzenia” zebrane wg rodzaju — przyjmij cały rodzaj jednym kliknięciem">🔵 Uwagi hurtem</button>
+        <button class="maly" id="plan-reguly" title="Np. wszystkie zrzuty ekranu do jednego folderu">🧷 Własne reguły</button>
         <button class="maly" id="pelny-ekran" title="Ukryj lewą kolumnę">⤢ Pełny ekran</button>
       </div>
       <div class="edytor">
@@ -940,6 +945,7 @@ body.zdalnie #zamknij,body.zdalnie #telefon-btn{display:none}
             <b id="plan-folder"></b>
             <button class="maly" id="f-zmien" title="Zmień nazwę tego folderu w propozycji (gdy nazwa już istnieje — foldery się scalą)">✏ Zmień nazwę</button>
             <button class="maly" id="f-przenies" title="Przenieś cały folder w inne miejsce drzewa">Przenieś folder…</button>
+            <button class="maly" id="f-przedpo" title="Skąd przyjdą pliki i gdzie trafią, zanim cokolwiek się ruszy">🔁 Przed i po</button>
             <button class="maly" id="f-proba" title="Próba: uporządkuj najpierw tylko ten folder (z podfolderami) — sprawdzisz wynik, zanim ruszy całość">▶ Próba: tylko ten folder</button>
             <button class="maly" id="f-wyklucz" title="Pomiń: pliki z tego folderu nie zostaną skopiowane ani przeniesione — zostają tam, gdzie są">⛔ Pomiń</button>
             <button class="maly" id="f-przywroc" title="Cofnij pominięcie — pliki znowu zostaną uporządkowane">↩ Nie pomijaj</button>

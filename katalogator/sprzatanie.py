@@ -7,7 +7,7 @@ from __future__ import annotations
 import os
 import sqlite3
 
-from . import duplikaty, kategorie
+from . import duplikaty, kategorie, odzyskane
 from .skaner import Przerwano
 
 
@@ -175,6 +175,7 @@ def usun_odlozone(db: sqlite3.Connection, korzenie: list[str], kategorie_: list[
     db.commit()
     if postep:
         postep("gotowe", usuniete, wszystkie, bajty)
+    odzyskane.dodaj(bajty)
     return {"usuniete": usuniete, "bajty": bajty, "bledy": bledy[:50]}
 
 
@@ -269,6 +270,7 @@ def usun_partie(db: sqlite3.Connection, partia: int, postep=None, przerwij=None)
             f = os.path.dirname(f)
     if postep:
         postep("gotowe", usuniete, len(ops), bajty)
+    odzyskane.dodaj(bajty)
     return {"usuniete": usuniete, "bajty": bajty, "bledy": bledy[:50]}
 
 

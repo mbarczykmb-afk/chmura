@@ -173,7 +173,7 @@ function tip(el, n, opis) {
 async function wczytajPliki(wiecej = false) {
   const od = wiecej ? g.pliki.length : 0, z = g.zrodlo;
   const r = z.typ === "szukaj" ? await api("/api/g/szukaj", {q: z.q, od, ile: 200})
-    : z.typ === "kolekcja" ? await api("/api/g/kolekcja", {typ: z.kol, album: z.album || 0, od, ile: 200})
+    : z.typ === "kolekcja" ? await api("/api/g/kolekcja", {typ: z.kol, album: z.album || 0, kat: z.kat || "", od, ile: 200})
     : z.typ === "po-skanie" ? await api("/api/g/po-skanie", {kat: z.kat, od, ile: 200})
     : z.typ === "raw" ? await api("/api/g/raw", {od, ile: 200})
     : z.typ === "osoba" ? await api("/api/g/osoba", {id: z.osoba, od, ile: 200})
@@ -192,7 +192,8 @@ async function wczytajPliki(wiecej = false) {
   const bylo = wiecej ? g.pliki.length : 0;
   if (!wiecej) { g.zazn.clear(); g.ostatnioZazn = -1; }
   g.pliki = wiecej ? g.pliki.concat(r.pliki) : r.pliki; g.razem = r.razem;
-  if (r.opis !== undefined) z.opis = r.opis;
+  if (r.kategorie) { z.kategorie = r.kategorie; z.bajty = r.bajty; }
+  if (r.opis !== undefined && !z.zapisane) z.opis = r.opis;
   if (r.nazwa) z.nazwa = r.nazwa;
   if (z.typ === "dzien") { z.md = r.md; z.lata = r.lata; z.najblizszy = r.najblizszy; }
   if (z.typ === "miejsce") z.lata = r.lata;
@@ -255,7 +256,7 @@ function rysujSiatke(odIndeksu = 0) {  // odIndeksu > 0: dopisujemy tylko nowe (
     const op = document.createElement("div"); op.className = "op";
     op.innerHTML = "<div></div><div class='m'></div>";
     op.children[0].textContent = p.nazwa;
-    op.children[1].textContent = dataTxt(p.data) + (p.lat != null ? " · 📍" : "");
+    op.children[1].textContent = (g.zrodlo.kol === "najwieksze" ? rozmiarTxt(p.rozmiar) + " · " : "") + dataTxt(p.data) + (p.lat != null ? " · 📍" : "");
     k.append(ob, op);
     k.onclick = e => {
       if (g.dlugie) { g.dlugie = false; return; }  // po przytrzymaniu palcem (zaznaczenie) — bez otwierania
@@ -309,7 +310,7 @@ function odswiezZazn() {
   $("zz-ed").hidden = !MOZE_USUWAC || !trybEdycji();
   $("zz-eksport").hidden = $("zz-nazwy").hidden = !W_PROGRAMIE;
   const zdj = wyb.filter(p => p.rodzaj === "zdjecie").length;
-  $("zz-por").hidden = zdj < 2;
+  $("zz-por").hidden = zdj < 2; $("zz-film").hidden = !MOZE_USUWAC || n < 2; $("zz-zmniejsz").hidden = !MOZE_USUWAC || !wyb.some(p => p.rodzaj === "film");
   $("zz-dok").hidden = !W_PROGRAMIE || !wyb.some(p => p.rodzaj === "zdjecie");
   $("zz-album").hidden = !W_PROGRAMIE;
   $("zz-z-albumu").hidden = !(W_PROGRAMIE && g.zrodlo.typ === "kolekcja" && g.zrodlo.kol === "album");
@@ -1048,7 +1049,9 @@ function rysujFiltr() {
   } else if (g.widok === "os" && z.typ === "szukaj") {
     f.append(znacznik("🔍 " + (z.opis || z.q), () => { $("szukaj").value = ""; widok("os"); }, "Wyczyść szukanie"), inf(ile(g.razem)));
     const p = pokaz(); if (p) f.append(p);
-    if (W_PROGRAMIE && g.razem) f.append(przycisk("＋ Zapisz jako album", () => zapiszJakoAlbum(z.opis || z.q), "Nowy album z wynikami (do 5000)"));
+    if (z.zapisane) f.append(przycisk("🗑 Usuń ten album", async () => { if (await oknoTak(`Usunąć album „${z.opis}”?\n\nZdjęcia zostają na dysku.`)) { await post("/api/g/szukanie/usun", {id: z.zapisane}); widok("kolekcje"); } }));
+    else if (MOZE_USUWAC) f.append(przycisk("🔎 Zapisz, niech się uzupełnia", () => zapiszSzukanie(z), "Album, do którego nowe pasujące zdjęcia trafiają same"));
+    if (W_PROGRAMIE && g.razem) f.append(przycisk("＋ Zapisz jako album", () => zapiszJakoAlbum(z.opis || z.q), "Nowy album z wynikami (do 5000), bez późniejszych zmian"));
   } else if (g.widok === "os" && z.typ === "po-skanie") {
     f.append(znacznik(z.nazwa || "Dograne", () => { $("szukaj").value = ""; widok("os"); }, "Wróć do osi czasu"), inf(ile(g.razem)));
     const p = pokaz(); if (p) f.append(p);
@@ -1078,11 +1081,12 @@ function rysujFiltr() {
     if (d.bez_pary) f.append(inf(`Bez gotowego zdjęcia: ${plikow(d.bez_pary)} (${rozmiarTxt(d.bez_pary_bajty)}). Tych nie ruszam — to jedyne wersje.`));
   } else if (g.widok === "os" && z.typ === "kolekcja") {
     f.append(przycisk("← Kolekcje", () => widok("kolekcje")));
-    const t = document.createElement("span"); t.className = "tyt"; t.textContent = z.nazwa || ""; f.append(t, inf(ile(g.razem)));
+    const t = document.createElement("span"); t.className = "tyt"; t.textContent = z.nazwa || ""; f.append(t, inf(ile(g.razem) + (z.bajty ? ` · ${rozmiarTxt(z.bajty)}` : "")));
+    if (z.kol === "papiery" || z.kol === "najwieksze") filtrDodatkow(f, z, inf);
     const p = pokaz(); if (p) f.append(p);
-    if (g.razem) f.append(przycisk("⬇ ZIP", () => z.kol === "album" ? pobierzZip({album: z.album}) : pobierzZip({ids: g.pliki.map(x => x.id)}),
+    if (g.razem && z.kol !== "najwieksze") f.append(przycisk("⬇ ZIP", () => z.kol === "album" ? pobierzZip({album: z.album}) : pobierzZip({ids: g.pliki.map(x => x.id)}),
                                    "Pobierz cały album jako ZIP (oryginały)"));
-    if (W_PROGRAMIE && z.kol === "album") f.append(przycisk(z.udostepniony ? "🔗 Udostępniony" : "🔗 Udostępnij",
+    if (MOZE_USUWAC && z.kol === "album") f.append(przycisk(z.udostepniony ? "🔗 Udostępniony" : "🔗 Udostępnij",
       () => udostepnij(z), "Link do tego albumu dla rodziny — bez PIN-u, tylko oglądanie i pobieranie", z.udostepniony ? "akt" : ""));
     if (W_PROGRAMIE && z.kol === "album") f.append(przycisk(z.ukryty ? "👁 Pokazuj w Przeglądarce" : "🙈 Ukryj w Przeglądarce", async () => {
       const w = await post("/api/g/album/ukryj", {album: z.album, tak: !z.ukryty}); z.ukryty = w.ukryty; rysujFiltr(); g.punkty = null; g.przeladuj = true;
@@ -1187,7 +1191,7 @@ async function rysujKolekcje() {
     if (okladka) { const im = new Image(); im.src = miniatura(okladka, false); im.alt = ""; ob.append(im); }
     const op = document.createElement("div"); op.className = "op"; op.innerHTML = "<div></div><div class='m'></div>";
     op.children[0].textContent = nazwa; op.children[1].textContent = n === null ? "" : liczbaZdjec(n);
-    k.append(ob, op); k.onclick = klik; s.append(k);
+    k.append(ob, op); k.onclick = klik; s.append(k); return k;
   };
   kafel("⭐", "Ulubione", r.ulubione.n, r.ulubione.okladka, () => pokazWyniki({typ: "kolekcja", kol: "ulubione"}));
   api("/api/g/raw", {ile: 1}).then(w => {   // 📷 surowe pliki, które mają gotowe zdjęcie — ile zajmują miejsca
@@ -1196,11 +1200,11 @@ async function rysujKolekcje() {
     const n = s.querySelector(".nowy"); if (n) s.append(n);
   }).catch(() => {});
   for (const a of r.albumy) kafel("🗂", a.nazwa, a.n, a.okladka, () => pokazWyniki({typ: "kolekcja", kol: "album", album: a.id, nazwa: a.nazwa, udostepniony: a.udostepniony, ukryty: a.ukryty}), a.ukryty ? "ukryty" : "");
+  kafleDodatkow(r, kafel);
   if (W_PROGRAMIE) kafel("＋", "Nowy album", null, null, async () => {
     const n = await oknoWpisz("Nazwa nowego albumu:", "Wakacje " + new Date().getFullYear()); if (!n) return;
     await post("/api/g/album/nowy", {nazwa: n, ids: []}); rysujKolekcje();
   }, "nowy");
-  if (!W_PROGRAMIE && !r.albumy.length && !r.ulubione.n) s.innerHTML = '<div class="pusto">Brak ulubionych i albumów — tworzy się je w programie na komputerze.</div>';
 }
 
 // ---------- 👤 osoby: twarze z dysków, grupowane w osoby (wykrywanie w tle, na tym komputerze) ----------
@@ -1439,14 +1443,15 @@ $("edycja-btn").onclick = () => {
 $("edycja-zast-cb").onchange = () => { $("zz-zastap").checked = $("edycja-zast-cb").checked; $("zz-zastap").onchange && $("zz-zastap").onchange(); };
 
 // 🔗 udostępnianie albumu: link przez serwer telefonu (sieć domowa / Tailscale), bez PIN-u, tylko ten album
-async function udostepnij(z, wlacz = true) {
+async function udostepnij(z, wlacz = true, dni) {
   let w;
-  try { w = await post("/api/g/album/udostepnij", {album: z.album, wlacz}); } catch (e) { oknoInfo(e.message); return; }
+  try { w = await post("/api/g/album/udostepnij", {album: z.album, wlacz, ...(dni === undefined ? {} : {dni})}); } catch (e) { oknoInfo(e.message); return; }
   z.udostepniony = !!w.token; rysujFiltr();
   if (!w.token) { $("udo").hidden = true; toastG("🔗 Link do albumu wyłączony — przestał działać."); return; }
   const t = $("udo-tresc"); t.replaceChildren();
   const adr = (w.adresy || [])[0];
-  if (!adr) {
+  if (!adr && !W_PROGRAMIE) t.textContent = "Na komputerze włącz udostępnianie na telefon.";
+  else if (!adr) {
     t.innerHTML = `<p>Link jest gotowy, ale zadziała dopiero po włączeniu <b>📱 Na telefon</b> (menu ⋯) — album
       jest udostępniany przez ten sam serwer co telefon.</p>`;
     t.append(przycisk("📱 Włącz teraz", async () => { $("udo").hidden = true; await telefon(true); udostepnij(z); }, "", "akt"));
@@ -1459,6 +1464,10 @@ async function udostepnij(z, wlacz = true) {
       <li>Działa w Twojej sieci domowej oraz dla osób w Twoim <b>Tailscale</b> (adresy 100.…: <span id="udo-inne"></span>) —
       rodzinie spoza domu udostępnij komputer w Tailscale (Share…) albo wyślij ZIP.</li>
       <li>Dopóki komputer jest włączony i działa „📱 Na telefon”.</li></ul>`;
+    const waz = document.createElement("select"); waz.id = "udo-dni"; waz.setAttribute("aria-label", "Jak długo link ma działać");
+    const opis = w.waznosc ? `Działa do ${new Date(w.waznosc * 1000).toLocaleDateString("pl-PL", {day: "numeric", month: "long", year: "numeric"})}` : "Działa bez końca";
+    for (const [v, x] of [["", opis], [1, "Ważny 1 dzień"], [7, "Ważny 7 dni"], [30, "Ważny 30 dni"], [90, "Ważny 3 miesiące"], [0, "Bez końca"]]) waz.append(new Option(x, v));
+    waz.onchange = () => { if (waz.value !== "") udostepnij(z, true, +waz.value); }; $("udo-kopiuj").after(" ", waz);
     $("udo-nazwa").textContent = z.nazwa || ""; $("udo-adr").textContent = adr;
     $("udo-inne").textContent = w.adresy.slice(1).join(", ") || "—";
     $("udo-kopiuj").onclick = async () => {

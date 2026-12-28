@@ -1138,9 +1138,11 @@ class Galeria:
                               "udostepniony": bool(t), "waznosc": t[1] if t else None, "ukryty": bool(a["ukryty"])})
             u = db.execute(f"""SELECT COUNT(*) n, MIN(rowid) okladka FROM pliki WHERE rodzaj IN ('zdjecie','film')
                                AND sciezka IN (SELECT sciezka FROM g_ulubione) {w}""", arg).fetchone()
+            from . import dodatki
+            szukania = dodatki.szukania(db)
         finally:
             db.close()
-        return {"albumy": wynik, "ulubione": {"n": u["n"], "okladka": u["okladka"]}, "ukrywanie": wl,
+        return {"szukania": szukania, "albumy": wynik, "ulubione": {"n": u["n"], "okladka": u["okladka"]}, "ukrywanie": wl,
                 "ukrytych": len(ukryte)}
 
     def album_nowy(self, nazwa: str, ids=()) -> dict:
@@ -1256,7 +1258,10 @@ class Galeria:
         finally:
             db.close()
 
-    def kolekcja(self, typ: str, album: int = 0, od: int = 0, ile: int = 200) -> dict:
+    def kolekcja(self, typ: str, album: int = 0, od: int = 0, ile: int = 200, kat: str = "") -> dict:
+        if typ in ("najwieksze", "papiery"):
+            from . import dodatki
+            return dodatki.lista(self, typ, kat, od, ile)
         w, arg = self._warunek()
         if typ == "ulubione":
             pod, a, nazwa = "SELECT sciezka FROM g_ulubione", [], "⭐ Ulubione"
@@ -1975,9 +1980,20 @@ def obsluz_api(g: Galeria, sciezka: str, q: dict, okno: bool = False):
     if sciezka == "/api/g/raw":
         return g.raw(i("od"), min(i("ile", 200), 500)), None
     if sciezka == "/api/g/kolekcja":
-        return g.kolekcja(q.get("typ", [""])[0], i("album"), i("od"), min(i("ile", 200), 500)), None
+        return g.kolekcja(q.get("typ", [""])[0], i("album"), i("od"), min(i("ile", 200), 500), q.get("kat", [""])[0]), None
     if sciezka == "/api/g/mapa":
         return g.mapa(), None
+    if sciezka in ("/api/g/zjadacze", "/api/g/podsumowanie", "/api/g/zadanie", "/api/g/film-probka", "/api/g/film-gotowy"):
+        from . import dodatki
+        if sciezka == "/api/g/zjadacze":
+            return dodatki.zjadacze(g), None
+        if sciezka == "/api/g/podsumowanie":   # wyprawy tylko w oknie programu — z telefonu wymagają osobnej zgody
+            return dodatki.podsumowanie(g, q.get("m", [""])[0], okno), None
+        if sciezka == "/api/g/zadanie":
+            return dodatki.zadanie(), None
+        if sciezka == "/api/g/film-gotowy":
+            return "film", dodatki.gotowy(q.get("k", [""])[0])
+        return "film", dodatki.probka_sciezka(g, i("id"), q.get("j", [""])[0])
     if sciezka == "/api/g/serie":
         return g.serie(i("od"), min(i("ile", 120), 500)), None
     if sciezka == "/api/g/tagi":
@@ -2049,6 +2065,22 @@ def obsluz_post(g: Galeria, sciezka: str, dane: dict) -> dict | None:
         return g.ocen(ids, None if ocena is None else int(ocena), dane.get("dodaj") or [], dane.get("usun") or [])
     if sciezka == "/api/g/album/nowy":
         return g.album_nowy(str(dane.get("nazwa", "")), ids)
+    if sciezka in ("/api/g/szukanie/zapisz", "/api/g/szukanie/usun", "/api/g/zadanie/przerwij", "/api/g/film-probka", "/api/g/film-zmniejsz",
+                   "/api/g/film-zmniejsz/cofnij"):
+        from . import dodatki
+        if sciezka == "/api/g/szukanie/zapisz":
+            return dodatki.szukanie_zapisz(g, str(dane.get("nazwa") or ""), str(dane.get("q") or ""))
+        if sciezka == "/api/g/szukanie/usun":
+            return dodatki.szukanie_usun(g, int(dane.get("id") or 0))
+        if sciezka == "/api/g/zadanie/przerwij":
+            dodatki.przerwij()
+            return {"ok": True}
+        if sciezka == "/api/g/film-probka":
+            return dodatki.probka(g, int(dane.get("id") or 0), str(dane.get("jakosc") or "wysoka"))
+        if sciezka == "/api/g/film-zmniejsz":
+            return dodatki.zmniejsz(g, ids, str(dane.get("jakosc") or ""))
+        w = [g.edytuj_cofnij(int(x.get("id") or 0), int(x.get("partia") or 0), str(x.get("sciezka") or "")) for x in (dane.get("filmy") or [])[:200] if isinstance(x, dict)]
+        return {"przywrocone": sum(1 for x in w if "blad" not in x), "bledy": [x["blad"] for x in w if "blad" in x]}
     if sciezka == "/api/g/album/dodaj":
         return g.album_dodaj(int(dane.get("album") or 0), ids)
     if sciezka == "/api/g/album/usun-pliki":
