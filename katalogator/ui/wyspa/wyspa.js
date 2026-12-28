@@ -38,13 +38,53 @@ $("podglad").onclick = e => { if (e.target.tagName !== "A") $("podglad").hidden 
 document.addEventListener("keydown", e => { if (e.key !== "Escape") return; if (!$("podglad").hidden) $("podglad").hidden = true; else if (st.szlak || st.miejsce) wroc(); });
 const duze = z => z[3] ? mini(z) : url("/api/g/podglad", {id: z[0], z: st.d.zbior});
 
+// ---------- autobusy, kamery, morze, odznaki, GPX ----------
+const autobus = (lat, lon) => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=transit`;
+function linkiWyspy() {
+  const l = st.d.linki, w = x => el("a", {className: "karta", href: x.url, target: "_blank", rel: "noopener", style: "text-decoration:none;color:inherit"}, el("b", {textContent: x.nazwa + " ↗"}), el("div", {className: "mut maly", textContent: x.opis}));
+  return el("details", {className: "karta"}, el("summary", {}, el("b", {textContent: "Kamery na żywo i autobusy"})), el("h3", {textContent: "Kamery na żywo"}), ...l.kamery.map(w), el("h3", {textContent: "Rozkłady jazdy"}), ...l.autobusy.map(w));
+}
+// prognoza morza na 5 dni (Open-Meteo): te same progi co w aplikacji
+const stanMorza = (fala, porywy) => fala >= 1.5 ? ["Wysokie fale, nie wchodź do wody", "zle"] : fala >= 1 ? ["Wyraźne fale, uważaj z dziećmi", "uw"] : porywy >= 50 ? ["Silny wiatr", "uw"] : fala >= .5 ? ["Lekkie fale", "ok"] : ["Spokojne morze", "ok"];
+function morze(m) {
+  const w = el("div", {}, el("h3", {textContent: "Morze i wiatr"}), el("p", {className: "mut maly", textContent: "Pobieram prognozę…"})), wsp = `latitude=${m.lat}&longitude=${m.lon}&timezone=auto&forecast_days=5`;
+  const j = async u => { const r = await fetch(u); if (!r.ok) throw new Error(r.status); return r.json(); };
+  Promise.all([j(`https://marine-api.open-meteo.com/v1/marine?${wsp}&daily=wave_height_max&hourly=sea_surface_temperature`), j(`https://api.open-meteo.com/v1/forecast?${wsp}&daily=wind_speed_10m_max,wind_gusts_10m_max,uv_index_max,temperature_2m_max`)]).then(([a, b]) => {
+    const woda = i => a.hourly.sea_surface_temperature[i * 24 + 12];
+    w.lastChild.replaceWith(el("div", {}, ...a.daily.time.map((d, i) => { const f = a.daily.wave_height_max[i], g = b.daily.wind_gusts_10m_max[i]; if (f == null) return null; const [t, k] = stanMorza(f, g);
+      return el("div", {className: "etap"}, el("b", {textContent: `${dzienPL(d)} `}), el("span", {className: "zn " + k, textContent: t}), el("div", {className: "mut maly", textContent: [`fale do ${f.toLocaleString("pl-PL", {maximumFractionDigits: 1})} m`, woda(i) != null && `woda ${Math.round(woda(i))}°C`, `wiatr do ${Math.round(b.daily.wind_speed_10m_max[i])} km/h`, `UV ${Math.round(b.daily.uv_index_max[i])}`].filter(Boolean).join(" · ")})); }),
+      el("p", {className: "mut maly", textContent: "Prognoza Open-Meteo dla otwartego morza. W osłoniętej zatoce bywa spokojniej. Na plaży liczy się flaga ratownika."})));
+  }).catch(() => { w.lastChild.textContent = "Nie udało się pobrać prognozy morza."; });
+  return w;
+}
+function odznakaStan(o) {   // jak Odznaki.kt
+  const l = wszystkie().filter(przebyty);
+  return {szlaki: () => l.length, km: () => Math.floor(l.reduce((s, x) => s + kmRazem(x), 0)), trudne: () => l.filter(s => s.trudnosc === 3).length, rower: () => l.filter(s => s.rodzaj === "rower").length, trail: () => l.filter(s => s.rodzaj === "trail").length,
+    wysokosc: () => Math.max(0, ...l.flatMap(s => (s.profil || []).map(p => p[1]))), zbior: () => l.filter(s => o.lista.includes(s.id)).length}[o.typ]();
+}
+function odznaki() {
+  const l = st.d.linki.odznaki.map(o => [o, odznakaStan(o)]), ma = l.filter(([o, n]) => n >= o.prog);
+  return el("details", {className: "karta", open: ma.length > 0}, el("summary", {}, el("b", {textContent: `Odznaki: ${ma.length} z ${l.length}`})), el("div", {className: "odznaki"}, l.map(([o, n]) => { const jest = n >= o.prog;
+    return el("div", {className: "odznaka" + (jest ? " ma" : ""), title: o.opis}, el("i", {style: `--p:${Math.min(100, n / o.prog * 100)}%`}), el("b", {textContent: o.nazwa}), el("small", {textContent: jest ? "Zdobyta" : `${o.opis} (${n.toLocaleString("pl-PL")} z ${o.prog.toLocaleString("pl-PL")})`})); })));
+}
+function gpx(s) {
+  const x = t => String(t).replace(/[<>&"']/g, c => `&#${c.charCodeAt(0)};`), p = s.profil || [], R = 111195; let m = 0, k = 0, poprz = null;
+  const wys = d => { if (p.length < 2) return ""; while (k < p.length - 2 && p[k + 1][0] < d) k++; const [a, b] = [p[k], p[k + 1]], q = Math.min(1, Math.max(0, (d - a[0]) / ((b[0] - a[0]) || 1))); return `<ele>${(a[1] + (b[1] - a[1]) * q).toFixed(0)}</ele>`; };
+  const seg = (s.warianty ? s.linie.slice(0, 1) : s.linie).map(o => "<trkseg>" + o.map(q => { if (poprz) m += Math.hypot(q[0] - poprz[0], (q[1] - poprz[1]) * Math.cos((q[0] + poprz[0]) / 2 * Math.PI / 180)) * R; poprz = q; return `<trkpt lat="${q[0].toFixed(5)}" lon="${q[1].toFixed(5)}">${wys(m)}</trkpt>`; }).join("") + "</trkseg>").join("");
+  const n = `${s.ref ? s.ref + " " : ""}${s.nazwa}`, t = `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Katalogator" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>${x(n)}</name>${seg}</trk></gpx>`;
+  const a = el("a", {href: URL.createObjectURL(new Blob([t], {type: "application/gpx+xml"})), download: n.replace(/[^\p{L}\p{N} _-]/gu, "") + ".gpx"}); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); dymek("Zapisano GPX. W Garmin Connect: Trening i planowanie → Kursy → Importuj.");
+}
+// szlaki z planu, które IFCN zamknął
+const zamkniete = w => w.dni.filter(d => d.data >= new Date().toLocaleDateString("sv")).flatMap(d => d.przystanki.filter(x => x.rodzaj === "szlak").map(x => wszystkie().find(s => s.id === x.id)).filter(s => s && s.otwarty === false).map(s => [d, s]));
+const ostrzezenieZ = w => { const z = zamkniete(w); return z.length ? el("p", {className: "uwaga", role: "alert"}, el("b", {textContent: "Zamknięte szlaki w planie: "}), z.map(([d, s]) => `${s.ref || s.nazwa} (${dzienPL(d.data)})`).join(", ") + ". Zamień je przed wyjazdem.") : ""; };
+
 // ---------- znaczenie przejścia (jak w aplikacji) ----------
 const przebyty = s => ["slad", "recznie"].includes(s.przejscie.dowod), prawdop = s => ["zdjecia", "marsz"].includes(s.przejscie.dowod);
 const kmRazem = s => s.tamIzPowrotem ? s.km * 2 : s.km;
 const wszystkie = () => [...st.d.pr, ...st.d.inne];
 function znaczki(s) {
   const w = [], zn = (t, k) => w.push(el("span", {className: "zn " + k, textContent: t}));
-  if (s.rodzaj) zn(s.rodzaj === "trail" ? "Trail" : "Pieszo", s.rodzaj === "trail" ? "uw" : "ok");
+  if (s.rodzaj) zn({trail: "Trail", rower: "Rower"}[s.rodzaj] || "Pieszo", s.rodzaj === "pieszy" ? "ok" : "uw");
   if (MADERA && s.ref) { zn(!s.otwarty ? "Zamknięty" : s.uwaga ? "Otwarty – uwagi" : "Otwarty", !s.otwarty ? "zle" : s.uwaga ? "uw" : "ok"); zn(s.platny ? (s.ref === "PR 1" ? "10,50 €" : "4,50 €") : "Bezpłatny", ""); }
   if (s.oplata) zn("Zasady wstępu", "");
   if (przebyty(s)) zn("✓ Przebyty", "by"); else if (prawdop(s)) zn("Prawdopodobnie przebyty", "by"); else if (s.przejscie.dowod === "czesciowo") zn(`Częściowo ${Math.round(s.przejscie.pokrycie * 100)}%`, "by");
@@ -60,7 +100,7 @@ podklad["Topograficzna"].addTo(mapa); L.control.layers(podklad, null, {position:
 const WYSPA = MADERA ? [[32.62, -17.27], [32.88, -16.65]] : [[39.28, 2.34], [39.95, 3.46]]; mapa.fitBounds(WYSPA);
 let warstwa = L.layerGroup().addTo(mapa);
 new ResizeObserver(() => mapa.invalidateSize()).observe($("mapa"));
-const kolorSzlaku = s => przebyty(s) ? "#7c3aed" : MADERA && s.ref && !s.otwarty ? "#dc2626" : s.rodzaj === "trail" ? "#e8743b" : MADERA ? "#1f6b45" : "#0e6a8a";
+const kolorSzlaku = s => przebyty(s) ? "#7c3aed" : MADERA && s.ref && !s.otwarty ? "#dc2626" : s.rodzaj === "rower" ? "#be185d" : s.rodzaj === "trail" ? "#e8743b" : MADERA ? "#1f6b45" : "#0e6a8a";
 function rysujMape(warstwy, zakres) {
   wskaz(null); warstwa.remove(); warstwa = L.layerGroup(warstwy).addTo(mapa);
   if (zakres) { const g = L.featureGroup(warstwy.filter(x => x.getBounds || x.getLatLng)); if (g.getLayers().length) mapa.fitBounds(g.getBounds().pad(.12), {maxZoom: 15}); }
@@ -101,9 +141,9 @@ function kartaSzlaku(s) {
     znaczki(s), s.przejscie.daty.length && (przebyty(s) || prawdop(s)) ? el("div", {className: "mut maly", textContent: s.przejscie.daty.slice(0, 4).map(data).join(" · ")}) : null);
 }
 function listaSzlakow() {
-  const F = [["", "Wszystkie"], ...(MADERA ? [["otwarte", "Otwarte"]] : [["pieszy", "Piesze"], ["trail", "Trail"]]), ["nowe", "Do przejścia"], ["latwe", "Łatwe"], ["krotkie", "Do 2 godzin"], ["inne", MADERA ? "Inne trasy" : "GR 221 i inne"]];
-  const f = st.filtr, l = (f === "inne" ? st.d.inne : st.d.pr).filter(s => (!st.q || pasuje(s.ref || "", s.nazwa, s.start || "", s.meta || "", s.opis || "")) &&
-    (f === "otwarte" ? s.otwarty : f === "pieszy" || f === "trail" ? s.rodzaj === f : f === "nowe" ? !przebyty(s) : f === "latwe" ? s.trudnosc === 1 : f === "krotkie" ? s.czasMin <= 120 : true));
+  const F = [["", "Wszystkie"], ...(MADERA ? [["otwarte", "Otwarte"]] : [["pieszy", "Piesze"], ["trail", "Trail"], ["rower", "Rowerem"]]), ["nowe", "Do przejścia"], ["latwe", "Łatwe"], ["krotkie", "Do 2 godzin"], ["inne", MADERA ? "Inne trasy" : "GR 221 i inne"]];
+  const f = st.filtr, l = (f === "inne" ? st.d.inne.filter(s => s.rodzaj !== "rower") : f === "rower" ? st.d.inne : st.d.pr).filter(s => (!st.q || pasuje(s.ref || "", s.nazwa, s.start || "", s.meta || "", s.opis || "")) &&
+    (f === "otwarte" ? s.otwarty : f === "pieszy" || f === "trail" || f === "rower" ? s.rodzaj === f : f === "nowe" ? !przebyty(s) : f === "latwe" ? s.trudnosc === 1 : f === "krotkie" ? s.czasMin <= 120 : true));
   lewy.replaceChildren(szukajka("Szukaj szlaku lub miejsca", listaSzlakow), filtry(F, listaSzlakow),
     el("div", {className: "stan"}, el("span", {textContent: lp(l.length, "szlak", "szlaki", "szlaków") + (MADERA ? ` · status IFCN: ${st.d.status}` : "")}), MADERA && el("button", {className: "link", textContent: "Odśwież status", onclick: e => odswiezStatus(e.target)})),
     ...(l.length ? l.map(kartaSzlaku) : [el("div", {className: "pusto", textContent: "Nic nie pasuje do tych filtrów."})]));
@@ -116,7 +156,7 @@ async function odswiezStatus(b) {
 }
 function listaPrzebytych() {
   const l = wszystkie().filter(przebyty), p = wszystkie().filter(prawdop), pr = l.filter(s => s.ref);
-  lewy.replaceChildren(el("p", {}, el("b", {textContent: `${pr.length} z ${st.d.pr.length} ${MADERA ? "szlaków PR" : "tras"}`}), st.d.wyprawy.length ? ` · ${lp(st.d.wyprawy.length, "wyjazd", "wyjazdy", "wyjazdów")}: ${st.d.wyprawy.map(w => `${w.tytul} (${w.od.slice(0, 4)})`).join(", ")}` : ""),
+  lewy.replaceChildren(odznaki(), el("p", {}, el("b", {textContent: `${pr.length} z ${st.d.pr.length} ${MADERA ? "szlaków PR" : "tras"}`}), st.d.wyprawy.length ? ` · ${lp(st.d.wyprawy.length, "wyjazd", "wyjazdy", "wyjazdów")}: ${st.d.wyprawy.map(w => `${w.tytul} (${w.od.slice(0, 4)})`).join(", ")}` : ""),
     ...(l.length ? [el("h3", {textContent: "Przebyte"}), ...l.map(kartaSzlaku)] : []), ...(p.length ? [el("h3", {textContent: "Prawdopodobnie przebyte"}), el("p", {className: "mut maly", textContent: "Wskazują na to zdjęcia albo oś czasu, ale nie ma śladu GPS. Otwórz szlak i potwierdź."}), ...p.map(kartaSzlaku)] : []),
     !l.length && !p.length ? el("div", {className: "pusto", textContent: "Tu pojawią się Twoje szlaki. Po powrocie z trasy oznacz ją jako przebytą albo dograj ślad GPS w Podróżach."}) : null);
   rysujMape([...l, ...p].map(s => linia(s)), l.length + p.length > 0);
@@ -145,9 +185,9 @@ async function otworzSzlak(id) {
   lewy.replaceChildren(el("button", {className: "link", textContent: "← Wróć do listy", onclick: wroc}), s.ref ? el("div", {className: "nr", textContent: s.ref}) : "", el("h2", {textContent: s.nazwa}),
     s.start ? el("div", {className: "mut", textContent: `${s.start} → ${s.meta}`}) : "", znaczki(s),
     el("div", {className: "liczby"}, el("div", {}, el("b", {textContent: km(kmRazem(s))}), el("span", {className: "mut maly", textContent: s.petla ? "pętla" : s.tamIzPowrotem ? "tam i z powrotem" : "w jedną stronę"})),
-      el("div", {}, el("b", {textContent: s.czasMin ? czas(s.czasMin) : "–"}), el("span", {className: "mut maly", textContent: s.rodzaj === "trail" ? "czas biegu" : "czas przejścia"})),
+      el("div", {}, el("b", {textContent: s.czasMin ? czas(s.czasMin) : "–"}), el("span", {className: "mut maly", textContent: s.rodzaj === "trail" ? "czas biegu" : s.rodzaj === "rower" ? "czas przejazdu" : "czas przejścia"})),
       el("div", {}, el("b", {textContent: ["–", "łatwy", "średni", "trudny"][s.trudnosc || 0]}), el("span", {className: "mut maly", textContent: s.przewyzszenie ? `+${s.przewyzszenie} m podejść` : "trudność"}))),
-    el("div", {className: "przyc"}, start && el("a", {className: "pr gl", textContent: "Dojazd ↗", href: nawiguj(start.lat, start.lon), target: "_blank", rel: "noopener"}), doPlanu("szlak", s.id), MADERA && s.platny && el("a", {className: "pr", textContent: "Zarezerwuj ↗", href: "https://simplifica.madeira.gov.pt/services/78-82-259", target: "_blank", rel: "noopener"})),
+    el("div", {className: "przyc"}, start && el("a", {className: "pr gl", textContent: "Dojazd ↗", href: nawiguj(start.lat, start.lon), target: "_blank", rel: "noopener"}), doPlanu("szlak", s.id), start && el("a", {className: "pr", textContent: "Autobusem ↗", href: autobus(start.lat, start.lon), target: "_blank", rel: "noopener"}), s.linie[0] && el("button", {className: "pr", textContent: "Na zegarek (GPX)", title: "Plik GPX: Garmin Connect → Trening i planowanie → Kursy → Importuj", onclick: () => gpx(s)}), MADERA && s.platny && el("a", {className: "pr", textContent: "Zarezerwuj ↗", href: "https://simplifica.madeira.gov.pt/services/78-82-259", target: "_blank", rel: "noopener"})),
     ...[s.opis && el("p", {textContent: s.opis}), s.rady && el("p", {className: "mut", textContent: s.rady}), s.uwaga && el("p", {}, el("b", {textContent: "Uwagi IFCN: "}), s.uwaga), s.dojscie && el("p", {}, el("b", {textContent: "Dojście: "}), s.dojscie), s.oplata && el("p", {}, el("b", {textContent: "Wstęp: "}), s.oplata)].filter(Boolean),
     el("h3", {textContent: "Twoje przejście"}), el("p", {className: "maly", textContent: {slad: "Rozpoznany ze śladu GPS.", recznie: "Oznaczony przez Ciebie.", czesciowo: `Ślad GPS pokrywa ${Math.round(s.przejscie.pokrycie * 100)}% trasy.`, zdjecia: "Prawdopodobnie: masz zdjęcia wzdłuż trasy.", marsz: "Prawdopodobnie: marsz z osi czasu Google.", brak: "Jeszcze nieprzebyty."}[s.przejscie.dowod] + (s.przejscie.daty.length ? " " + s.przejscie.daty.slice(0, 6).map(data).join(", ") : "")}),
     el("div", {className: "przyc"}, pr("Przebyty", true), pr("Nieprzebyty", false), pr("Rozpoznaj sam", null)),
@@ -167,14 +207,14 @@ async function otworzSzlak(id) {
 function listaMiejsc(l, slownik, otworz, podp) {
   const uz = [...new Set(l.map(m => m.kategoria))].filter(k => slownik[k]), w = l.filter(m => (!st.filtr || m.kategoria === st.filtr) && (!st.q || pasuje(m.nazwa, m.opis || "", m.region || "")));
   const na = () => listaMiejsc(l, slownik, otworz, podp);
-  lewy.replaceChildren(szukajka(podp, na), filtry([["", "Wszystko"], ...Object.keys(slownik).filter(k => uz.includes(k)).map(k => [k, slownik[k][0]])], na), el("div", {className: "stan"}, el("span", {textContent: lp(w.length, "miejsce", "miejsca", "miejsc")})),
+  lewy.replaceChildren(slownik === DZIALY && !st.filtr && !st.q ? linkiWyspy() : "", szukajka(podp, na), filtry([["", "Wszystko"], ...Object.keys(slownik).filter(k => uz.includes(k)).map(k => [k, slownik[k][0]])], na), el("div", {className: "stan"}, el("span", {textContent: lp(w.length, "miejsce", "miejsca", "miejsc")})),
     ...w.map(m => el("button", {className: "karta", onclick: () => otworz(m)}, el("b", {textContent: m.nazwa}), el("div", {className: "maly", style: `color:color-mix(in srgb,${slownik[m.kategoria]?.[1] || "#777"} 70%,var(--kat-fg))`, textContent: [slownik[m.kategoria]?.[0], m.region, "€".repeat(m.ceny || 0)].filter(Boolean).join(" · ")}), el("div", {className: "mut maly", textContent: (m.opis || "").slice(0, 110) + ((m.opis || "").length > 110 ? "…" : "")}))));
   rysujMape(w.filter(m => m.lat != null).map(m => pin(m.lat, m.lon, slownik[m.kategoria]?.[1] || "#777", m.nazwa, () => otworz(m))), true);
 }
 function otworzMiejsce(m, slownik) {
   st.miejsce = m; st.szlak = null;
   lewy.replaceChildren(el("button", {className: "link", textContent: "← Wróć do listy", onclick: wroc}), el("h2", {textContent: m.nazwa}), el("div", {className: "mut", textContent: [slownik[m.kategoria]?.[0], m.region, m.km && km(m.km), m.czas, "€".repeat(m.ceny || 0)].filter(Boolean).join(" · ")}),
-    m.lat != null ? el("div", {className: "przyc"}, el("a", {className: "pr gl", textContent: "Nawiguj ↗", href: nawiguj(m.lat, m.lon), target: "_blank", rel: "noopener"}), el("a", {className: "pr", textContent: "Pinezka ↗", href: pinezka(m.lat, m.lon), target: "_blank", rel: "noopener"}), doPlanu("miejsce", String(m.id))) : "", el("p", {textContent: m.opis || "", style: "white-space:pre-line"}),
+    m.lat != null ? el("div", {className: "przyc"}, el("a", {className: "pr gl", textContent: "Nawiguj ↗", href: nawiguj(m.lat, m.lon), target: "_blank", rel: "noopener"}), el("a", {className: "pr", textContent: "Pinezka ↗", href: pinezka(m.lat, m.lon), target: "_blank", rel: "noopener"}), doPlanu("miejsce", String(m.id)), el("a", {className: "pr", textContent: "Godziny i ceny ↗", title: "Aktualne godziny otwarcia, ceny i opinie w Mapach Google", href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(m.nazwa + ", " + (MADERA ? "Madeira" : "Mallorca"))}`, target: "_blank", rel: "noopener"}), el("a", {className: "pr", textContent: "Autobusem ↗", href: autobus(m.lat, m.lon), target: "_blank", rel: "noopener"})) : "", m.lat != null && m.kategoria === "plaze" ? morze(m) : "", el("p", {textContent: m.opis || "", style: "white-space:pre-line"}),
     ...(m.strony && m.strony.length ? [el("h3", {textContent: "Strony przewodnika"}), el("div", {className: "strony"}, m.strony.map(n => { const u = url("/api/wyspa/strona", {w: W, nr: n}), i = el("img", {loading: "lazy", src: u, alt: `Strona ${n}`, onclick: () => podglad(u)}); i.onerror = () => i.remove(); return i; }))] : []));
   lewy.scrollTop = 0; if (m.lat != null) rysujMape([pin(m.lat, m.lon, slownik[m.kategoria]?.[1] || "#777", m.nazwa)], true);
 }
@@ -206,7 +246,7 @@ function plan() {
   const nowa = el("div", {className: "karta"}, el("b", {textContent: "Nowa wycieczka"}), nazwa, el("div", {className: "daty"}, od, "–", doo), el("button", {className: "pr gl", textContent: "Utwórz", onclick: async () => {
     const id = "w" + Date.now().toString(36); if (await zapiszW(id, {nazwa: nazwa.value, od: od.value, do: doo.value})) { st.wyc = id; st.dzien = ""; plan(); } }}));
   lewy.replaceChildren(...l.map(([id, w]) => el("button", {className: "karta", onclick: () => { st.wyc = id; st.dzien = ""; plan(); lewy.scrollTop = 0; }}, el("b", {textContent: w.nazwa}),
-      el("div", {className: "mut maly", textContent: `${data(w.od)} – ${data(w.do)} · ${lp(w.dni.length, "dzień", "dni", "dni")}${w.do < dzis ? " · zakończona" : ""}`}), el("div", {className: "maly", textContent: `Zaplanowane dni: ${w.dni.filter(d => d.przystanki.length).length} z ${w.dni.length}`}))),
+      el("div", {className: "mut maly", textContent: `${data(w.od)} – ${data(w.do)} · ${lp(w.dni.length, "dzień", "dni", "dni")}${w.do < dzis ? " · zakończona" : ""}`}), el("div", {className: "maly", textContent: `Zaplanowane dni: ${w.dni.filter(d => d.przystanki.length).length} z ${w.dni.length}`}), ostrzezenieZ(w))),
     nowa, ...planyTelefonu());
   rysujMape(l.flatMap(([, w]) => mapaW(w)), l.length > 0);
 }
@@ -240,7 +280,7 @@ function wycieczka() {
   const ust = (k, op, opis) => wybor(op, String(uk[k]), v => { uk[k] = isNaN(v) || v === "" ? v : +v; }, opis), pt = (k, t) => el("label", {className: "maly"}, el("input", {type: "checkbox", checked: uk[k], onchange: e => { uk[k] = e.target.checked; }}), " " + t);
   lewy.replaceChildren(el("button", {className: "link", textContent: "← Wszystkie wycieczki", onclick: () => { st.wyc = null; plan(); lewy.scrollTop = 0; }}),
     Object.assign(pole("text", "nazwa", "Nazwa wycieczki"), {className: "tytul-w"}), el("div", {className: "daty"}, pole("date", "od", "Od"), "–", pole("date", "do", "Do"), MADERA && el("label", {className: "maly"}, "Osoby ", el("input", {type: "number", min: 1, max: 12, value: w.osob, onchange: e => zmienW(x => { x.osob = +e.target.value; })}))),
-    el("h3", {textContent: "Lotnisko, hotel i Twoje miejsca"}), ...(w.miejsca.some(m => m.typ === "hotel") ? [] : [el("p", {className: "uwaga", textContent: "Dodaj hotel, żeby dojazdy liczyły się od niego."})]),
+    ostrzezenieZ(w), el("h3", {textContent: "Lotnisko, hotel i Twoje miejsca"}), ...(w.miejsca.some(m => m.typ === "hotel") ? [] : [el("p", {className: "uwaga", textContent: "Dodaj hotel, żeby dojazdy liczyły się od niego."})]),
     ...w.miejsca.map(m => el("div", {className: "miejsce-w"}, el("span", {textContent: TYPY[m.typ][0]}), el("input", {value: m.nazwa, ariaLabel: "Nazwa miejsca", onchange: e => zmienW(x => { x.miejsca.find(y => y.id === m.id).nazwa = e.target.value; })}),
       el("a", {className: "link", textContent: "Pinezka ↗", href: pinezka(m.lat, m.lon), target: "_blank", rel: "noopener"}), el("button", {className: "link", textContent: "✕", title: "Usuń", "aria-label": `Usuń ${m.nazwa}`, onclick: () => zmienW(x => { x.miejsca = x.miejsca.filter(y => y.id !== m.id); })}))),
     el("div", {className: "karta"}, el("b", {textContent: "Dodaj miejsce"}), q, el("div", {className: "przyc"}, typ, el("button", {className: "pr gl", textContent: "Szukaj", onclick: szukaj}), naMapie), wyniki),
@@ -263,7 +303,7 @@ function dzienW(w, d, i) {
   pole.onchange = () => { const x = wsz.find(y => y[2] === pole.value); if (x) zm(y => { if (!y.przystanki.some(z => z.id === x[1])) y.przystanki.push({rodzaj: x[0], id: x[1]}); }); };
   const cz = el("input", {type: "time", value: String(Math.floor(d.wyjazd / 60)).padStart(2, "0") + ":" + String(d.wyjazd % 60).padStart(2, "0"), ariaLabel: "Godzina wyjazdu", onchange: () => { const [g, mi] = cz.value.split(":"); if (cz.value) zm(y => { y.wyjazd = g * 60 + +mi; }); }});
   kar.append(el("div", {className: "dzien-u"}, el("label", {}, "Wyjazd ", cz), el("label", {}, "z ", wybor(m, d.skad, v => zm(y => { y.skad = v; }), "Skąd")), el("label", {}, "do ", wybor(m, d.dokad, v => zm(y => { y.dokad = v; }), "Dokąd"))),
-    ...(p ? p.etapy : []).map((e, n) => { const x = el("div", {className: "etap", draggable: true}, el("b", {textContent: `${godz(e.przyjazd)}  ${e.nazwa}`}), el("div", {className: "mut maly", textContent: opisEtapu(e)}),
+    ...(p ? p.etapy : []).map((e, n) => { const x = el("div", {className: "etap", draggable: true}, el("b", {textContent: `${godz(e.przyjazd)}  ${e.nazwa}`}), el("div", {className: "mut maly", textContent: opisEtapu(e)}), e.rodzaj === "szlak" && wszystkie().find(s => s.id === e.id)?.otwarty === false ? el("span", {className: "zn zle", textContent: "Zamknięty"}) : "",
         el("div", {className: "etap-a"}, e.rodzaj === "szlak" ? el("button", {className: "link", textContent: "Szlak", onclick: () => otworzSzlak(e.id)}) : null, el("a", {className: "link", textContent: "Pinezka ↗", href: pinezka(e.lat, e.lon), target: "_blank", rel: "noopener"}),
           el("label", {className: "maly mut"}, el("input", {type: "number", min: 5, max: 900, step: 5, value: e.trwa, ariaLabel: "Minuty na miejscu", onchange: ev => zm(y => { y.przystanki.find(z => z.id === e.id).trwa = +ev.target.value; })}), " min"),
           el("button", {className: "link", textContent: "↑", title: "Wcześniej", disabled: !n, onclick: () => zm(y => { const c = y.przystanki, a = c.findIndex(z => z.id === e.id); c.splice(a - 1, 0, c.splice(a, 1)[0]); })}), el("button", {className: "link", textContent: "↓", title: "Później", disabled: n === p.etapy.length - 1, onclick: () => zm(y => { const c = y.przystanki, a = c.findIndex(z => z.id === e.id); c.splice(a + 1, 0, c.splice(a, 1)[0]); })}),

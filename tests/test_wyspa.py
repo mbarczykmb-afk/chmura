@@ -18,7 +18,7 @@ APKA = Path(__file__).parents[1] / "android-madera" / "wyspy" / "src" / "main" /
 
 @pytest.mark.parametrize("w", madera.OBSZARY)
 def test_te_same_dane_co_w_aplikacji_na_telefonie(w):
-    for n in ("szlaki", "miejsca"):
+    for n in ("szlaki", "miejsca", "linki"):
         assert (wyspa.DANE / f"{w}-{n}.json").read_text(encoding="utf-8") == (APKA / w / f"{n}.json").read_text(encoding="utf-8"), \
             f"Zmiana w {n}.json musi trafić i do aplikacji {w}, i do katalogator/dane/wyspy"
     d = wyspa.szlaki(w)

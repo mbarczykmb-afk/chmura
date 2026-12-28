@@ -89,6 +89,12 @@ def miejsca(wyspa: str) -> list:
     return json.loads((DANE / f"{wyspa}-miejsca.json").read_text(encoding="utf-8"))
 
 
+@lru_cache(maxsize=4)
+def linki(wyspa: str) -> dict:
+    """Kamery na żywo, rozkłady autobusów i odznaki."""
+    return json.loads((DANE / f"{wyspa}-linki.json").read_text(encoding="utf-8"))
+
+
 # --- przebyte szlaki (jak Dopasowanie.kt) ---------------------------------------------------------------------------------
 ZALICZONY, CZESCIOWO = 0.70, 0.20
 
@@ -135,8 +141,10 @@ def _jeden(s: dict, probki: list, sl: list, zdj: dict, marsze: list, reczne) -> 
 
 
 def przejscia(lista: list[dict], wyp: dict, zdjecia: list, reczne: dict) -> dict:
-    sl = [(a["data"], Siatka(probkuj([tuple(p[:2]) for p in a["slad"]], 20), 45)) for a in wyp["aktywnosci"]
-          if len(a["slad"]) >= 2 and "ride" not in (a.get("typ") or "").lower()]
+    def slady_(rower: bool):
+        return [(a["data"], Siatka(probkuj([tuple(p[:2]) for p in a["slad"]], 20), 45)) for a in wyp["aktywnosci"]
+                if len(a["slad"]) >= 2 and ("ride" in (a.get("typ") or "").lower()) == rower]
+    sl, jazdy = slady_(False), slady_(True)
     dnia: dict[str, list] = {}
     for z in zdjecia:
         if len(z[4]) >= 10:
@@ -146,6 +154,9 @@ def przejscia(lista: list[dict], wyp: dict, zdjecia: list, reczne: dict) -> dict
     wynik = {}
     for s in lista:
         odcinki = s["probki"] if s.get("warianty") else [[p for o in s["probki"] for p in o]]
+        if s.get("rodzaj") == "rower":   # trasę rowerową zalicza tylko przejazd rowerem — zdjęcia i marsze o nim nie mówią
+            wynik[s["id"]] = _jeden(s, odcinki[0] if odcinki else [], jazdy, {}, [], reczne.get(s["id"]))
+            continue
         wyniki = [_jeden(s, o, sl, zdj, marsze, reczne.get(s["id"])) for o in odcinki] or [_jeden(s, [], sl, zdj, marsze, reczne.get(s["id"]))]
         wynik[s["id"]] = max(wyniki, key=lambda x: x["pokrycie"] + (1 if x["dowod"] in ("slad", "recznie") else 0))
     return wynik
@@ -281,7 +292,7 @@ def dane(stan, wyspa: str) -> dict:
                 **st["szlaki"].get(s.get("ref"), {}), "linie": s["punkty"], "przejscie": prz[s["id"]], "reczne": (wsp["oznaczenia"].get(s["id"]) or {}).get("v")}
     return {"wyspa": wyspa, "status": st["pobrano"], "pr": [szlak(s) for s in d["pr"]], "inne": [szlak(s) for s in d["inne"]],
             "miejsca": miejsca(wyspa), "wyprawy": [{k: t[k] for k in ("id", "tytul", "od", "do")} for t in wyp["wyprawy"]],
-            "zbior": z, "zdjecia": zdj, "przewodnik": madera.miejsca(kat, wyspa)["miejsca"], "plany": wsp["plany"], "wycieczki": _aktywne(wsp, wyspa), "lotnisko": wycieczki.LOTNISKA[wyspa]}
+            "zbior": z, "zdjecia": zdj, "przewodnik": madera.miejsca(kat, wyspa)["miejsca"], "plany": wsp["plany"], "wycieczki": _aktywne(wsp, wyspa), "lotnisko": wycieczki.LOTNISKA[wyspa], "linki": linki(wyspa)}
 
 
 def przy_szlaku(stan, wyspa: str, id_: str) -> dict:

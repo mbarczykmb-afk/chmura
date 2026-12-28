@@ -63,6 +63,8 @@ svg.profil{width:100%;height:96px;display:block}
 .pin{background:var(--kolor);border:2px solid #fff;border-radius:50%;box-shadow:0 1px 4px rgba(0,0,0,.5)}
 #dymek{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--kat-fg);color:var(--kat-bg);padding:9px 16px;border-radius:10px;z-index:9100}
 @media (max-width:820px){main{grid-template-columns:1fr;grid-template-rows:40vh 1fr}#mapa{order:-1}#lewy{border-right:0}}
+.odznaki{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin-top:10px}.odznaka{position:relative;overflow:hidden;border-radius:12px;padding:10px 12px;background:color-mix(in srgb,var(--akcent) 7%,transparent);display:flex;flex-direction:column;gap:2px;font-size:13px}
+.odznaka i{position:absolute;left:0;bottom:0;height:3px;width:var(--p);background:var(--akcent)}.odznaka small{opacity:.8}.odznaka.ma{background:var(--akcent);color:#fff}.odznaka.ma i{display:none}.odznaka.ma small{opacity:1}
 </style>
 </head>
 <body>

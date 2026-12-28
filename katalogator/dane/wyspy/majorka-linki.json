@@ -1,0 +1,119 @@
+{
+ "kamery": [
+  {
+   "nazwa": "Magaluf, Palmanova i plaże",
+   "opis": "Kamery Mallorca Magazin",
+   "url": "https://www.mallorcamagazin.com/webcams.html"
+  },
+  {
+   "nazwa": "Palma i Port de Sóller",
+   "opis": "Kamery SeeMallorca",
+   "url": "https://www.seemallorca.com/webcams/"
+  },
+  {
+   "nazwa": "Panoramy Balearów",
+   "opis": "Kamery Feratel",
+   "url": "https://feratel.com/en/webcams/spain/illes-balears"
+  }
+ ],
+ "autobusy": [
+  {
+   "nazwa": "Rozkłady TIB",
+   "opis": "Autobusy, pociągi i metro. Latem kursuje więcej linii w góry.",
+   "url": "https://www.tib.org/en"
+  }
+ ],
+ "odznaki": [
+  {
+   "id": "pierwszy",
+   "nazwa": "Pierwszy szlak",
+   "opis": "Przejdź pierwszą trasę",
+   "typ": "szlaki",
+   "prog": 1
+  },
+  {
+   "id": "piec",
+   "nazwa": "Piechur",
+   "opis": "Przejdź 5 tras",
+   "typ": "szlaki",
+   "prog": 5
+  },
+  {
+   "id": "pietnascie",
+   "nazwa": "Znawca wyspy",
+   "opis": "Przejdź 15 tras",
+   "typ": "szlaki",
+   "prog": 15
+  },
+  {
+   "id": "km50",
+   "nazwa": "50 kilometrów",
+   "opis": "Przejdź szlakami 50 km",
+   "typ": "km",
+   "prog": 50
+  },
+  {
+   "id": "km150",
+   "nazwa": "150 kilometrów",
+   "opis": "Przejdź szlakami 150 km",
+   "typ": "km",
+   "prog": 150
+  },
+  {
+   "id": "trudny",
+   "nazwa": "Bez strachu",
+   "opis": "Przejdź 3 trudne trasy",
+   "typ": "trudne",
+   "prog": 3
+  },
+  {
+   "id": "gr221",
+   "nazwa": "Suchy kamień",
+   "opis": "Przejdź 3 etapy szlaku GR 221",
+   "typ": "zbior",
+   "prog": 3,
+   "lista": [
+    "osm-383060",
+    "osm-16357771",
+    "osm-16357770",
+    "osm-16357769",
+    "osm-16358019",
+    "osm-16358018",
+    "osm-16358017",
+    "osm-10289403",
+    "osm-16349655",
+    "osm-16349657",
+    "osm-16349656",
+    "osm-16362253",
+    "osm-16362252",
+    "osm-16362251"
+   ]
+  },
+  {
+   "id": "trail",
+   "nazwa": "Biegacz górski",
+   "opis": "Przebiegnij 3 trasy trailowe",
+   "typ": "trail",
+   "prog": 3
+  },
+  {
+   "id": "rower",
+   "nazwa": "Dwa kółka",
+   "opis": "Przejedź trasę rowerową",
+   "typ": "rower",
+   "prog": 1
+  },
+  {
+   "id": "kolarz",
+   "nazwa": "Kolarz z Majorki",
+   "opis": "Sa Calobra, Formentor i Puig Major",
+   "typ": "zbior",
+   "lista": [
+    "rower-sa-calobra",
+    "rower-formentor",
+    "rower-puig-major"
+   ],
+   "prog": 3
+  }
+ ]
+}

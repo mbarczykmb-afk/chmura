@@ -1,0 +1,101 @@
+{
+ "kamery": [
+  {
+   "nazwa": "Pico do Arieiro (1818 m)",
+   "opis": "Czy szczyty są ponad chmurami",
+   "url": "https://www.windy.com/webcams/1401283880"
+  },
+  {
+   "nazwa": "Wszystkie kamery na Maderze",
+   "opis": "Funchal, Machico, Porto Moniz, Paul da Serra i inne",
+   "url": "https://beyondmadeira.com/pl/live-webcams"
+  },
+  {
+   "nazwa": "Kamery i pogoda Visit Madeira",
+   "opis": "Strona biura turystyki",
+   "url": "https://visitmadeira.com/en/travel-info/useful-information/the-weather/"
+  }
+ ],
+ "autobusy": [
+  {
+   "nazwa": "Rozkłady SIGA",
+   "opis": "Wszystkie linie na wyspie. Od marca 2026 mają trzycyfrowe numery.",
+   "url": "https://siga.madeira.gov.pt/horarios"
+  }
+ ],
+ "odznaki": [
+  {
+   "id": "pierwszy",
+   "nazwa": "Pierwszy szlak",
+   "opis": "Przejdź pierwszą trasę",
+   "typ": "szlaki",
+   "prog": 1
+  },
+  {
+   "id": "piec",
+   "nazwa": "Piechur",
+   "opis": "Przejdź 5 tras",
+   "typ": "szlaki",
+   "prog": 5
+  },
+  {
+   "id": "pietnascie",
+   "nazwa": "Znawca wyspy",
+   "opis": "Przejdź 15 tras",
+   "typ": "szlaki",
+   "prog": 15
+  },
+  {
+   "id": "km50",
+   "nazwa": "50 kilometrów",
+   "opis": "Przejdź szlakami 50 km",
+   "typ": "km",
+   "prog": 50
+  },
+  {
+   "id": "km150",
+   "nazwa": "150 kilometrów",
+   "opis": "Przejdź szlakami 150 km",
+   "typ": "km",
+   "prog": 150
+  },
+  {
+   "id": "trudny",
+   "nazwa": "Bez strachu",
+   "opis": "Przejdź 3 trudne trasy",
+   "typ": "trudne",
+   "prog": 3
+  },
+  {
+   "id": "dach",
+   "nazwa": "Dach Madery",
+   "opis": "Wejdź szlakiem powyżej 1700 m",
+   "typ": "wysokosc",
+   "prog": 1700
+  },
+  {
+   "id": "lewady",
+   "nazwa": "Mistrz lewad",
+   "opis": "PR 6, PR 9, PR 11 i PR 18",
+   "typ": "zbior",
+   "lista": [
+    "pr-6",
+    "pr-9",
+    "pr-11",
+    "pr-18"
+   ],
+   "prog": 4
+  },
+  {
+   "id": "krance",
+   "nazwa": "Od morza do szczytów",
+   "opis": "PR 8 i PR 1",
+   "typ": "zbior",
+   "lista": [
+    "pr-8",
+    "pr-1"
+   ],
+   "prog": 2
+  }
+ ]
+}
