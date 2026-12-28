@@ -4310,6 +4310,7 @@ function loadPreparsedTrips(tripsArray) {
       trip.days.forEach((day, dIdx) => {
         day.events = day.events || [];
         day.events.forEach(ev => {
+          if (ev.type === 'place') ev.name = String(ev.name || ev.placeName || 'Miejsce bez nazwy');   // stare i obce pliki bywają bez nazwy
           ev.start = parseTimestamp(ev.startTime || ev.start);
           ev.end = parseTimestamp(ev.endTime || ev.end);
           trip.events.push(ev);

@@ -156,7 +156,7 @@ async function odswiezStatus(b) {
 }
 function listaPrzebytych() {
   const l = wszystkie().filter(przebyty), p = wszystkie().filter(prawdop), pr = l.filter(s => s.ref);
-  lewy.replaceChildren(odznaki(), el("p", {}, el("b", {textContent: `${pr.length} z ${st.d.pr.length} ${MADERA ? "szlaków PR" : "tras"}`}), st.d.wyprawy.length ? ` · ${lp(st.d.wyprawy.length, "wyjazd", "wyjazdy", "wyjazdów")}: ${st.d.wyprawy.map(w => `${w.tytul} (${w.od.slice(0, 4)})`).join(", ")}` : ""),
+  lewy.replaceChildren(odznaki(), el("p", {}, el("b", {textContent: `${pr.length} z ${st.d.pr.length} ${MADERA ? "szlaków PR" : "tras"}`}), st.d.wyprawy.length ? ` · ${lp(st.d.wyprawy.length, "wyjazd", "wyjazdy", "wyjazdów")}: ${st.d.wyprawy.map(w => w.tytul.includes(w.od.slice(0, 4)) ? w.tytul : `${w.tytul} (${w.od.slice(0, 4)})`).join(", ")}` : ""),
     ...(l.length ? [el("h3", {textContent: "Przebyte"}), ...l.map(kartaSzlaku)] : []), ...(p.length ? [el("h3", {textContent: "Prawdopodobnie przebyte"}), el("p", {className: "mut maly", textContent: "Wskazują na to zdjęcia albo oś czasu, ale nie ma śladu GPS. Otwórz szlak i potwierdź."}), ...p.map(kartaSzlaku)] : []),
     !l.length && !p.length ? el("div", {className: "pusto", textContent: "Tu pojawią się Twoje szlaki. Po powrocie z trasy oznacz ją jako przebytą albo dograj ślad GPS w Podróżach."}) : null);
   rysujMape([...l, ...p].map(s => linia(s)), l.length + p.length > 0);

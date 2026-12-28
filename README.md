@@ -174,6 +174,14 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.70.0:** duże wydanie, razem z aplikacją na telefon 1.1.0 (trzeba mieć obie).
+📱 **Telefon:** „Tego dnia” i ulubione na starcie (ulubione działają też bez zasięgu), samo wysyłanie nowych zdjęć w domowym Wi‑Fi, wznawianie po przerwaniu, wybór albumu, „Udostępnij” z innych aplikacji, **zwalnianie miejsca** (znikają tylko zdjęcia, których identyczna kopia jest na komputerze, a i tak trafiają najpierw do kosza telefonu), powiadomienie o końcu przenoszenia i plik Timeline.json wysyłany prosto do Podróży.
+📷 **Przeglądarka:** zapisane wyszukiwania, paragony i dokumenty, zjadacze miejsca, szybki przegląd, podsumowanie miesiąca, film ze zdjęć z muzyką, zmniejszanie filmów (z próbką i cofaniem), linki do albumów z datą ważności.
+🗂 **Porządkowanie:** „Przed i po”, własne reguły, licznik odzyskanego miejsca, pytanie przed przerwaniem.
+✈ **Podróże:** jedna porządna mapa zamiast dwóch (państwa, wyprawy, filtry lat), samo dopisywanie wypraw, koszty z rozliczeniem, porównanie, animacja trasy, album PDF.
+🏝 **Madera i Majorka:** trasy rowerowe, prowadzenie po szlaku z alarmem, mapy na zapas, morze i wiatr, kamery, autobusy, odznaki, GPX na zegarek i ostrzeżenie o zamkniętym szlaku w planie.
+⚙ **Ustawienia:** wyszukiwarka, zapis do pliku, „Czy wszystko działa”, historia zmian z cofaniem i tryb prosty. 🎨 Czytelna ikona na pasku zadań, a górny pasek mieści się też na laptopie.
+
 **1.69.0:** 🧳 **Wycieczki** w Moja Madera i Moja Majorka: plan na kilka dni na komputerze i na telefonie, z lotniskiem, hotelem i własnymi miejscami (nazwa, link z Map Google albo punkt na mapie). Program sam ułoży wolne dni, a każdy punkt ma pinezkę do Map Google; wszystkie naraz pobierzesz jako plik KML. 📍 Zdjęcia przy szlaku są teraz na mapie: najedź na miniaturę, a zobaczysz, gdzie powstała. ✈ Podróże: przycisk **Dodaj brakujące wyprawy** znajduje wyjazdy w zdjęciach z lokalizacją, śladach GPS i nowszym eksporcie osi czasu; dotychczasowe wyprawy zostają. 🏛 Po 10 nowych miejsc historycznych i 10 ciekawostek na każdej wyspie. 🎨 Nowa ikona programu.
 
 **1.68.1:** 📱 Po aktualizacji programu telefon od razu pokazuje nowy wygląd i przyciski (wcześniej nawet przez godzinę używał zapamiętanej strony).
