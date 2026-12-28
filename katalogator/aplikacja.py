@@ -2072,14 +2072,28 @@ def _handler(stan: Stan, token: str, zamknij):
                     mt = float(q.get("mtime", ["0"])[0]) / 1000 or None
                 except ValueError:
                     mt = None
+                def ile(k):
+                    v = q.get(k, ["0"])[0]
+                    return int(v) if v.isdigit() else 0
                 w = wysylanie.przyjmij(stan.baza, stan.ustawienia["cel"], q.get("nazwa", [""])[0], mt, self.rfile,
-                                       int(self.headers.get("Content-Length") or 0))
+                                       int(self.headers.get("Content-Length") or 0), q.get("klucz", [""])[0][:200],
+                                       ile("od"), ile("rozmiar"))
+                if w.get("sciezka"):
+                    sc = w.pop("sciezka")
+                    if ile("album"):   # album Przeglądarki — ten, który widać w telefonie
+                        w["album"] = stan.przegladarka.galeria.album_dodaj_sciezke(ile("album"), stan.baza, sc)
                 if w.get("id"):
                     with stan.blokada:
                         stan.wersja_danych += 1
                     stan.przegladarka.zglos_zmiany()
                 return self._wyslij(w, kod=HTTPStatus.BAD_REQUEST if "blad" in w else HTTPStatus.OK)
             dane = self._json()
+            if u.path == "/api/g/wyslij/stan":   # ⏯ wznawianie: ile już mam
+                return self._wyslij({"mam": wysylanie.ile_mam(stan.ustawienia["cel"], str(dane.get("klucz") or "")[:200])})
+            if u.path == "/api/g/jest-kopia":   # 🧹 zwalnianie miejsca w telefonie: czy ten plik naprawdę leży na dysku
+                r = str(dane.get("rozmiar") or "")
+                sc = wysylanie.jest_kopia((stan.przegladarka.baza, stan.baza), int(r) if r.isdigit() else 0, str(dane.get("sha1") or ""))
+                return self._wyslij({"jest": bool(sc), "gdzie": os.path.basename(os.path.dirname(sc)) if sc else ""})
             if u.path.startswith("/api/g/"):  # ulubione, albumy, miniatury filmów — dane galerii, nie projektu
                 z = parse_qs(u.query).get("z", ["biblioteka"])[0]
                 usuwa = u.path in galeria.ZMIANY_PLIKOW

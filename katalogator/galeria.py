@@ -126,6 +126,8 @@ class Galeria:
                     db.execute("ALTER TABLE g_albumy ADD COLUMN ukryty INTEGER NOT NULL DEFAULT 0")
                 db.execute("CREATE TABLE IF NOT EXISTS g_ustawienia (klucz TEXT PRIMARY KEY, wartosc TEXT)")
                 db.execute("CREATE TABLE IF NOT EXISTS decyzje_dok (sciezka TEXT PRIMARY KEY, dokument INTEGER NOT NULL)")
+                if "waznosc" not in {r[1] for r in db.execute("PRAGMA table_info(g_udostepnione)")}:  # od 1.70: link do dnia
+                    db.execute("ALTER TABLE g_udostepnione ADD COLUMN waznosc REAL")
                 for t in ("g_ulubione", "g_album_pliki"):  # od 1.9.3: nazwa|rozmiar|data — odnajdywanie po przeniesieniu
                     if "klucz" not in {r[1] for r in db.execute(f"PRAGMA table_info({t})")}:
                         db.execute(f"ALTER TABLE {t} ADD COLUMN klucz TEXT")
@@ -1131,9 +1133,9 @@ class Galeria:
                 r = db.execute(f"""SELECT COUNT(*) n, MIN(rowid) okladka FROM pliki WHERE rodzaj IN ('zdjecie','film')
                                    AND sciezka IN (SELECT sciezka FROM g_album_pliki WHERE album=?) {wa}""",
                                [a["id"]] + arga).fetchone()
-                t = db.execute("SELECT token FROM g_udostepnione WHERE album=?", (a["id"],)).fetchone()
+                t = db.execute("SELECT token, waznosc FROM g_udostepnione WHERE album=? AND coalesce(waznosc, 9e9) > ?", (a["id"], time.time())).fetchone()
                 wynik.append({"id": a["id"], "nazwa": a["nazwa"], "n": r["n"], "okladka": r["okladka"],
-                              "udostepniony": bool(t), "ukryty": bool(a["ukryty"])})
+                              "udostepniony": bool(t), "waznosc": t[1] if t else None, "ukryty": bool(a["ukryty"])})
             u = db.execute(f"""SELECT COUNT(*) n, MIN(rowid) okladka FROM pliki WHERE rodzaj IN ('zdjecie','film')
                                AND sciezka IN (SELECT sciezka FROM g_ulubione) {w}""", arg).fetchone()
         finally:
@@ -1164,6 +1166,23 @@ class Galeria:
         finally:
             db.close()
 
+    def album_dodaj_sciezke(self, album: int, baza, sciezka: str) -> bool:
+        """📤 Zdjęcie z telefonu do albumu Przeglądarki, zanim zobaczy je skan (dane pliku z bazy projektu `baza`)."""
+        z = skaner.otworz_baze(baza)
+        try:
+            r = z.execute(f"SELECT {self._klucz_sql()} FROM pliki WHERE sciezka=?", (sciezka,)).fetchone()
+        finally:
+            z.close()
+        db = self._db()
+        try:
+            if not r or not db.execute("SELECT 1 FROM g_albumy WHERE id=?", (int(album),)).fetchone():
+                return False
+            db.execute("INSERT OR IGNORE INTO g_album_pliki(album, sciezka, czas, klucz) VALUES (?,?,?,?)", (int(album), sciezka, time.time(), r[0]))
+            db.commit()
+            return True
+        finally:
+            db.close()
+
     def album_usun_pliki(self, album: int, ids) -> dict:
         db = self._db()
         try:
@@ -1175,7 +1194,8 @@ class Galeria:
             db.close()
 
     # --- 🔗 udostępnianie albumu linkiem (bez PIN-u, tylko ten album, tylko do oglądania) ----------------------
-    def udostepnij(self, album: int, wlacz: bool = True) -> dict:
+    def udostepnij(self, album: int, wlacz: bool = True, dni: int | None = None) -> dict:
+        """Link do albumu bez PIN-u. `dni`: ile ma działać (0 = bez końca, None = bez zmiany); po terminie powstaje nowy link."""
         db = self._db()
         try:
             if not db.execute("SELECT 1 FROM g_albumy WHERE id=?", (int(album),)).fetchone():
@@ -1184,13 +1204,13 @@ class Galeria:
                 db.execute("DELETE FROM g_udostepnione WHERE album=?", (int(album),))
                 db.commit()
                 return {"token": None}
-            r = db.execute("SELECT token FROM g_udostepnione WHERE album=?", (int(album),)).fetchone()
-            if r:
-                return {"token": r[0]}
-            t = secrets.token_urlsafe(16)
-            db.execute("INSERT INTO g_udostepnione VALUES (?,?,?)", (t, int(album), time.time()))
+            db.execute("DELETE FROM g_udostepnione WHERE waznosc IS NOT NULL AND waznosc <= ?", (time.time(),))
+            r = db.execute("SELECT token, waznosc FROM g_udostepnione WHERE album=?", (int(album),)).fetchone()
+            do = r[1] if r and dni is None else time.time() + min(int(dni), 3650) * 86400 if dni else None
+            t = r[0] if r else secrets.token_urlsafe(16)
+            db.execute("INSERT OR REPLACE INTO g_udostepnione(token, album, czas, waznosc) VALUES (?,?,?,?)", (t, int(album), time.time(), do))
             db.commit()
-            return {"token": t}
+            return {"token": t, "waznosc": do}
         finally:
             db.close()
 
@@ -1199,7 +1219,7 @@ class Galeria:
             return None
         db = self._db()
         try:
-            r = db.execute("SELECT album FROM g_udostepnione WHERE token=?", (token,)).fetchone()
+            r = db.execute("SELECT album FROM g_udostepnione WHERE token=? AND coalesce(waznosc, 9e9) > ?", (token, time.time())).fetchone()
             return r[0] if r else None
         finally:
             db.close()
@@ -2051,7 +2071,8 @@ def obsluz_post(g: Galeria, sciezka: str, dane: dict) -> dict | None:
     if sciezka == "/api/g/zip":
         return zip_klucz(ids)
     if sciezka == "/api/g/album/udostepnij":
-        return g.udostepnij(int(dane.get("album") or 0), bool(dane.get("wlacz", True)))
+        dni = dane.get("dni")
+        return g.udostepnij(int(dane.get("album") or 0), bool(dane.get("wlacz", True)), None if dni is None else max(0, int(dni)))
     if sciezka == "/api/g/przenies-z-powrotem":  # „Cofnij” po zmianie typu — dokładnie pod starą ścieżkę
         wyn = [g.przenies_plik(int(r.get("id") or 0), sciezka=str(r.get("z") or "")) for r in (dane.get("ruchy") or [])[:5000]
                if isinstance(r, dict)]
@@ -2393,7 +2414,7 @@ class SerwerGalerii:
                 if not album:
                     return self._wyslij("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
                                         "<body style='font:16px system-ui;padding:30px;text-align:center'>"
-                                        "<h2>🔗 Ten link już nie działa</h2><p>Album nie jest już udostępniany.</p>",
+                                        "<h2>🔗 Ten link już nie działa</h2><p>Album nie jest już udostępniany albo minęła data ważności linku.</p>",
                                         "text/html; charset=utf-8", HTTPStatus.NOT_FOUND)
                 if co == "":
                     return self._wyslij((UI / "album.html").read_bytes(), "text/html; charset=utf-8")
