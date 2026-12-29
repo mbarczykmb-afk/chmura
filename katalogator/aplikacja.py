@@ -2051,7 +2051,7 @@ def _handler(stan: Stan, token: str, zamknij):
                 w = q.get("w", ["madera"])[0]
                 if w not in madera.OBSZARY:
                     return self._wyslij({"blad": "Nieznana wyspa."}, kod=HTTPStatus.NOT_FOUND)
-                galeria._FILTR.okno, galeria._FILTR.rodzaj, galeria._FILTR.aparat, galeria._FILTR.pora = False, "", None, ""
+                galeria._FILTR.okno, galeria._FILTR.rodzaj, galeria._FILTR.aparat, galeria._FILTR.pora, galeria._FILTR.autor = False, "", None, "", ""
                 if u.path == "/api/wyspa":
                     return self._wyslij(wyspa.dane(stan, w))
                 if u.path == "/api/wyspa/zdjecia-szlaku":
@@ -2382,7 +2382,7 @@ def _handler(stan: Stan, token: str, zamknij):
                         return self._wyslij(s, kod=HTTPStatus.BAD_GATEWAY)
                 if dane.get("id"):
                     wyspa.oznacz(stan, w, str(dane["id"]), dane.get("v"))
-                galeria._FILTR.okno, galeria._FILTR.rodzaj, galeria._FILTR.aparat, galeria._FILTR.pora = False, "", None, ""
+                galeria._FILTR.okno, galeria._FILTR.rodzaj, galeria._FILTR.aparat, galeria._FILTR.pora, galeria._FILTR.autor = False, "", None, "", ""
                 return self._wyslij(wyspa.dane(stan, w))
             if u.path == "/api/podroze":
                 w = stan.podroze_akcja(dane)
