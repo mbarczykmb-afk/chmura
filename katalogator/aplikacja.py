@@ -68,6 +68,7 @@ class Stan:
         twarze.SILNIK = aktualizacje._ustawienia(katalog).get("twarze_silnik") or "sface"
         dodatki.KATALOG = odzyskane.KATALOG = Path(katalog)
         autorzy.STAN = self
+        self._podroze_blok = threading.Lock()
         slady.PO_POBRANIU = lambda: self.podroze_samo(True)
         dodatki.PO_ZMIANIE = self._po_dodatkach
         self.serwer_tel = None
@@ -114,14 +115,26 @@ class Stan:
     def podroze_szukaj(self, nazwa: str) -> str | None:
         """Plik o tej nazwie w bazie Przeglądarki (zdjęcia w danych podróży bywają zapisane samą nazwą).
         Słownik nazwa → ścieżka budowany raz na ~10 min, a nie pełny przegląd bazy przy każdym zdjęciu."""
-        teraz = time.time()
-        pam = getattr(self, "_podroze_nazwy", None)
-        if not pam or teraz - pam[0] > 600:
-            slownik: dict[str, str] = {}
-            for z in zdjecia_wypraw.wszystkie(self):
-                slownik.setdefault(re.split(r"[\\/]", z[1])[-1].lower(), z[1])
-            pam = self._podroze_nazwy = (teraz, slownik)
-        return pam[1].get(nazwa.lower())
+        return self._podroze_slowniki()[1].get(nazwa.lower())
+
+    def _podroze_slowniki(self) -> tuple:
+        """(czas, nazwa → ścieżka, ścieżka → (baza, numer)); jedno budowanie, choćby prosiło kilka zdjęć naraz."""
+        with self._podroze_blok:
+            pam = getattr(self, "_podroze_nazwy", None)
+            if not pam or time.time() - pam[0] > 600:
+                nazwy: dict[str, str] = {}
+                numery: dict[str, tuple] = {}
+                for z in zdjecia_wypraw.wszystkie(self):
+                    nazwy.setdefault(re.split(r"[\\/]", z[1])[-1].lower(), z[1])
+                    numery[z[1]] = (z[4], z[5])
+                pam = self._podroze_nazwy = (time.time(), nazwy, numery)
+            return pam
+
+    def podroze_z_pamieci(self, sciezka: str) -> bytes | None:
+        """Mała wersja zdjęcia z biblioteki, wspólna z Przeglądarką: raz zrobiona nie wymaga sięgania do dysku ze zdjęciami."""
+        n = self._podroze_slowniki()[2].get(str(sciezka))
+        r = zdjecia_wypraw.wiersz(self, n[1], n[0]) if n else None
+        return self.miniatura(("p", *n), True, wiersz=r) if r and r["sciezka"] == str(sciezka) else None
 
     def podroze_zdjecia(self, od: str, do: str, wyprawa: str = "") -> list[dict]:
         """Zdjęcia z Przeglądarki i bibliotek projektów z podanych dni (RRRR-MM-DD) — dla wyprawy w Podróżach."""
@@ -181,7 +194,7 @@ class Stan:
                 if znak != self._samo_znak:
                     krok("nazwy wypraw", lambda: wyprawy.popraw_tytuly(self.katalog))
                     r["dopisano"] = krok("dopisywanie wypraw", lambda: wyprawy.dodaj_samo(self.katalog, z, plik)) or 0
-                    r["zauwazone"] = [x for x in wyprawy.DIAGNOZA if x[-10:] >= (datetime.date.today() - datetime.timedelta(days=60)).isoformat()][:5]
+                    r["zauwazone"] = [x for x in dict.fromkeys(wyprawy.DIAGNOZA) if x[-10:] >= (datetime.date.today() - datetime.timedelta(days=60)).isoformat()][:5]
                     self._samo_znak = znak if not r["bledy"] else None
                     (Path(self.katalog) / "podroze").mkdir(parents=True, exist_ok=True)
                     plik_json.zapisz(Path(self.katalog) / "podroze" / "samo.json", r)
@@ -294,6 +307,11 @@ class Stan:
         if isinstance(d.get("klucze"), dict):
             slady.zapisz_klucze(self.katalog, d["klucze"])
         akcja = str(d.get("akcja") or "")
+        if akcja == "polacz-strava":
+            w = slady.adres_polaczenia(self.katalog, int(d.get("port") or 0))
+            if "adres" in w:
+                webbrowser.open(w["adres"])
+            return {k: v for k, v in w.items() if k == "blad"}
         if akcja == "klucze-z-kopii":
             return slady.klucze_z_kopii(self.katalog, str(d.get("plik") or ""))
         if akcja == "pobierz":
@@ -1870,6 +1888,8 @@ def _handler(stan: Stan, token: str, zamknij):
                 if motyw in ("dark", "light"):  # od razu właściwy motyw — bez mignięcia przy starcie
                     html = html.replace(b'<html lang="pl">', f'<html lang="pl" data-theme="{motyw}">'.encode(), 1)
                 return self._wyslij(html, "text/html; charset=utf-8")
+            if u.path == "/strava-powrot":   # powrót ze strony Stravy: zamiast tokenu okna jednorazowy znak z adresu
+                return self._wyslij(slady.odbierz_polaczenie(stan.katalog, {k: v[0] for k, v in q.items()}), "text/html; charset=utf-8")
             if u.path == "/podroze" or u.path.startswith("/podroze/"):
                 return self._podroze_get(u, q)
             if not u.path.startswith("/ui/") and not self._ok_token(q):

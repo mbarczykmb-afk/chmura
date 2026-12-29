@@ -147,3 +147,12 @@ html[data-samodzielnie] .np-menu{display:none}
 .np-legenda-kraje::before{content:"Wypraw:";font-weight:600}
 .np-mapa-pole{isolation:isolate}
 .wyp-hero-foto img{object-position:50% 28%}
+
+/* ⏳ zdjęcia w trakcie wczytywania */
+.photo-leaflet-marker img:not(.foto-jest),.dz-foto img:not(.foto-jest){opacity:0}
+.photo-leaflet-marker .rounded-full:has(>img:not(.foto-jest)){position:relative;background:#fff!important}
+.photo-leaflet-marker .rounded-full:has(>img:not(.foto-jest))::after,.dz-foto button:has(img:not(.foto-jest))::after{content:"";position:absolute;inset:0;margin:auto;width:20px;height:20px;box-sizing:border-box;border:3px solid #cfc6e6;border-top-color:#6d28d9;border-radius:50%;animation:foto-obrot .9s linear infinite}
+.foto-brak{visibility:hidden}
+.mapa-foto-stan{position:absolute;z-index:900;left:50%;top:12px;transform:translateX(-50%);padding:7px 14px;border-radius:999px;background:#1c1530;color:#fff;font:600 13px/1.2 system-ui,sans-serif;white-space:nowrap;box-shadow:0 3px 12px rgb(0 0 0/.35);pointer-events:none}
+@keyframes foto-obrot{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.photo-leaflet-marker .rounded-full::after,.dz-foto button::after{animation-duration:3s!important}}

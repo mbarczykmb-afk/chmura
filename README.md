@@ -174,7 +174,7 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
-**1.71.0:** 👤 Przeglądarka: inicjały osoby, która zrobiła zdjęcie, i filtr jednej osoby. Program odróżnia nawet dwa takie same telefony, bo pamięta, z czyjej kopii przyszedł plik. Na start kliknij „Kto robił?” na pasku: osoby są już podpowiedziane z folderów. Pojedyncze zdjęcia poprawisz ręcznie (zaznacz → 👤 Autor). Działa też w aplikacji na telefonie. Zdjęcia innych osób nie tworzą już Twoich wypraw. Poprawka: menu filtrów nie ucieka poza lewą krawędź okna.
+**1.71.0:** 👤 Przeglądarka: inicjały osoby, która zrobiła zdjęcie, i filtr jednej osoby. Program odróżnia nawet dwa takie same telefony, bo pamięta, z czyjej kopii przyszedł plik. Na start kliknij „Kto robił?” na pasku: osoby są już podpowiedziane z folderów. Pojedyncze zdjęcia poprawisz ręcznie (zaznacz → 👤 Autor). Działa też w aplikacji na telefonie. Zdjęcia innych osób nie tworzą już Twoich wypraw. Poprawka: menu filtrów nie ucieka poza lewą krawędź okna. ✈ Podróże: krótki, czytelny pasek (szczegóły w „Dane i zdjęcia” → Ostatnie sprawdzenie); zdjęcia na mapie i w dniach pokazują, że się wczytują, i korzystają z gotowych miniatur Przeglądarki. Gdy Strava odrzuci klucz, przycisk „Połącz ze Stravą” zapisuje nowy sam.
 
 **1.70.5:** ✈ Podróże: zamiast „Portugalia” przy każdym miejscu jest prawdziwa nazwa: miejscowość na całym świecie, a na Maderze i Majorce także punkt widokowy, zabytek albo szlak. Działa bez internetu i poprawia też zapisane już wyprawy.
 

@@ -454,6 +454,7 @@ class PhotoMatcher {
       photoMarkers.push(marker);
     });
 
+    window.stanZdjecMapy && window.stanZdjecMapy(map);
     return photoMarkers;
   }
 
@@ -755,3 +756,23 @@ if (typeof window !== 'undefined') {
   global.photoMatcher = new PhotoMatcher();
 }
 
+
+// ⏳ zdjęcia na mapie i w dniach: dopóki się wczytują, widać ruch i licznik, a nie puste kółko
+(function () {
+  if (typeof document === 'undefined') return;
+  const MIEJSCA = '.photo-leaflet-marker img, .dz-foto img', mapy = new Set();
+  const stan = map => {
+    const k = map.getContainer(); if (!k || !k.isConnected) { mapy.delete(map); return; }
+    const o = k.getBoundingClientRect(), w = [...k.querySelectorAll('.photo-leaflet-marker img')].filter(i => { const r = i.getBoundingClientRect(); return r.right > o.left && r.left < o.right && r.bottom > o.top && r.top < o.bottom; });
+    const jest = w.filter(i => i.classList.contains('foto-jest')).length;
+    let p = k.querySelector(':scope > .mapa-foto-stan');
+    if (jest >= w.length) { if (p) p.remove(); return; }
+    if (!p) { p = document.createElement('div'); p.className = 'mapa-foto-stan'; p.setAttribute('role', 'status'); k.append(p); }
+    p.textContent = `Wczytuję zdjęcia: ${jest} z ${w.length}`;
+  };
+  let zegar = 0;
+  const odswiez = () => { clearTimeout(zegar); zegar = setTimeout(() => mapy.forEach(stan), 60); };
+  const gotowe = e => { const i = e.target; if (!i.matches || !i.matches(MIEJSCA)) return; i.classList.add('foto-jest'); if (e.type === 'error') i.classList.add('foto-brak'); odswiez(); };
+  document.addEventListener('load', gotowe, true); document.addEventListener('error', gotowe, true);
+  window.stanZdjecMapy = map => { if (!mapy.has(map)) { mapy.add(map); map.on('moveend zoomend', odswiez); } odswiez(); };
+})();

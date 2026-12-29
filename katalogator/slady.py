@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import datetime as dt
 import gzip
+import html
 import json
 import logging
 import math
@@ -33,7 +34,7 @@ MAKS_PUNKTOW = 900          # punkty jednego śladu w pliku wyprawy
 TOLERANCJA_M = 4.0          # uproszczenie śladu (Douglas–Peucker)
 WERSJA_PAMIECI = 2          # 2: zapamiętany ślad ma czas (sekundy od startu) — potrzebny do zdjęć bez GPS
 
-_stan = {"trwa": False, "etap": "", "zrobione": 0, "wszystkie": 0, "komunikat": "", "blad": "", "koniec": 0.0}
+_stan = {"trwa": False, "etap": "", "zrobione": 0, "wszystkie": 0, "komunikat": "", "blad": "", "problem": "", "koniec": 0.0}
 _blokada = threading.Lock()
 _przerwij = threading.Event()
 
@@ -145,9 +146,9 @@ def klucze_z_kopii(katalog, plik: str) -> dict:
 
 # --- protokół HTTP (do podmiany w testach) ---------------------------------------------------------------------------------
 class BladSieci(Exception):
-    def __init__(self, kod: int, tekst: str = ""):
+    def __init__(self, kod: int, tekst: str = "", pola=()):
         super().__init__(f"HTTP {kod} {tekst}".strip())
-        self.kod = kod
+        self.kod, self.pola = kod, tuple(pola)      # pola: co odrzucił serwis, np. ("RefreshToken",)
 
 
 def _http(url: str, naglowki: dict | None = None, dane: dict | None = None, limit: int = 25):
@@ -158,7 +159,11 @@ def _http(url: str, naglowki: dict | None = None, dane: dict | None = None, limi
         with urllib.request.urlopen(zad, timeout=limit) as r:  # noqa: S310 — adresy tylko strava.com i intervals.icu
             return json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
-        raise BladSieci(e.code, e.reason) from None
+        try:   # Strava podaje w treści, co jest nie tak: {"errors": [{"resource": "RefreshToken", "code": "invalid"}]}
+            pola = [f"{x.get('resource') or ''} {x.get('field') or ''}".strip() for x in json.loads(e.read(20000).decode("utf-8")).get("errors") or []]
+        except Exception:  # noqa: BLE001 — treść błędu bywa pusta albo w HTML
+            pola = []
+        raise BladSieci(e.code, e.reason, pola) from None
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         raise BladSieci(0, str(e)) from None
     except ValueError as e:
@@ -202,15 +207,81 @@ def _intervals_slad(k: dict, id_: str) -> list[list]:
     return _punkty(pary, wys, dyst, (dane.get("time") or {}).get("data") or [])
 
 
+class BladLogowania(BladSieci):
+    """Strava nie przyjęła kluczy: tekst mówi, co zrobić."""
+
+
+def _blad_logowania(e: BladSieci) -> BladSieci:
+    if e.kod not in (400, 401, 403):
+        return e
+    p = " ".join(e.pola).lower()
+    if "application" in p or "client" in p:
+        t = "Strava nie zna tego Client ID albo Client Secret. Przepisz je ze strony strava.com/settings/api."
+    else:
+        t = "Połączenie ze Stravą wygasło. Kliknij „Połącz ze Stravą”."
+    b = BladLogowania(e.kod, "", e.pola)
+    b.args = (t,)
+    return b
+
+
+_powroty: dict[str, tuple[float, str]] = {}      # jednorazowy znak → (kiedy, adres powrotu)
+
+
+def adres_polaczenia(katalog, port: int) -> dict:
+    """Strona zgody Stravy. Powrót trafia do programu na tym komputerze (127.0.0.1), więc niczego nie trzeba przepisywać."""
+    import secrets
+    k = klucze(katalog)
+    if not (k.get("strava_client_id") and k.get("strava_client_secret")):
+        return {"blad": "Najpierw wpisz Client ID i Client Secret ze strony strava.com/settings/api."}
+    if not 0 < port < 65536:
+        return {"blad": "Nie znam adresu programu. Otwórz go ponownie."}
+    znak, powrot = secrets.token_urlsafe(24), f"http://127.0.0.1:{port}/strava-powrot"
+    _powroty.clear()
+    _powroty[znak] = (time.time(), powrot)
+    return {"adres": "https://www.strava.com/oauth/authorize?" + urllib.parse.urlencode(
+        {"client_id": k["strava_client_id"], "redirect_uri": powrot, "response_type": "code", "approval_prompt": "force",
+         "scope": "read,activity:read_all", "state": znak})}
+
+
+def odbierz_polaczenie(katalog, q: dict) -> str:
+    """Strona pokazywana po powrocie ze Stravy; zapisuje nowy klucz i od razu pobiera ślady."""
+    def strona(tytul: str, tekst: str) -> str:
+        return ("<!doctype html><html lang=pl><meta charset=utf-8><meta name=viewport content='width=device-width'><title>Katalogator i Strava</title>"
+                "<body style='font:17px/1.5 system-ui;max-width:34rem;margin:15vh auto;padding:0 20px;color:#1c1530;background:#f6f4fb'>"
+                f"<h1 style='font-size:26px;margin:0 0 8px'>{html.escape(tytul)}</h1><p>{html.escape(tekst)}</p>")
+    kiedy, _powrot = _powroty.pop(str(q.get("state") or ""), (0, ""))
+    if time.time() - kiedy > 900:
+        return strona("Ten link już nie działa", "Wróć do Katalogatora i kliknij „Połącz ze Stravą” jeszcze raz.")
+    if q.get("error") or not q.get("code"):
+        return strona("Nie połączono", "Na stronie Stravy nie wyrażono zgody. Nic się nie zmieniło.")
+    if "activity:read" not in str(q.get("scope") or ""):
+        return strona("Brakuje zgody na aktywności", "Połącz jeszcze raz i zostaw na stronie Stravy zaznaczony dostęp do aktywności. Bez niego nie da się pobrać tras.")
+    k = klucze(katalog)
+    try:
+        o = HTTP("https://www.strava.com/oauth/token", None, {"client_id": k.get("strava_client_id", ""), "client_secret": k.get("strava_client_secret", ""),
+                                                               "code": q["code"], "grant_type": "authorization_code"})
+    except BladSieci as e:
+        return strona("Nie połączono", _opis_bledu(_blad_logowania(e)))
+    if not o.get("refresh_token"):
+        return strona("Nie połączono", "Strava nie zwróciła klucza. Spróbuj jeszcze raz.")
+    zapisz_klucze(katalog, {"strava_refresh_token": o["refresh_token"]})
+    _ustaw(blad="", problem="", komunikat="")
+    w = pobierz(katalog)
+    return strona("Połączono ze Stravą", "Ślady tras już się pobierają. Możesz zamknąć tę kartę i wrócić do Katalogatora." if "ok" in w else "Możesz zamknąć tę kartę i wrócić do Katalogatora.")
+
+
 class _Strava:
     def __init__(self, katalog, k: dict):
         self.katalog, self.k, self.token, self.do = katalog, k, "", 0.0
 
     def naglowek(self) -> dict:
         if not self.token or time.time() > self.do - 60:
-            o = HTTP("https://www.strava.com/oauth/token", None,
-                     {"client_id": self.k["strava_client_id"], "client_secret": self.k["strava_client_secret"],
-                      "refresh_token": self.k["strava_refresh_token"], "grant_type": "refresh_token"})
+            try:
+                o = HTTP("https://www.strava.com/oauth/token", None,
+                         {"client_id": self.k["strava_client_id"], "client_secret": self.k["strava_client_secret"],
+                          "refresh_token": self.k["strava_refresh_token"], "grant_type": "refresh_token"})
+            except BladSieci as e:
+                raise _blad_logowania(e) from None
             self.token, self.do = o.get("access_token") or "", float(o.get("expires_at") or time.time() + 3600)
             if not self.token:
                 raise BladSieci(401, "brak tokenu")
@@ -432,6 +503,7 @@ def stan(katalog) -> dict:
         s = dict(_stan)
     return {"klucze": {"strava": all(k.get(n) for n in ("strava_client_id", "strava_client_secret", "strava_refresh_token")),
                        "intervals": all(k.get(n) for n in ("intervals_athlete_id", "intervals_api_key"))},
+            "strava_aplikacja": bool(k.get("strava_client_id") and k.get("strava_client_secret")),
             "aktywnosci": len(ind), "ze_sladem": sum(1 for a in ind.values() if a.get("slad")), "rozmiar_mb": round(mb, 1),
             "pobieranie": s}
 
@@ -493,6 +565,7 @@ def _pobierz(katalog: Path, k: dict, ma_i: bool, ma_s: bool, dni: set | None = N
         ind = _indeks(katalog)
         kandydaci: list[dict] = []
         uwagi: list[str] = []
+        problem = ""
         strava = _Strava(katalog, k) if ma_s else None
         if ma_i:
             try:
@@ -503,7 +576,8 @@ def _pobierz(katalog: Path, k: dict, ma_i: bool, ma_s: bool, dni: set | None = N
             try:
                 kandydaci += strava.lista(od, do)
             except BladSieci as e:
-                uwagi.append(f"Strava: {_opis_bledu(e)}")
+                uwagi.append(_opis_bledu(e) if isinstance(e, BladLogowania) else f"Strava: {_opis_bledu(e)}")
+                problem = "strava" if isinstance(e, BladLogowania) or e.kod in (401, 403) else ""
         # tylko aktywności z dni wypraw; ta sama aktywność w obu źródłach (start w odstępie do 3 min) liczy się raz
         wybrane: list[dict] = []
         for a in sorted(kandydaci, key=lambda x: (x["start"], x["zrodlo"] != "intervals")):
@@ -556,7 +630,7 @@ def _pobierz(katalog: Path, k: dict, ma_i: bool, ma_s: bool, dni: set | None = N
         txt = f"Gotowe — nowych śladów: {pobrane}, wypraw ze śladami: {n}."
         if not dni:
             _zapisz_json(folder_sladow(katalog) / "ostatnio.json", {"czas": time.time() if not uwagi else time.time() - AUTO_CO_S + 1200, "wyprawy": len(wyprawy)})
-        _ustaw(trwa=False, koniec=time.time(), zrobione=len(wybrane), komunikat=txt + (" " + " ".join(uwagi) if uwagi else ""))
+        _ustaw(trwa=False, koniec=time.time(), problem=problem, zrobione=len(wybrane), komunikat=txt + (" " + " ".join(uwagi) if uwagi else ""))
     except BladSieci as e:
         if ind:
             _zapisz_json(folder_sladow(katalog) / "indeks.json", ind)
@@ -601,6 +675,8 @@ def pobierz_samo(katalog) -> bool:
 
 
 def _opis_bledu(e: BladSieci) -> str:
+    if isinstance(e, BladLogowania):
+        return str(e)
     if e.kod in (401, 403):
         return "klucz odrzucony (sprawdź go w ustawieniach)"
     if e.kod == 429:

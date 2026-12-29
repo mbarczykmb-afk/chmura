@@ -35,7 +35,7 @@ window.addEventListener("message", e => {
 });
 window.addEventListener("message", e => {   // aplikacja prosi o motyw po załadowaniu
   if (e.origin === location.origin && e.source === $("podroze-ramka").contentWindow && e.data && e.data.typ === "katalogator-gotowe") {
-    wyslijMotywPodrozy(); if (pod.d) e.source.postMessage({typ: "podroze-stan", tekst: opisSamo(pod.d)}, location.origin);
+    wyslijMotywPodrozy();
   }
 });
 new MutationObserver(wyslijMotywPodrozy).observe(document.documentElement, {attributes: true, attributeFilter: ["data-theme", "style"]});
@@ -43,27 +43,52 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", wyslijMoty
 
 const adresPodrozy = () => `/podroze/?t=${encodeURIComponent(TOKEN)}`;
 
-// co program ostatnio sprawdził: żeby było widać, dlaczego jakiejś wyprawy nie ma
-const opisSladow = sl => { const p = sl.pobieranie || {}, k = sl.klucze || {};
-  if (!k.strava && !k.intervals) return "brak kluczy do Stravy i Intervals.icu";
-  return p.trwa ? `pobieram ślady GPS (${p.zrobione} z ${p.wszystkie})` : `śladów GPS: ${sl.ze_sladem || 0}` + (p.blad ? ` (${p.blad})` : k.strava ? "" : " (jest tylko klucz Intervals.icu, a on nie oddaje aktywności ze Stravy)"); };
+// na pasku krótko (ile wypraw, kiedy sprawdzono); szczegóły są w ⚙ Dane i zdjęcia → Ostatnie sprawdzenie
+const ileWypraw = n => `${n} ${n === 1 ? "wyprawa" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "wyprawy" : "wypraw"}`;
+function kiedyKrotko(t) {
+  const d = new Date(t * 1000), dni = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5), g = d.toLocaleTimeString("pl-PL", {hour: "2-digit", minute: "2-digit"});
+  return dni === 0 ? `dziś o ${g}` : dni === 1 ? `wczoraj o ${g}` : d.toLocaleDateString("pl-PL", {day: "numeric", month: "long"});
+}
 function opisSamo(d) {
-  const s = d.samo || {}; if (s.trwa) return "szukam nowych wypraw…"; if (!s.czas) return `dane z ${dataCzas(d.zaimportowano)}`;
-  if (s.bledy && s.bledy.length) return "nie udało się: " + s.bledy[0];
-  return `sprawdzono ${dataCzas(s.czas)}` + (s.dopisano ? `, dopisano: ${s.dopisano}` : ", nic nowego") + (s.zauwazone && s.zauwazone.length && !s.dopisano ? `. Ostatnie wyjazdy: ${s.zauwazone.join(", ")}` : "") + `. Zdjęcia z położeniem do ${s.ostatnie_zdjecie || "—"}, ${s.plik ? "oś czasu Google jest" : "brak pliku osi czasu"}, ${opisSladow(d.slady || {})}`;
+  const s = d.samo || {}, p = (d.slady || {}).pobieranie || {};
+  if (s.trwa) return "szukam nowych…";
+  if (p.trwa) return p.wszystkie ? `pobieram trasy: ${p.zrobione} z ${p.wszystkie}` : "pobieram trasy…";
+  if (s.dopisano) return `dopisano nowe: ${s.dopisano}`;
+  return s.czas ? `sprawdzono ${kiedyKrotko(s.czas)}` : "";
+}
+const okresKrotko = t => t.replace(/(\d{4})-(\d\d)-(\d\d)–(\d{4})-(\d\d)-(\d\d)$/, (_, r, m, a, r2, m2, b) => r + m + a === r2 + m2 + b ? `${+a}.${m}.${r}` : r === r2 && m === m2 ? `${+a}–${+b}.${m}.${r}` : `${+a}.${m}.${r} – ${+b}.${m2}.${r2}`);
+async function polaczStrave() {
+  try { await api("/api/podroze", {slady: {akcja: "polacz-strava", port: +location.port}}); toast("Otwieram Stravę w przeglądarce. Zaloguj się i kliknij „Autoryzuj”, reszta zrobi się sama."); }
+  catch (e) { toast(e.message); await odswiezPodroze().catch(() => {}); pokazKonfiguracjePodrozy(); }
+}
+function rysujProblem(d) {   // Strava odrzuciła klucz: jedyna rzecz, która wymaga ruchu
+  const b = $("podroze-problem"), sl = d && d.slady || {}, p = sl.pobieranie || {};
+  b.hidden = !(p.problem === "strava" && !p.trwa); b.title = p.komunikat || p.blad || ""; b.onclick = polaczStrave;
+}
+function sekcjaSprawdzenia(d) {
+  const s = d.samo || {}, sl = d.slady || {}, k = sl.klucze || {}, p = sl.pobieranie || {}, w = [];
+  if (!s.czas) return w;
+  const dl = el("dl", {className: "pod-spr"}), poz = (a, b) => dl.append(el("dt", {textContent: a}), el("dd", {}, ...[b].flat()));
+  poz("Kiedy", dataCzas(s.czas) + (s.dopisano ? `, dopisano nowe: ${s.dopisano}` : ", nic nowego"));
+  if (s.bledy && s.bledy.length) poz("Błąd", s.bledy.join("; "));
+  if (s.zauwazone && s.zauwazone.length) poz("Ostatnie wyjazdy", s.zauwazone.map(x => el("div", {textContent: okresKrotko(x)})));
+  poz("Zdjęcia z położeniem", s.ostatnie_zdjecie ? "najnowsze z " + new Date(s.ostatnie_zdjecie).toLocaleDateString("pl-PL", {day: "numeric", month: "long", year: "numeric"}) : "brak");
+  poz("Oś czasu Google", s.plik ? "jest" : "brak pliku");
+  poz("Trasy GPS", !k.strava && !k.intervals ? "brak połączenia ze Stravą i Intervals.icu" : `${sl.ze_sladem || 0}` + (p.blad || p.problem ? `. ${p.blad || p.komunikat}` : ""));
+  w.push(el("h4", {textContent: "Ostatnie sprawdzenie", style: "margin:10px 0 0"}), dl); return w;
 }
 function pokazRamkePodrozy() {
   const r = $("podroze-ramka");
   $("podroze-konfig").hidden = true; r.hidden = false;
   if (!pod.zaladowana) { r.src = adresPodrozy(); pod.zaladowana = true; }   // aplikacja zostaje załadowana między zakładkami
   const d = pod.d;
-  $("podroze-opis").textContent = d && d.wyprawy ? `${d.wyprawy} wypraw · ${opisSamo(d)}` : "";
-  if (d) r.contentWindow.postMessage({typ: "podroze-stan", tekst: opisSamo(d)}, location.origin);
-  if (d && d.samo && d.samo.trwa) setTimeout(() => { if (!$("podroze-nakladka").hidden) odswiezPodroze().then(() => { pokazRamkePodrozy(); }).catch(() => {}); }, 4000);
+  $("podroze-opis").textContent = d && d.wyprawy ? [ileWypraw(d.wyprawy), opisSamo(d)].filter(Boolean).join(", ") : "";
+  rysujProblem(d);
+  if (d && (d.samo && d.samo.trwa || d.slady && d.slady.pobieranie && d.slady.pobieranie.trwa)) setTimeout(() => { if (!$("podroze-nakladka").hidden) odswiezPodroze().then(() => { pokazRamkePodrozy(); }).catch(() => {}); }, 4000);
 }
 function pokazKonfiguracjePodrozy() {
   $("podroze-ramka").hidden = true; $("podroze-konfig").hidden = false;
-  $("podroze-opis").textContent = "dane i zdjęcia";
+  $("podroze-opis").textContent = "dane i zdjęcia"; $("podroze-problem").hidden = true;
   const t = $("podroze-konfig-tresc"); t.replaceChildren();
   t.append(sekcjaPodrozy(pod.d, async () => { await odswiezPodroze(); pokazKonfiguracjePodrozy(); }));
 }
@@ -174,8 +199,9 @@ function sekcjaPodrozy(d, odswiez) {
   const imp = d.import || {};
   s.append(el("h4", {textContent: "Dane podróży", style: "margin:6px 0 0"}));
   s.append(wiersz(el("span", {className: d.ma_dane ? "ok" : "info", textContent: d.ma_dane
-    ? `✓ ${d.wyprawy} wypraw, ${d.rozmiar_mb} MB · zaimportowano ${dataCzas(d.zaimportowano)}` : "Brak danych — zaimportuj je z dotychczasowego folderu projektu."}),
+    ? `✓ ${ileWypraw(d.wyprawy)}, ${d.rozmiar_mb} MB · zaimportowano ${dataCzas(d.zaimportowano)}` : "Brak danych — zaimportuj je z dotychczasowego folderu projektu."}),
     d.ma_dane ? przyc("Otwórz Podróże", () => otworzPodroze(), "glowny") : null));
+  s.append(...sekcjaSprawdzenia(d));
   const folder = el("input", {type: "text", value: d.folder_importu || "", id: "podroze-folder",
                               placeholder: d.podpowiedz || "C:\\…\\google-timeline-travels"});
   folder.onchange = () => zmien({folder_importu: folder.value.trim()});
@@ -294,6 +320,8 @@ function sekcjaSlady(d, zmien) {
   wyniki.push(pole("Strava — Client ID", "strava_client_id", sl.klucze.strava, "z aplikacji API Stravy", false));
   wyniki.push(pole("Strava — Client Secret", "strava_client_secret", sl.klucze.strava, "", true));
   wyniki.push(pole("Strava — Refresh Token", "strava_refresh_token", sl.klucze.strava, "", true));
+  if (sl.strava_aplikacja) wyniki.push(wiersz(przyc("Połącz ze Stravą", polaczStrave, p.problem === "strava" || !sl.klucze.strava ? "glowny" : "", "Otwiera stronę zgody Stravy; Refresh Token zapisze się sam"),
+    el("span", {className: "info", textContent: "Refresh Token wpisze się sam, z właściwym dostępem do aktywności."})));
   const kopia = el("input", {type: "text", id: "slady-kopia", placeholder: "C:\\…\\kopia-szczyty.json — kopia zapasowa aplikacji Szczyty"});
   wyniki.push(wiersz(etyk("Wczytaj klucze z kopii"), kopia,
     przyc("Wczytaj", () => { if (kopia.value.trim()) zmien({slady: {akcja: "klucze-z-kopii", plik: kopia.value.trim()}}, "Wczytano klucze z kopii."); },
@@ -313,7 +341,7 @@ function sekcjaSlady(d, zmien) {
     }) : null));
   if (p.trwa) wyniki.push(el("div", {className: "info", textContent: `⏳ ${p.komunikat}${p.wszystkie ? ` (${p.zrobione} z ${p.wszystkie})` : ""}`}));
   else if (p.blad) wyniki.push(el("div", {className: "zle", textContent: p.blad}));
-  else if (p.komunikat) wyniki.push(el("div", {className: "ok", textContent: p.komunikat}));
+  else if (p.komunikat) wyniki.push(el("div", {className: p.problem ? "zle" : "ok", textContent: p.komunikat}));
   return wyniki;
 }
 

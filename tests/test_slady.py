@@ -165,3 +165,44 @@ def test_id_strava_z_id_str():
     """Strava (od 1.06.2027): 64-bitowe id — używamy id_str; bez niego zwykłe id."""
     assert slady._id_strava({"id": 9223372036854775807, "id_str": "9223372036854775807"}) == "9223372036854775807"
     assert slady._id_strava({"id": 777}) == "777" and slady._id_strava({}) == ""
+
+
+def test_strava_odrzuca_klucz_i_laczy_sie_ponownie(tmp_path, monkeypatch):
+    """HTTP 400 z logowania Stravy: zrozumiały powód, przycisk połączenia i nowy klucz bez przepisywania."""
+    import html as h
+    from urllib.parse import parse_qs, urlparse
+    kat = tmp_path
+    slady.zapisz_klucze(kat, {"strava_client_id": "12", "strava_client_secret": "s", "strava_refresh_token": "stary"})
+    monkeypatch.setattr(slady, "PO_POBRANIU", None)
+    odp = {"blad": slady.BladSieci(400, "Bad Request", ["RefreshToken refresh_token"])}
+
+    def http(url, nagl=None, dane=None, limit=25):
+        if "oauth/token" in url:
+            if dane["grant_type"] == "authorization_code":
+                assert dane["code"] == "kod"
+                return {"refresh_token": "nowy", "access_token": "a", "expires_at": 9e12}
+            if odp["blad"]:
+                raise odp["blad"]
+            return {"access_token": "a", "expires_at": 9e12, "refresh_token": dane["refresh_token"]}
+        return []
+    monkeypatch.setattr(slady, "HTTP", http)
+    monkeypatch.setattr(slady, "_wyprawy", lambda k: [{"id": "1", "od": "2026-01-01", "do": "2026-01-05"}])
+    assert "ok" in slady.pobierz(kat)
+    _czekaj()
+    p = slady.stan(kat)["pobieranie"]
+    assert p["problem"] == "strava" and "Połącz ze Stravą" in p["komunikat"] and "HTTP" not in p["komunikat"]
+    odp["blad"] = slady.BladSieci(400, "Bad Request", ["Application client_id"])
+    slady.pobierz(kat)
+    _czekaj()
+    assert "Client ID" in slady.stan(kat)["pobieranie"]["komunikat"]
+    odp["blad"] = None
+    u = urlparse(slady.adres_polaczenia(kat, 5000)["adres"])
+    q = {k: v[0] for k, v in parse_qs(u.query).items()}
+    assert u.netloc == "www.strava.com" and q["redirect_uri"] == "http://127.0.0.1:5000/strava-powrot" and "activity:read_all" in q["scope"]
+    assert "już nie działa" in slady.odbierz_polaczenie(kat, {"state": "obcy", "code": "kod", "scope": q["scope"]})
+    assert "Połączono" in h.unescape(slady.odbierz_polaczenie(kat, {"state": q["state"], "code": "kod", "scope": q["scope"]}))
+    _czekaj()
+    assert slady.klucze(kat)["strava_refresh_token"] == "nowy" and not slady.stan(kat)["pobieranie"]["problem"]
+    assert "już nie działa" in slady.odbierz_polaczenie(kat, {"state": q["state"], "code": "kod", "scope": q["scope"]})   # jednorazowo
+    slady.zapisz_klucze(kat, {"strava_client_secret": ""})
+    assert "blad" in slady.adres_polaczenia(kat, 5000)

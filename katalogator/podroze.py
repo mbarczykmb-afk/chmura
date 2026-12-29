@@ -254,6 +254,11 @@ def rozwiaz_zdjecie(zadanie: str, korzenie: list[str], katalog, szukaj=None) -> 
     return None, kod
 
 
+# kółko na mapie i mały kafelek: przekreślony aparat zamiast nieczytelnego napisu
+ZNAK_BRAKU = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#e6e3ee"/><g fill="none" stroke="#5b5470" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">'
+              '<path d="M26 38h11l5-8h16l5 8h11v32H26z"/><circle cx="50" cy="53" r="9"/><path d="M22 78 78 22"/></g></svg>').encode("utf-8")
+
+
 def zastepcze_svg(nazwa: str) -> bytes:
     n = html.escape(nazwa or "")
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="100%" height="100%" fill="#0f172a" rx="12"/>'
@@ -286,6 +291,10 @@ def odpowiedz_get(katalog, rel: str, q: dict, korzenie: list[str], szukaj=None, 
         return ("bajty", dane, "image/jpeg") if dane else ("brak",)
     if rel == "api/photo":
         zadanie = (q.get("path") or q.get("file") or [""])[0]
+        szybka = getattr(biblioteka, "podroze_z_pamieci", None) if q.get("mini") else None
+        dane = szybka(zadanie) if szybka and zadanie not in ukryte else None
+        if dane:
+            return ("bajty", dane, "image/jpeg")
         p, kod = rozwiaz_zdjecie(zadanie, korzenie, katalog, szukaj)
         if p is None and q.get("zapas"):   # miniatura z dawnego importu, zapisana pod inną nazwą niż zdjęcie
             p = plik_danych(katalog, "thumbnails/" + q["zapas"][0])
@@ -293,8 +302,13 @@ def odpowiedz_get(katalog, rel: str, q: dict, korzenie: list[str], szukaj=None, 
         if kod == "zabronione":
             return ("zabronione",)
         if p is None or ukryte and str(p) in {str(Path(u).resolve()) for u in ukryte}:
+            if q.get("mini"):
+                return ("bajty", ZNAK_BRAKU, "image/svg+xml; charset=utf-8")
             return ("bajty", zastepcze_svg(re.split(r"[\\/]", zadanie)[-1]), "image/svg+xml; charset=utf-8")
         importu = p.parent == folder_danych(katalog) / "thumbnails"   # bez zapisanego obrotu
+        dane = szybka(str(p)) if szybka and not importu else None
+        if dane:
+            return ("bajty", dane, "image/jpeg")
         if (q.get("mini") or importu) and hasattr(biblioteka, "podroze_mini"):
             dane = biblioteka.podroze_mini(p, importu)
             if dane:

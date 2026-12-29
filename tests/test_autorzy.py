@@ -59,10 +59,11 @@ def test_caly_przebieg_filtr_reczne_i_wyprawy(tmp_path, monkeypatch):
     srv, _url, s = aplikacja.uruchom_serwer(tmp_path / "dane")
     b, c = tmp_path / "b", tmp_path / "c"
     b.mkdir(), c.mkdir()
+    P = lambda f, n: str(f / n)  # noqa: E731 — ukośniki jak w systemie (Windows)
     s.przegladarka.ustaw_foldery([str(b), str(c)])
     try:
-        _baza(s.przegladarka.baza, [(f"{b}/1.jpg", "Tel X", 32.1), (f"{b}/2.jpg", "Tel X", 33.1), (f"{b}/3.jpg", "Tel Y", 34.1), (f"{b}/4.jpg", None, None)])
-        _baza(s.baza, [], [("\\\\nas\\homes\\ala\\DCIM\\1.jpg", f"{b}/tmp/1.jpg"), (f"{b}/tmp/1.jpg", f"{b}/1.jpg"), ("\\\\nas\\homes\\ola\\DCIM\\2.jpg", f"{b}/2.jpg")])
+        _baza(s.przegladarka.baza, [(P(b, "1.jpg"), "Tel X", 32.1), (P(b, "2.jpg"), "Tel X", 33.1), (P(b, "3.jpg"), "Tel Y", 34.1), (P(b, "4.jpg"), None, None)])
+        _baza(s.baza, [], [("\\\\nas\\homes\\ala\\DCIM\\1.jpg", P(b / "tmp", "1.jpg")), (P(b / "tmp", "1.jpg"), P(b, "1.jpg")), ("\\\\nas\\homes\\ola\\DCIM\\2.jpg", P(b, "2.jpg"))])
         assert {o["nazwa"] for o in autorzy.propozycja(s)["osoby"]} >= {"Ala", "Ola"}
         assert "blad" in autorzy.zapisz(s.katalog, {"osoby": []})
         autorzy.zapisz(s.katalog, {"osoby": [{**o, "domyslna": o["id"] == "jan"} for o in OSOBY]})
@@ -80,11 +81,11 @@ def test_caly_przebieg_filtr_reczne_i_wyprawy(tmp_path, monkeypatch):
         assert "wzorce" not in telefon["osoby"][0]                     # telefon nie widzi ścieżek
         assert len(zdjecia_wypraw.polozenia(s)) == 1                   # wyprawy tylko ze zdjęć osoby domyślnej
         db = skaner.otworz_baze(s.przegladarka.baza)
-        rid = db.execute("SELECT rowid FROM pliki WHERE sciezka=?", (f"{b}/4.jpg",)).fetchone()[0]
+        rid = db.execute("SELECT rowid FROM pliki WHERE sciezka=?", (P(b, "4.jpg"),)).fetchone()[0]
         assert galeria.obsluz_post(g, "/api/g/autor", {"ids": [rid], "autor": "ola"})["n"] == 1
         assert "blad" in galeria.obsluz_post(g, "/api/g/autor", {"ids": [rid], "autor": "nikt"})
         with db:
-            db.execute("UPDATE pliki SET sciezka=? WHERE sciezka=?", (f"{c}/4.jpg", f"{b}/4.jpg"))      # plik przeniesiony
+            db.execute("UPDATE pliki SET sciezka=? WHERE sciezka=?", (P(c, "4.jpg"), P(b, "4.jpg")))      # plik przeniesiony
         db.close()
         autorzy.przelicz(s)
         assert lista("ola") == {"2.jpg": "ola", "4.jpg": "ola"}

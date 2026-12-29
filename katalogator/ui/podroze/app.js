@@ -1873,9 +1873,6 @@ async function polaczSlady(trip) {
   }
   return true;
 }
-window.addEventListener('message', (e) => {   // co program sprawdził: widać to pod tytułem
-  if (e.origin === location.origin && e.data && e.data.typ === 'podroze-stan') { const o = document.getElementById('stan-podrozy'); if (o) { o.textContent = e.data.tekst; o.title = e.data.tekst; } }
-});
 window.addEventListener('message', (e) => {   // program skończył pobierać ślady
   if (e.origin !== location.origin || !e.data || e.data.typ !== 'podroze-slady-gotowe') return;
   detectedTrips.forEach(t => { delete t._slady; }); if (window.trasaPodrozy) window.trasaPodrozy.zapomnij();
@@ -3942,6 +3939,9 @@ function loadPreparsedTrips(tripsArray) {
     }
     return trip;
   });
+
+  const ostatnia = [...detectedTrips].sort((a, b) => b.startDate - a.startDate)[0], podtytul = document.getElementById('stan-podrozy');
+  if (ostatnia && podtytul) podtytul.textContent = `Ostatnia: ${ostatnia.title}`;
 
   attachPreloadedSampleData();
   updateGlobalStats();
