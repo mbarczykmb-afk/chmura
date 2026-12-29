@@ -463,13 +463,13 @@ async function pokazPelny(lista, poz) {
     const natywny = /\.(mp4|m4v|mov|webm)$/i.test(p.nazwa || "");
     const zrodla = [...(natywny ? [url("/api/g/film", {id: p.id})] : []), url("/api/g/film-mp4", {id: p.id}),
                     url("/api/g/film-mp4", {id: p.id, f: "webm"})];
-    let nr = 0;
+    let nr = 0; const pasek = () => { if (/film-mp4/.test(zrodla[nr])) filmPasek(v, zrodla[nr]); };
     const info = document.createElement("div"); info.className = "film-info";
     info.textContent = "⏳ Przygotowuję stary format filmu…"; info.hidden = natywny;
     v.onplaying = () => { info.hidden = true; };
     v.src = zrodla[0];
     v.onerror = () => {  // np. HEVC z iPhone'a albo AVI — kolejne źródło: MP4, potem WebM (przerabiane w locie)
-      if (++nr < zrodla.length) { info.hidden = false; v.src = zrodla[nr]; v.play().catch(() => {}); return; }
+      if (++nr < zrodla.length) { info.hidden = false; v.src = zrodla[nr]; v.play().catch(() => {}); pasek(); return; }
       const b = document.createElement("div"); b.className = "film-blad";
       b.append("🎬 Tego filmu nie da się odtworzyć (uszkodzony albo nietypowy format).", document.createElement("br"));
       if (W_PROGRAMIE) {
@@ -480,7 +480,7 @@ async function pokazPelny(lista, poz) {
       t.replaceChildren(b);
     };
     v.onended = () => { if (g.pokaz) krokPokazu(); };
-    t.append(v, info);
+    t.append(v, info); pasek();
   } else {
     const mini = new Image(); mini.src = miniatura(p.id); t.append(mini);  // najpierw szybka miniatura
     const im = new Image(); im.src = url("/api/g/podglad", {id: p.id});

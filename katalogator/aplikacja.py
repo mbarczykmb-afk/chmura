@@ -2109,6 +2109,9 @@ def _handler(stan: Stan, token: str, zamknij):
             if u.path == "/plik":
                 return self._strumien(stan.sciezka_filmu(_int(q, "id", 0)))
             if u.path == "/film-mp4":  # stary / nieznany przeglądarce format — przerabiany w locie
+                if q.get("czas"):
+                    sc = stan.sciezka_filmu(_int(q, "id", 0))
+                    return self._wyslij({"czas": filmy.informacje(sc).get("czas", 0) if sc else 0})
                 return filmy.wyslij_mp4(self, stan.sciezka_filmu(_int(q, "id", 0)), max(0, _int(q, "od", 0)),
                                         q.get("f", [""])[0] == "webm")
             if u.path == "/miniatura-filmu":

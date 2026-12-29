@@ -50,6 +50,21 @@ def test_film_w_programie(tmp_path):
     assert stan.galeria("wszystko").miniatura(fid).startswith(b"\xff\xd8")  # galeria i telefon — klatka z ffmpeg
 
 
+@pytest.mark.parametrize("nazwa,opcje", [("stary.wmv", ["-c:v", "wmv2"]), ("kamera.mpg", ["-c:v", "mpeg2video", "-flags", "+ilme+ildct"]), ("divx.avi", ["-c:v", "msmpeg4v2"])])
+def test_przewijanie_starego_formatu(tmp_path, nazwa, opcje):
+    """Zgłoszenie z grudnia 2026: suwak nie działa w WMV. Pasek dostaje długość, a strumień rusza od wybranej sekundy."""
+    from types import SimpleNamespace
+    from katalogator import galeria
+    p = tmp_path / nazwa
+    subprocess.run([filmy.ffmpeg(), "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=25:duration=8", *opcje, str(p)], check=True)
+    g = SimpleNamespace(sciezka=lambda i, r=None: str(p))
+    assert round(galeria.obsluz_api(g, "/api/g/film-mp4", {"id": ["1"], "czas": ["1"]})[0]["czas"]) == 8
+    assert galeria.obsluz_api(g, "/api/g/film-mp4", {"id": ["1"], "od": ["5"]})[2] == 5
+    dalej = tmp_path / "od5.mp4"
+    dalej.write_bytes(subprocess.run(filmy.polecenie_mp4(str(p), 5), capture_output=True, timeout=60).stdout)
+    assert 2 <= filmy.informacje(str(dalej))["czas"] <= 4
+
+
 def test_data_filmu_z_ffmpeg_gdy_naglowek_nieczytelny(tmp_path, monkeypatch):
     """Stary 3GP/MP4, którego nagłówka nie umiemy przeczytać („Invalid argument”) — data z ffmpeg."""
     import subprocess

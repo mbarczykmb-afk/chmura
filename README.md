@@ -174,6 +174,8 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.71.8:** 🎬 Przewijanie filmów w starych formatach (WMV, AVI, MPG, 3GP, FLV): pasek zna długość filmu i odtwarza od wybranego miejsca, także na telefonie i w Porządkowaniu.
+
 **1.71.7:** 🗺 Przeglądarka: rodzaj mapy do wyboru jak w Podróżach (mapa, satelita, góry i szlaki), także przy ustawianiu miejsca zdjęcia i w „Bez GPS”. Wybór jest pamiętany.
 
 **1.71.6:** ✈ Podróże: mapa i profil wysokości dnia mieszczą się razem w oknie, a w niskim oknie panel się przewija. Czytelniejsze znaczniki startu i mety, dziennik Markdown pod listą dni.

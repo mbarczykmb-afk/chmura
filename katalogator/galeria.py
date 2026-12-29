@@ -2075,6 +2075,10 @@ def obsluz_api(g: Galeria, sciezka: str, q: dict, okno: bool = False):
         _, ids = _ZIPY.get(q.get("k", [""])[0], (0, []))
         return "zip", g.pliki_zip(ids), f"Zdjęcia ({len(ids)})"
     if sciezka == "/api/g/film-mp4":  # format, którego przeglądarka nie zna — przerabiany w locie (ffmpeg)
+        if q.get("czas"):    # długość dla paska odtwarzania: strumień przerabiany w locie sam jej nie zna
+            from . import filmy
+            sc = g.sciezka(i("id"), "film")
+            return {"czas": filmy.informacje(sc).get("czas", 0) if sc else 0}, None
         return "film-mp4", g.sciezka(i("id"), "film"), max(0, i("od")), q.get("f", [""])[0] == "webm"
     return None
 
