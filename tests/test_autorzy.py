@@ -74,6 +74,25 @@ def test_pomylka_w_oknie_reszta_poprawia_sie_raz(tmp_path):
     assert not autorzy.popraw_domyslna(st) and autorzy.wczytaj(tmp_path)["domyslna"] == "ala"
 
 
+def test_wersja_telefonu_tylko_gdy_widac_obie_osoby_i_poprawka_przechodzi_na_wyjazd():
+    os_ = [{**OSOBY[0], "telefony": ["S25"]}, {**OSOBY[1], "telefony": ["S25"]}, OSOBY[2]]
+    def zdj(s, dz, g=10, lat=50.28, lon=19.56):  # noqa: E301
+        return {**_p(s, aparat="S25", data=f"2026-11-{dz:02}T{g}:00:00"), "lat": lat, "lon": lon}
+    skad = lambda p: [{"a": "\\homes\\ala\\DCIM\\", "o": "\\homes\\ola\\DCIM\\"}.get(p["sciezka"][0], "N:\\")]  # noqa: E731
+    # Ola ma już nową wersję; Ali nie widać po aktualizacji, więc wyjazd z nową wersją nie jest automatycznie Oli
+    pl = [zdj("a1", 10), zdj("o1", 24), zdj("o2", 28)] + [zdj(f"w{g}", 26, g, 52.23, 21.0) for g in range(10, 15)]
+    wersja = lambda s: "v1|M" if s == "a1" else "v2|M"  # noqa: E731
+    assert not [s for s in autorzy.rozpoznaj(pl, os_, "jan", skad, wersja) if s[0] == "w"]
+    w = autorzy.rozpoznaj(pl, os_, "jan", skad, wersja, None, {"w12": "ala"})                  # jedna ręczna poprawka wystarcza na wyjazd
+    assert {w[f"w{g}"] for g in (10, 11, 13, 14)} == {("ala", "obok")} and w["o1"][0] == "ola"
+    # błędny folder też da się poprawić jednym zdjęciem, ale tam, gdzie zdjęcia robiły obie osoby, poprawka niczego nie przestawia
+    pl2 = [zdj(f"o{g}", 26, g, 52.23, 21.0) for g in range(10, 14)]
+    assert {a for a, _ in autorzy.rozpoznaj(pl2, os_, "jan", skad, wersja, None, {"o10": "ala"}).values()} == {"ala", "ola"}
+    assert [autorzy.rozpoznaj(pl2, os_, "jan", skad, wersja, None, {"o10": "ala"})[f"o{g}"][0] for g in (11, 12, 13)] == ["ala"] * 3
+    w = autorzy.rozpoznaj(pl2 + [zdj("a5", 26, 12, 52.23, 21.0), zdj("a6", 26, 13, 52.23, 21.0)], os_, "jan", skad, wersja, None, {"o10": "ala"})
+    assert w["o11"] == ("ola", "folder")
+
+
 def test_film_z_mieszanej_kopii_po_zdjeciach_z_tej_samej_chwili():
     pl = [_p(f"s23-{i}", aparat="S23", data=f"2026-12-26T10:2{i}:00") for i in range(5)] + [_p(f"s25-{i}", aparat="S25", data=f"2026-12-25T19:2{i}:00") for i in range(5)]
     pl += [_p("f1", aparat="", rodzaj="film", data="2026-12-26T10:23:30"), _p("f2", aparat="", rodzaj="film", data="2026-12-25T19:25:17"), _p("f3", aparat="", rodzaj="film", data="2026-12-24T12:00:00")]

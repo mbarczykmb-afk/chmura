@@ -77,7 +77,7 @@ const aut = {
     const l = zaznaczone(); if (!l.length) return;
     if (!aut.osoby.length) return aut.okno();
     const daj = async id => {
-      try { await post("/api/g/autor", {ids: l.map(p => p.id), autor: id}); l.forEach(p => { p.autor = id || null; }); aut.oznaczSiatke(); t.zamknij(); toastG(`${liczbaZdjec(l.length)}: ${id ? aut.kto(id).nazwa : "bez oznaczenia"}`); aut.wczytaj(); } catch (e) { toastG(e.message); }
+      try { await post("/api/g/autor", {ids: l.map(p => p.id), autor: id}); l.forEach(p => { p.autor = id || null; }); aut.oznaczSiatke(); t.zamknij(); toastG(`${liczbaZdjec(l.length)}: ${id ? aut.kto(id).nazwa : "bez oznaczenia"}. Sprawdzam sąsiednie zdjęcia z tego wyjazdu…`); aut.liczyl = true; setTimeout(aut.wczytaj, 600); } catch (e) { toastG(e.message); }
     };
     const t = dod.okno("Kto zrobił zaznaczone zdjęcia?", false, dod.el("div", {className: "aut-wybor"}, ...aut.osoby.map(o => { const b = przycisk("", () => daj(o.id)), i = dod.el("i", {textContent: o.skrot}); i.style.setProperty("--os", aut.kolor(o.id)); b.append(i, o.nazwa); return b; }), przycisk("Nikt z listy", () => daj(""))),
       dod.dol(przycisk("Anuluj", () => t.zamknij())));

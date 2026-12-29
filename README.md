@@ -174,6 +174,8 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.71.5:** 👤 Dwa takie same telefony: wersja oprogramowania rozstrzyga tylko wtedy, gdy widać zdjęcia obu osób z tych dni, a pliki odebrane od innych (Quick Share, komunikatory) nie świadczą o autorze. Popraw jedno zdjęcie z wyjazdu (zaznacz → 👤 Autor), a sąsiednie z tego samego miejsca i czasu poprawią się same.
+
 **1.71.4:** ✈ Podróże: koniec z pustymi miejscami po zdjęciach. Gdy zdjęcie przeniesiono, program bierze je z nowego miejsca; wpisy bez pliku znikają z okładki, mapy, dni i liczników, a strona wyprawy mówi, gdzie zdjęcia były ostatnio albo który dysk jest odłączony. Czytelny dymek zdjęcia na mapie.
 
 **1.71.3:** 👤 Kto robił zdjęcia: zamiast znacznika „reszta” przy każdej osobie jest jedno pytanie, kto robił zdjęcia pozostałymi aparatami. Pomyłkę z poprzedniego okna program poprawia sam, gdy projekt nosi imię jednej z osób.
