@@ -174,6 +174,8 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.71.7:** 🗺 Przeglądarka: rodzaj mapy do wyboru jak w Podróżach (mapa, satelita, góry i szlaki), także przy ustawianiu miejsca zdjęcia i w „Bez GPS”. Wybór jest pamiętany.
+
 **1.71.6:** ✈ Podróże: mapa i profil wysokości dnia mieszczą się razem w oknie, a w niskim oknie panel się przewija. Czytelniejsze znaczniki startu i mety, dziennik Markdown pod listą dni.
 
 **1.71.5:** 👤 Dwa takie same telefony: wersja oprogramowania rozstrzyga tylko wtedy, gdy widać zdjęcia obu osób z tych dni, a pliki odebrane od innych (Quick Share, komunikatory) nie świadczą o autorze. Popraw jedno zdjęcie z wyjazdu (zaznacz → 👤 Autor), a sąsiednie z tego samego miejsca i czasu poprawią się same.

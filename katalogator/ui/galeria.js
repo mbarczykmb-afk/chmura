@@ -628,16 +628,25 @@ $("pelny").addEventListener("touchend", e => {
 });
 
 // ---------- mapa ----------
+// 🗺 rodzaje mapy takie same jak w Podróżach: przełącznik w prawym górnym rogu, wybór pamiętany i wspólny dla map Przeglądarki
+function warstwyMapy(mapa, blad) {
+  const osm = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
+  const w = {
+    "Mapa": L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19, attribution: osm}),
+    "Satelita": L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {maxZoom: 19, attribution: "Tiles &copy; Esri"}),
+    "Góry i szlaki": L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {maxZoom: 19, maxNativeZoom: 17, attribution: osm + ", SRTM &copy; OpenTopoMap (CC-BY-SA)"}),
+  };
+  let wybor = "Mapa"; try { wybor = localStorage.getItem("rodzaj-mapy") || wybor; } catch (e) { /* bez pamięci */ }
+  if (blad) for (const x of Object.values(w)) x.on("tileerror", blad);
+  (w[wybor] || w["Mapa"]).addTo(mapa);
+  L.control.layers(w, null, {position: "topright"}).addTo(mapa);
+  mapa.on("baselayerchange", e => { try { localStorage.setItem("rodzaj-mapy", e.name); } catch (x) { /* bez pamięci */ } });
+}
 async function pokazMape() {
   if (!g.mapa) {
     g.mapa = L.map("mapa", {doubleClickZoom: false, worldCopyJump: true}).setView([52, 19], 6);
-    const warstwa = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>'});
     let bledy = 0;
-    warstwa.on("tileerror", () => {
-      if (++bledy === 3) info("Brak połączenia z internetem — mapa bez podkładu (pinezki działają).");
-    });
-    warstwa.addTo(g.mapa);
+    warstwyMapy(g.mapa, () => { if (++bledy === 3) info("Mapa się nie wczytuje. Sprawdź internet albo wybierz inny rodzaj mapy (pinezki działają)."); });
   }
   setTimeout(() => g.mapa.invalidateSize(), 50);
   if (g.punkty) return;
@@ -1578,8 +1587,7 @@ function oknoLokalizacji(p, zbior = null) {
   wczytajZnaneMiejsca();
   if (!lok.mapa) {
     lok.mapa = L.map("lok-mapa", {doubleClickZoom: false}).setView([52, 19], 6);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>'}).addTo(lok.mapa);
+    warstwyMapy(lok.mapa);
     lok.mapa.on("click", e => ustawZnacznik(e.latlng.lat, e.latlng.lng));
   }
   if (lok.znacznik) { lok.mapa.removeLayer(lok.znacznik); lok.znacznik = null; }

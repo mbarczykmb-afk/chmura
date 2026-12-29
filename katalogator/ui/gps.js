@@ -341,8 +341,7 @@ async function gpsPokazAdres(x, numer) {
 function gpsMapa() {
   if (gps.mapa) { setTimeout(() => gps.mapa.invalidateSize(), 50); return; }
   gps.mapa = L.map("gps-mapa", {worldCopyJump: true}).setView([52, 19], 5);
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>'}).addTo(gps.mapa);
+  warstwyMapy(gps.mapa);
   gps.warstwy = L.layerGroup().addTo(gps.mapa);
   gps.mapa.on("click", e => {   // klik na mapie, gdy przy grupie otwarte „Wpisz miejsce” — własny punkt
     const x = gps.wybrana;
