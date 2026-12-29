@@ -106,7 +106,7 @@ class Stan:
         except OSError:
             pass
         korz += self.przegladarka.wszystkie_foldery()
-        korz += [str(k) for k in self.podroze_ust().get("korzenie") or []]
+        korz += [str(k) for k in self.podroze_ust().get("korzenie") or []] + zdjecia_wypraw.nowe_korzenie()
         wynik: list[str] = []
         for k in korz:
             if k and k not in wynik:
@@ -219,9 +219,11 @@ class Stan:
     def podroze_mini(self, plik, prostuj: bool) -> bytes | None:
         return zdjecia_wypraw.mini_pliku(self, plik, prostuj)
 
-    def podroze_miniatura(self, id_: int, baza: str = "", duza: bool = False) -> bytes | None:
+    def podroze_miniatura(self, id_: int, baza: str = "", duza: bool = False, okladka: bool = False) -> bytes | None:
         """Miniatura zdjęcia wyprawy: numer pochodzi z bazy Przeglądarki (baza = "") albo projektu o podanym id."""
         r = zdjecia_wypraw.wiersz(self, id_, baza)
+        if r and okladka and (dane := zdjecia_wypraw.mini_pliku(self, r["sciezka"], bok=1200)):   # ostra okładka wyprawy, raz zrobiona zostaje na dysku
+            return dane
         dane = self.miniatura(("p", baza, id_), duza, wiersz=r) if r else None
         if not dane and self._bez_mini < 5:      # przyczyna w raporcie, ale nie setki wierszy
             self._bez_mini += 1
@@ -240,7 +242,7 @@ class Stan:
                         "SELECT sciezka FROM g_album_pliki WHERE album IN (%s)" % ",".join("?" * len(ids)), ids)}
                 finally:
                     db.close()
-        return wynik
+        return wynik | {n for s in wynik if (n := zdjecia_wypraw.nowy_adres(s))}     # także pod adresem po przeprowadzce biblioteki
 
     def podroze_info(self) -> dict:
         return {**podroze.stan(self.katalog, self.podroze_ust(), self.podroze_korzenie()), "slady": slady.stan(self.katalog), "zdjecia_wypraw": self._foto_wypraw,

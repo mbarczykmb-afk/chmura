@@ -174,6 +174,8 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.72.2:** ⚡ Szybszy start: program ustala autorów zdjęć tylko wtedy, gdy przybyły zdjęcia albo zmieniły się ustawienia. ✈ Podróże: okładki wypraw znów pokazują zdjęcia zamiast mapy, biorą zdjęcia z aparatu w pełnej wielkości (koniec rozmytych obrazków), a nieczytelne zastępuje następne. Gdy biblioteka została przeniesiona na inny dysk lub serwer, program sam znajduje brakujące zdjęcia pod nowym adresem.
+
 **1.72.1:** ✈ **Godziny lotów i miejsc w czasie miejscowym**: wylot według zegara na lotnisku startu, przylot według zegara u celu, do tego czas w powietrzu i różnica czasu. Dotyczy wszystkich zapisanych wypraw, planu dnia, mapy i eksportu. Zdjęcia i ślady trafiają do właściwego miejsca także przy innej strefie. Vouchery: program nie wpisuje już zmyślonych godzin, lotnisk, miejsc w samolocie, numerów ani cen, gdy nie ma ich w dokumencie.
 
 **1.72.0:** 📱 **Katalogator na iPadzie**: Zdjęcia, Podróże, Moja Madera, Moja Majorka i stan komputera na jednym ekranie z zakładkami, z ikoną na ekranie początkowym. Na komputerze 📱 „Na telefon” → kod QR przy „iPad” → otwórz w Safari, podaj PIN, „Udostępnij” → „Do ekranu początkowego”. Podróże i wyspy pokazują się po tej samej zgodzie co na telefonie (✈ Podróże → Dane i zdjęcia). Filmy w starych formatach działają na iPadzie i iPhonie razem z przewijaniem.

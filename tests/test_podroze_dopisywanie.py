@@ -320,3 +320,88 @@ def test_wpisy_bez_pliku_znikaja_a_kopia_pod_nowym_adresem_zostaje(tmp_path, mon
         assert zdjecia_wypraw._dysk("X:\\Photos\\a.jpg") == "X:\\" and zdjecia_wypraw._dysk("\\\\nas\\homes\\a\\b.jpg") == "\\\\nas\\homes"
     finally:
         srv.server_close()
+
+
+def test_przeniesiona_biblioteka_i_okladki(tmp_path, monkeypatch):
+    """Zgłoszenie: mapa zamiast okładki przy 140 zdjęciach, rozmyty obrazek na okładce i zdjęcia leżące pod nowym adresem."""
+    import time
+    from katalogator import aplikacja
+    for x in (zdjecia_wypraw._foldery, zdjecia_wypraw._bez_korzenia, zdjecia_wypraw._nowe_miejsca):
+        monkeypatch.setattr(zdjecia_wypraw, next(n for n, v in vars(zdjecia_wypraw).items() if v is x), {})
+    srv, _u, s = aplikacja.uruchom_serwer(tmp_path / "dane")
+    try:
+        stary, nowy = tmp_path / "Z" / "Uporzadkowane", tmp_path / "serwer" / "photo" / "Uporzadkowane"
+        (tmp_path / "Z").mkdir()
+        for i in range(12):
+            (nowy / f"r{i % 3}").mkdir(parents=True, exist_ok=True)
+            (nowy / f"r{i % 3}" / f"{i:02}.jpg").write_bytes(b"x")
+        inny = tmp_path / "inny" / "Uporzadkowane"
+        inny.mkdir(parents=True)
+        s.przegladarka.ustaw_foldery([str(inny)])
+        s.podroze_akcja({"korzenie": [str(inny), str(nowy)]})
+        db = skaner.otworz_baze(s.przegladarka.baza)
+        with db:
+            for i in range(12):
+                db.execute("INSERT INTO pliki (korzen,skan,rozszerzenie,sciezka,wzgledna,rozmiar,mtime,rodzaj,data,lat,lon,aparat) VALUES ('b',1,'.jpg',?,?,?,1,'zdjecie',?,48.86,2.34,?)",
+                           (str(stary / f"r{i % 3}" / f"{i:02}.jpg"), str(i), 20_000 if i == 6 else 3_000_000, f"2026-10-05T{i + 8:02}:00:00", "" if i == 5 else "Tel X"))
+        db.close()
+        d = podroze.folder_danych(s.katalog)
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "sample-trips.json").write_text(json.dumps({"trips": [{"id": "fr", "title": "Paryż", "startDate": "2026-10-05", "endDate": "2026-10-06", "days": [
+            {"date": "2026-10-05", "events": [{"type": "place", "lat": 48.86, "lon": 2.34}]}]}]}), encoding="utf-8")
+        t0 = time.time()
+        while "_sprawdzam" in (w := s.podroze_liczniki()) and time.time() - t0 < 10:
+            time.sleep(.02)
+        assert w["fr"]["n"] == 12 and "bez_pliku" not in w["fr"]
+        assert zdjecia_wypraw.nowe_korzenie() == [str(nowy)] and str(nowy) in s.podroze_korzenie()
+        ids = [int(u.split("id=")[1].split("&")[0]) for u in [w["fr"]["okladka"], *w["fr"]["mini"]]]
+        assert len(set(ids)) == 5 and not {6, 7} & set(ids)                    # bez małego obrazka i pliku bez aparatu (numery od 1)
+        assert zdjecia_wypraw.wiersz(s, ids[0])["sciezka"].startswith(str(nowy))
+        assert all(z["filePath"].startswith(str(nowy)) for z in zdjecia_wypraw.lista(s, "2026-10-05", "2026-10-06", "fr"))
+        assert json.loads((d / "przeprowadzki.json").read_text(encoding="utf-8"))      # następny start zna już nowe miejsce
+        assert zdjecia_wypraw.stan_pliku(str(stary / "r9" / "x.jpg"), True) == "brak"   # cały stary folder odpada bez pytania dysku
+    finally:
+        srv.server_close()
+
+
+def test_okladka_jest_ostra(tmp_path):
+    import io
+    from types import SimpleNamespace as NS
+
+    from PIL import Image
+    p = tmp_path / "duze.jpg"
+    Image.new("RGB", (4000, 3000), (90, 120, 60)).save(p, quality=95)
+    s = NS(katalog=tmp_path)
+    assert max(Image.open(io.BytesIO(zdjecia_wypraw.mini_pliku(s, p, bok=1200))).size) == 1200
+    assert max(Image.open(io.BytesIO(zdjecia_wypraw.mini_pliku(s, p))).size) <= 600     # zwykła miniatura ma osobny plik w pamięci
+
+
+def test_adresy_po_przeprowadzce_na_serwer():
+    pary = list(zdjecia_wypraw._mozliwe_adresy("Z:\\Uporządkowane\\Zdjęcia\\2026\\a.jpg", ["U:\\Uporządkowane", "\\\\nas\\homes\\ala\\Photos", "N:\\"]))
+    assert ("Z:\\Uporządkowane\\", "\\\\nas\\photo\\Uporządkowane\\") in pary and ("Z:\\Uporządkowane\\", "U:\\Uporządkowane\\") in pary
+    assert len(pary) == len(set(pary)) < 12
+
+
+def test_autorzy_bez_zmian_nie_licza_sie_od_nowa(tmp_path):
+    from katalogator import aplikacja, autorzy
+    srv, _u, s = aplikacja.uruchom_serwer(tmp_path / "dane")
+    try:
+        def dodaj(n):
+            db = skaner.otworz_baze(s.przegladarka.baza)
+            with db:
+                db.execute("INSERT INTO pliki (korzen,skan,rozszerzenie,sciezka,wzgledna,rozmiar,mtime,rodzaj,data,aparat) VALUES ('b',1,'.jpg',?,?,7,1,'zdjecie','2026-10-05T10:00:00','Tel X')", (f"/b/{n}", n))
+            db.close()
+        dodaj("1.jpg")
+        autorzy.zapisz(s.katalog, {"osoby": [{"id": "ala", "nazwa": "Ala", "wzorce": ["/b/"], "domyslna": True}]})
+        assert not autorzy.bez_zmian(s)
+        w = autorzy.przelicz(s)
+        autorzy._zapamietaj(s, w)
+        assert autorzy.bez_zmian(s) and autorzy._stan["wynik"] == w
+        dodaj("2.jpg")
+        assert not autorzy.bez_zmian(s)                                      # przybyło zdjęcie
+        autorzy._zapamietaj(s, autorzy.przelicz(s))
+        assert autorzy.bez_zmian(s)
+        autorzy.zapisz(s.katalog, {"osoby": [{"id": "ala", "nazwa": "Ala", "wzorce": ["/c/"], "domyslna": True}]})
+        assert not autorzy.bez_zmian(s)                                      # zmienione ustawienia
+    finally:
+        srv.server_close()

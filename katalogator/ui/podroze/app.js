@@ -1943,8 +1943,8 @@ let ponowne = 0;
 async function policzZdjecia() {
   try {
     const r = await fetch('api/library-counts'), w = r.ok ? await r.json() : null; if (!w || w.error) return;
-    if (w._sprawdzam && ponowne++ < 8) setTimeout(policzZdjecia, 15000);   // program sprawdza jeszcze, których plików już nie ma
-    detectedTrips.forEach(t => { const x = w[String(t.id)]; if (x) { if (x.n) { t._ile = x.n; t._okladka = x.okladka; t._mini = x.mini; } if (x.tytul) t.title = x.tytul; t._bezPliku = x.bez_pliku; if (x.brak) { const b = new Set(x.brak); t.photos = (t.photos || []).filter(p => p.fromLibrary || !b.has(String(p.filename || p.name || p.filePath || '').split(/[\\/]/).pop().toLowerCase())); } } });
+    if (w._sprawdzam && ponowne++ < 60) setTimeout(policzZdjecia, 15000);   // program sprawdza jeszcze, których plików już nie ma
+    detectedTrips.forEach(t => { const x = w[String(t.id)]; if (x) { if (x.n) { t._ile = x.n; if (x.okladka) { t._okladka = x.okladka; t._mini = x.mini; } } if (x.tytul) t.title = x.tytul; t._bezPliku = x.bez_pliku; if (x.brak) { const b = new Set(x.brak); t.photos = (t.photos || []).filter(p => p.fromLibrary || !b.has(String(p.filename || p.name || p.filePath || '').split(/[\\/]/).pop().toLowerCase())); } } });
     updateGlobalStats(); renderCatalogGrid();
     const o = document.getElementById('detail-view'), t = detectedTrips[currentTripIndex];
     if (t && o && !o.classList.contains('hidden')) { window.photoMatcher.photos = t.photos; renderTripDetail(t); }
@@ -2141,14 +2141,26 @@ function miejscowosci(t) {
   }
   return [...l.entries()].sort((a, b) => b[1] - a[1]).map(x => x[0]);
 }
-const duza = (u) => /library-mini/.test(u || '') ? u + '&duza=1' : /^api\/photo/.test(u || '') ? u + '&okladka=1' : u;
+const duza = (u, k = 2) => /library-mini/.test(u || '') ? u + '&duza=' + k : /^api\/photo/.test(u || '') ? u + '&okladka=1' : u;
 function okladkaWyprawy(t) {
   const o = document.createElement('div'); o.className = 'wyp-okladka';
   const mini = t._mini || (t.photos || []).slice(0, 5).map(p => p.thumbnailUrl || p.url).filter(Boolean), glowne = t._okladka || (t.coverPhoto && (t.coverPhoto.url || t.coverPhoto)) || mini[0];
-  const boczne = mini.filter(u => u !== glowne); if (!glowne) tloWyprawy(o, t);
-  const wstaw = (u, klasa) => { const i = new Image(); i.alt = ''; i.loading = 'lazy'; i.className = klasa; i.onerror = () => { i.remove(); const n = o.querySelectorAll(':scope>img').length; o.dataset.ile = n; if (!n) tloWyprawy(o, t); }; i.src = u; o.append(i); };
-  if (typeof glowne === 'string') { wstaw(duza(glowne), 'duze'); if (boczne.length > 2) [boczne[0], boczne[boczne.length - 1]].forEach(u => wstaw(u, 'male')); }
-  o.dataset.ile = o.querySelectorAll(':scope>img').length;
+  if (!glowne) tloWyprawy(o, t);
+  // jedno duże zdjęcie i dwa małe; nieczytelne zastępuje następne z kolejki, a mapa jest dopiero wtedy, gdy nie ma żadnego
+  const kolejka = [...new Set([glowne, ...mini].filter(u => typeof u === 'string'))], miejsc = kolejka.length > 3 ? 3 : 1;
+  const uklad = () => { const l = [...o.querySelectorAll(':scope>img')]; if (l.length === 2) l.pop().remove(); o.dataset.ile = o.querySelectorAll(':scope>img').length; };
+  const wstaw = (klasa) => {
+    const u = kolejka.shift(); if (!u) return false;
+    const i = new Image(); i.alt = ''; i.loading = 'lazy'; i.className = klasa; i.src = duza(u, klasa === 'duze' ? 2 : 1); o.append(i);
+    i.onerror = () => {
+      const n = kolejka.shift(); if (n) { i.src = duza(n, klasa === 'duze' ? 2 : 1); return; }
+      const male = klasa === 'duze' && o.querySelector(':scope>img.male'); if (male) { male.className = 'duze'; male.src = male.src.replace('duza=1', 'duza=2'); }
+      i.remove(); uklad(); if (!o.querySelector(':scope>img')) tloWyprawy(o, t);
+    };
+    return true;
+  };
+  for (let k = 0; k < miejsc; k++) wstaw(k ? 'male' : 'duze');
+  uklad();
   return o;
 }
 

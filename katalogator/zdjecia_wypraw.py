@@ -24,7 +24,12 @@ _blok = threading.Lock()
 _indeks: dict = {}
 _trasy: dict = {}
 _foldery: dict = {}      # folder → (kiedy, nazwy plików | None gdy folderu nie ma | "odlaczony")
+_bez_korzenia: dict = {}  # nieistniejący folder nadrzędny → kiedy; wszystko pod nim odpada bez pytania dysku
 FOLDER_WAZNY_S = 1800
+_nowe_miejsca: dict = {}  # przeniesiona biblioteka: stary początek ścieżki → nowy (sprawdzony na prawdziwym pliku)
+UDZIALY = ("photo", "photos", "foto", "zdjecia", "zdjęcia")   # typowe nazwy udziałów ze zdjęciami na serwerach domowych (Synology: photo)
+PROB_SZUKANIA = 12
+DOBRE_BAJTY = 250_000     # mniejsze pliki to zwykle miniatury z internetu i komunikatorów: na okładce są rozmyte
 
 
 def _dysk(sc: str) -> str:
@@ -36,6 +41,8 @@ def stan_pliku(sc: str, tylko_znane: bool = False) -> str:
     """"jest", "brak" albo "odlaczony" (nie ma całego dysku). Czyta zawartość folderu raz, a nie każdy plik osobno."""
     folder, nazwa = re.match(r"(.*?)[\\/]?([^\\/]*)$", sc, re.S).groups()
     w = _foldery.get(folder)
+    if not w and any(folder.startswith(k) and (tylko_znane or time.time() - t < FOLDER_WAZNY_S) for k, t in list(_bez_korzenia.items())):
+        return "brak"
     if not w or time.time() - w[0] > FOLDER_WAZNY_S and not tylko_znane:
         if tylko_znane:
             return "jest"
@@ -44,10 +51,19 @@ def stan_pliku(sc: str, tylko_znane: bool = False) -> str:
                 nazwy = frozenset(os.path.normcase(e.name) for e in it)
         except (FileNotFoundError, NotADirectoryError):
             nazwy = None if os.path.isdir(_dysk(sc)) else "odlaczony"
+            if nazwy is None:
+                _zapamietaj_brak(folder, _dysk(sc))
         except OSError:
             nazwy = "odlaczony"
         w = _foldery[folder] = (time.time(), nazwy)
     return "odlaczony" if w[1] == "odlaczony" else "jest" if w[1] and os.path.normcase(nazwa) in w[1] else "brak"
+
+
+def _zapamietaj_brak(folder: str, dysk: str) -> None:
+    """Najwyższy nieistniejący folder: po przeprowadzce biblioteki na inny dysk stare adresy to tysiące takich podfolderów."""
+    while (wyzej := re.sub(r"[\\/][^\\/]*$", "", folder)) != folder and len(wyzej) > len(dysk) and not os.path.isdir(wyzej):
+        folder = wyzej
+    _bez_korzenia[folder + ("\\" if "\\" in folder else "/")] = time.time()
 
 
 def zywe(z: tuple, tylko_znane: bool = False) -> tuple | None:
@@ -55,16 +71,82 @@ def zywe(z: tuple, tylko_znane: bool = False) -> tuple | None:
     if (s := stan_pliku(z[1], tylko_znane)) == "jest":
         return z
     inne = [(stan_pliku(x[1], tylko_znane), x) for x in _indeks.get("kopie", {}).get(_klucz(z[1], z[0]), ())]
+    if not any(t == "jest" for t, _ in inne) and s == "brak" and (n := nowy_adres(z[1])) and stan_pliku(n, tylko_znane) == "jest":
+        return (z[0], n, *z[2:])
     return next((x for t, x in inne if t == "jest"), None) or (z if s == "odlaczony" else next((x for t, x in inne if t == "odlaczony"), None))
+
+
+def nowy_adres(sc: str) -> str | None:
+    """Adres po przeprowadzce całej biblioteki, np. „Z:\\Uporządkowane\\…” → „\\\\serwer\\photo\\Uporządkowane\\…”."""
+    return next((nowy + sc[len(stary):] for stary, nowy in list(_nowe_miejsca.items()) if sc.startswith(stary)), None)
+
+
+def _mozliwe_adresy(sc: str, korzenie: list[str]):
+    """(stary początek, nowy początek) do sprawdzenia: ten sam układ folderów w znanych folderach, na ich dyskach i serwerach."""
+    s = "\\" if "\\" in sc else "/"
+    czesci = re.split(r"[\\/]", sc[len(_dysk(sc)):].strip("\\/"))
+    dysk, byly = _dysk(sc).rstrip("\\/") + s, set()
+
+    def para(i: int, baza: str):
+        stary = dysk + s.join(czesci[:i + 1]) + s
+        nowy = baza.rstrip("\\/") + s
+        if nowy != stary and (stary, nowy) not in byly:
+            byly.add((stary, nowy))
+            yield stary, nowy
+    for k in korzenie:
+        nazwa = re.split(r"[\\/]", k.rstrip("\\/"))[-1].lower()
+        for i, c in enumerate(czesci[:-1]):
+            if c.lower() == nazwa:
+                yield from para(i, k)
+    if len(czesci) < 2:
+        return
+    for k in korzenie:
+        d = _dysk(k).rstrip("\\/")
+        if d:
+            yield from para(0, d + s + czesci[0])
+        if d.startswith("\\\\"):
+            for u in UDZIALY:
+                yield from para(0, "\\\\" + re.split(r"[\\/]", d)[2] + "\\" + u + "\\" + czesci[0])
+
+
+def _szukaj_biblioteki(brakujace: list[str], korzenie: list[str], plik: str | None = None) -> None:
+    """Kilka brakujących plików z różnych folderów wystarczy, żeby trafić na przeniesioną bibliotekę. Tylko odczyt."""
+    proby, foldery = 0, set()
+    for sc in brakujace:
+        f = re.sub(r"[\\/][^\\/]*$", "", sc)
+        if f in foldery or nowy_adres(sc):
+            continue
+        foldery.add(f)
+        if (proby := proby + 1) > PROB_SZUKANIA:
+            break
+        for stary, nowy in _mozliwe_adresy(sc, korzenie):
+            if os.path.isfile(nowy + sc[len(stary):]):
+                _nowe_miejsca[stary] = nowy
+                LOG.info("Zdjęcia wypraw: przeniesiona biblioteka %s → %s", stary, nowy)
+                if plik:
+                    plik_json.zapisz(plik, _nowe_miejsca)
+                break
+
+
+def nowe_korzenie() -> list[str]:
+    return [n.rstrip("\\/") for n in _nowe_miejsca.values()]
 
 
 def _klucz(sc: str, data) -> tuple[str, str]:
     return re.split(r"[\\/]", sc)[-1].lower(), str(data)[:19].replace("T", " ")
 
 
-def _sprawdz_pliki(lista: list[tuple], znak) -> None:
+def _sprawdz_pliki(lista: list[tuple], znak, korzenie=(), plik=None) -> None:
     """W tle: czyta foldery zdjęć, żeby liczby i okładki na liście wypraw nie obejmowały nieistniejących plików."""
     t0, ile = time.time(), Counter()
+    if plik and not _nowe_miejsca:
+        try:
+            _nowe_miejsca.update({k: v for k, v in (plik_json.czytaj(plik) or {}).items() if isinstance(v, str)})
+        except OSError:
+            pass      # nowe miejsce znajdzie się jeszcze raz
+    brakuje = [z[1] for z in lista if not zywe(z)]
+    if brakuje and korzenie:
+        _szukaj_biblioteki(brakuje, list(korzenie), plik)
     for z in lista:
         if _indeks.get("znak") != znak:
             return      # baza się zmieniła, sprawdzi to następny przebieg
@@ -106,19 +188,21 @@ def wszystkie(stan) -> list[tuple]:
         if _indeks.get("znak") == znak:
             return _indeks["lista"]
         korzenie = [os.path.normcase(str(k)).rstrip("\\/") + os.sep for k in stan.podroze_korzenie()]
-        wynik, byly, kopie = [], {}, {}
+        wynik, byly, kopie, dobre = [], {}, {}, set()
         for k, plik in b:
             db = skaner.otworz_baze(plik)
             try:
-                wiersze = db.execute("SELECT rowid, sciezka, data, lat, lon FROM pliki WHERE rodzaj='zdjecie' AND data IS NOT NULL").fetchall()
+                wiersze = db.execute("SELECT rowid, sciezka, data, lat, lon, rozmiar, coalesce(aparat, '') FROM pliki WHERE rodzaj='zdjecie' AND data IS NOT NULL").fetchall()
             finally:
                 db.close()
-            for rid, sc, data, lat, lon in wiersze:
+            for rid, sc, data, lat, lon, rozmiar, aparat in wiersze:
                 czesci = re.split(r"[\\/]", sc)
                 klucz = _klucz(sc, data)
                 if duplikaty.FOLDER_ODLOZONE in czesci or k and not os.path.normcase(sc).startswith(tuple(korzenie)):
                     continue
                 z = (str(data), sc, lat, lon, k, rid)
+                if aparat and (rozmiar or 0) >= DOBRE_BAJTY:
+                    dobre.add((k, rid))
                 if klucz in byly:
                     if byly[klucz] != sc:
                         kopie.setdefault(klucz, []).append(z)
@@ -126,8 +210,8 @@ def wszystkie(stan) -> list[tuple]:
                 byly[klucz] = sc
                 wynik.append(z)
         wynik.sort(key=lambda x: x[0])
-        _indeks.update(znak=znak, lista=wynik, kopie=kopie, sprawdzone=False)
-        threading.Thread(target=_sprawdz_pliki, args=(wynik, znak), daemon=True, name="podroze-pliki").start()
+        _indeks.update(znak=znak, lista=wynik, kopie=kopie, dobre=dobre, sprawdzone=False)
+        threading.Thread(target=_sprawdz_pliki, args=(wynik, znak, stan.podroze_korzenie(), str(podroze.folder_danych(stan.katalog) / "przeprowadzki.json")), daemon=True, name="podroze-pliki").start()
         return wynik
 
 
@@ -238,6 +322,27 @@ def lista(stan, od: str, do: str, wyprawa: str = "") -> list[dict]:
     return wynik
 
 
+def _okladki(l: list[tuple], ukryte=(), ile: int = 5) -> list[tuple]:
+    """Do pięciu zdjęć na okładkę: z aparatu, w pełnej wielkości, z różnych chwil wyprawy; pierwsze ze środka. Każde sprawdzone na dysku,
+    bo spis bywa starszy niż ostatnia przeprowadzka plików, a jedno martwe zdjęcie zamieniało okładkę w mapę."""
+    dobre = _indeks.get("dobre") or set()
+    grupy = [[z for z in l if z[4:] in dobre and z[2] is not None], [z for z in l if z[4:] in dobre], [z for z in l if z[2] is not None], l]
+    wynik, byly = [], set()
+    for g in grupy:
+        n = len(g)
+        proby = [g[n // 2], *(g[i * n // ile] for i in range(ile)), *(g[i * n // 20] for i in range(20))] if n else []
+        for z in dict.fromkeys(proby):
+            y = zywe(z)
+            if y and y[1] not in byly and y[1] not in ukryte and stan_pliku(y[1]) == "jest":
+                byly.add(y[1])
+                wynik.append(y)
+            if len(wynik) == ile:
+                return wynik
+        if wynik:      # mniej, ale dobrych: nie dokładamy rozmytych obrazków ani zrzutów ekranu
+            return wynik
+    return wynik
+
+
 def liczniki(stan, ukryte=()) -> dict:
     """Dla każdej wyprawy: ile ma zdjęć, okładka i kilka miniatur na listę — jednym zapytaniem dla wszystkich."""
     wynik, w = {}, wszystkie(stan)   # raz na całość, nie raz na wyprawę
@@ -245,8 +350,8 @@ def liczniki(stan, ukryte=()) -> dict:
         wsz = [z for z in z_dni(stan, od, do, kratki, w) if z[1] not in ukryte]
         l = [y for z in wsz if (y := zywe(z, True)) and y[1] not in ukryte]
         if l:
-            z_gps = [z for z in l if z[2] is not None] or l   # aparat, a nie zrzut ekranu czy obrazek z komunikatora
-            wynik[id_] = {"n": len(l), "okladka": adres_mini(z_gps[len(z_gps) // 2]), "mini": [adres_mini(z_gps[i * len(z_gps) // 5]) for i in range(min(5, len(z_gps)))]}
+            okl = _okladki(l, ukryte)
+            wynik[id_] = {"n": len(l), **({"okladka": adres_mini(okl[0]), "mini": [adres_mini(z) for z in okl]} if okl else {})}
         bez = [z[1] for z in wsz if not zywe(z, True)] if _indeks.get("sprawdzone") else []
         if bez:      # wpisy bez pliku: aplikacja mówi, gdzie były, zamiast pokazywać puste miejsca
             gdzie = Counter(re.sub(r"[\\/][^\\/]*$", "", s) for s in bez).most_common(1)[0][0]
@@ -277,7 +382,10 @@ def wiersz(stan, id_: int, baza: str = ""):
         return None
     db = skaner.otworz_baze(plik)   # tylko odczyt
     try:
-        return db.execute("SELECT sciezka, rozmiar, mtime FROM pliki WHERE rowid=? AND rodzaj='zdjecie'", (id_,)).fetchone()
+        r = db.execute("SELECT sciezka, rozmiar, mtime FROM pliki WHERE rowid=? AND rodzaj='zdjecie'", (id_,)).fetchone()
+        if r and _nowe_miejsca and (n := nowy_adres(r["sciezka"])) and stan_pliku(r["sciezka"]) == "brak":
+            return {"sciezka": n, "rozmiar": r["rozmiar"], "mtime": r["mtime"]}
+        return r
     finally:
         db.close()
 
@@ -303,7 +411,7 @@ def wyprostuj(im):
     return im.rotate(kat, expand=True) if kat and wyniki[kat] >= 0.75 and wyniki[kat] > wyniki[0] + 0.1 else im
 
 
-def mini_pliku(stan, plik, prostuj: bool = False) -> bytes | None:
+def mini_pliku(stan, plik, prostuj: bool = False, bok: int = 600) -> bytes | None:
     """Mała wersja zdjęcia podanego ścieżką (dane starego importu), zapamiętana na dysku."""
     import hashlib
     import io
@@ -312,13 +420,14 @@ def mini_pliku(stan, plik, prostuj: bool = False) -> bytes | None:
     from . import analiza
     try:
         st = os.stat(plik)
-        k = hashlib.sha1(f"{plik}|{st.st_size}|{st.st_mtime}|{prostuj}".encode()).hexdigest()
+        k = hashlib.sha1(f"{plik}|{st.st_size}|{st.st_mtime}|{prostuj}{'' if bok == 600 else bok}".encode()).hexdigest()
         cel = Path(stan.katalog) / "miniatury" / "podroze" / f"{k}.jpg"
         if cel.is_file():
             return cel.read_bytes()
-        im, _ = analiza.miniatura(str(plik), min_bok=200)
+        # duża okładka z samego zdjęcia: miniatura zapisana w pliku bywa za mała i po rozciągnięciu rozmyta
+        im = analiza._obraz_do_tekstu(str(plik), bok=bok) if bok > 600 else analiza.miniatura(str(plik), min_bok=200)[0]
         im = wyprostuj(im) if prostuj else im
-        im.thumbnail((600, 600))
+        im.thumbnail((bok, bok))
         buf = io.BytesIO()
         im.convert("RGB").save(buf, "JPEG", quality=84)
         cel.parent.mkdir(parents=True, exist_ok=True)

@@ -360,6 +360,7 @@ def przelicz(stan) -> dict:
         w = skad_cel.get(_norm(p["sciezka"]))
         return [p["sciezka"], *(w or skad_klucz.get((_nazwa(p["sciezka"]), p["rozmiar"]), ()))]
     licz: Counter = Counter()
+    _stan["niepelne"] = False
     for baza in dict.fromkeys([str(stan.przegladarka.baza), *_bazy_projektow(stan)]):
         if not os.path.isfile(baza):
             continue
@@ -388,6 +389,7 @@ def przelicz(stan) -> dict:
             w = rozpoznaj(pliki, u["osoby"], u["domyslna"], skad, podpis, modele, reczne)
             w.update({s: (a, "reka") for s, a in reczne.items()})
             wielkosc = {p["sciezka"]: p["rozmiar"] for p in pliki}
+            _stan["niepelne"] = _stan["niepelne"] or len(nowe_s) >= MAKS_ODCZYTOW   # reszta odczytów przy następnym starcie
             with db:
                 db.execute("DELETE FROM g_autorzy")
                 db.executemany("INSERT OR REPLACE INTO g_autorzy VALUES (?,?,?,?)", [(s, a, z, f"{_nazwa(s)}|{wielkosc.get(s, 0)}") for s, (a, z) in w.items()])
@@ -403,6 +405,53 @@ def przelicz(stan) -> dict:
         finally:
             db.close()
     return dict(licz)
+
+
+def _odcisk(stan) -> str | None:
+    """Skrót wszystkiego, od czego zależy wynik: ustawienia, spis plików i dziennik porządkowania. Bez zmian nie ma czego liczyć."""
+    import hashlib
+    from . import __version__
+    h = hashlib.sha1(f"{__version__}|{_plik(stan.katalog).read_text(encoding='utf-8') if _plik(stan.katalog).is_file() else ''}".encode())
+    for baza in dict.fromkeys([str(stan.przegladarka.baza), *_bazy_projektow(stan)]):
+        if not os.path.isfile(baza):
+            continue
+        db = skaner.otworz_baze(baza)
+        try:
+            for sql in ("SELECT count(*), max(rowid), total(rowid * 1.0 * rozmiar), total(mtime), total(length(sciezka)), total(length(coalesce(aparat,''))), total(julianday(data)), total(lat), total(lon) "
+                        "FROM pliki WHERE rodzaj IN ('zdjecie','film')",
+                        "SELECT count(*), max(id), total(id * cofniete) FROM wykonanie", "SELECT count(*), group_concat(sciezka || autor) FROM g_autorzy WHERE zrodlo='reka'", "SELECT count(*) > 0 FROM g_autorzy"):
+                try:
+                    h.update(repr(tuple(db.execute(sql).fetchone())).encode())
+                except sqlite3.OperationalError:
+                    h.update(b"-")
+        finally:
+            db.close()
+    return h.hexdigest()
+
+
+def _pamiec(stan) -> Path:
+    return Path(stan.katalog) / "autorzy-wynik.json"
+
+
+def bez_zmian(stan) -> bool:
+    """Po starcie: te same zdjęcia i ustawienia co ostatnio — wynik zostaje. Liczenie od nowa trwało pół minuty, a zapis do bazy
+    kazał jeszcze raz sprawdzać pliki wszystkich wypraw, więc Podróże wczytywały się bardzo długo."""
+    d = plik_json.czytaj(_pamiec(stan)) or {}
+    try:
+        if not d.get("odcisk") or d["odcisk"] != _odcisk(stan):
+            return False
+    except (OSError, sqlite3.Error):
+        return False
+    _stan.update(wynik=d.get("wynik"), modele=d.get("modele") or {}, aparaty=d.get("aparaty") or [])
+    LOG.info("Autorzy zdjęć: bez zmian od ostatniego razu, %s", d.get("wynik"))
+    return True
+
+
+def _zapamietaj(stan, wynik: dict) -> None:
+    try:
+        plik_json.zapisz(_pamiec(stan), {"odcisk": None if _stan.get("niepelne") else _odcisk(stan), "wynik": wynik, "modele": _stan.get("modele") or {}, "aparaty": _stan.get("aparaty") or []})
+    except (OSError, sqlite3.Error, AttributeError):
+        LOG.info("Autorzy zdjęć: wyniku nie zapamiętano", exc_info=True)
 
 
 def w_tle(stan, potem=None) -> bool:
@@ -422,6 +471,7 @@ def w_tle(stan, potem=None) -> bool:
                 w = przelicz(stan)
                 LOG.info("Autorzy zdjęć: %s (%.1f s)", w, time.time() - t0)
                 _stan.update(wynik=w, blad="")
+                _zapamietaj(stan, w)
             except Exception as e:  # noqa: BLE001 — wątek tła
                 LOG.exception("Autorzy zdjęć")
                 _stan.update(blad=str(e))
@@ -445,7 +495,8 @@ def stan_dla(g, ustawienia: bool = False) -> dict:
     u = wczytaj(STAN.katalog)
     if ustawienia and u["osoby"] and not _stan.get("raz"):
         _stan["raz"] = True   # raz po starcie programu: pliki przeniesione lub dograne od ostatniego razu
-        w_tle(STAN)
+        if not bez_zmian(STAN):
+            w_tle(STAN)
     w = g.liczba_autorow() if u["osoby"] else {}
     sk = skroty(u["osoby"])
     d = {"osoby": [{"id": o["id"], "nazwa": o["nazwa"], "skrot": sk[o["id"]], "n": w.get(o["id"], 0), **({"wzorce": o["wzorce"], "telefony": o.get("telefony") or (_stan.get("modele") or {}).get(o["id"], []), "domyslna": o["id"] == u["domyslna"]} if ustawienia else {})}

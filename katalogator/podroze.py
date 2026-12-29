@@ -285,7 +285,7 @@ def odpowiedz_get(katalog, rel: str, q: dict, korzenie: list[str], szukaj=None, 
         return ("json", biblioteka.podroze_liczniki(ukryte))
     if rel == "api/library-mini" and biblioteka:
         try:
-            dane = biblioteka.podroze_miniatura(int((q.get("id") or ["0"])[0]), (q.get("b") or [""])[0], bool(q.get("duza")))
+            dane = biblioteka.podroze_miniatura(int((q.get("id") or ["0"])[0]), (q.get("b") or [""])[0], bool(q.get("duza")), **({"okladka": True} if (q.get("duza") or [""])[0] == "2" else {}))
         except Exception:  # noqa: BLE001 — baza zajęta / plik niedostępny: zwykły brak miniatury, nie błąd serwera
             dane = None
         return ("bajty", dane, "image/jpeg") if dane else ("brak",)
