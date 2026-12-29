@@ -141,6 +141,7 @@ _KATEGORIE = [
 ]
 
 
+_PUSTY_LINK = re.compile(r"(?:(?:otwórz|pokaż|zobacz|sprawdź)\b.*\b(?:map\w*|maps)|tutaj|link|map[ay]|google maps|klik|kliknij)\W*$", re.I)
 _JEDZENIE = ("restauracje", "kawiarnie")
 
 
@@ -348,8 +349,10 @@ def odczytaj(plik, postep=None, obrazy: Path | None = None) -> list[dict]:
                     sklej = nazwa != ciag or (nazwa and slowo and (ciag.split(" ")[-1] + slowo) in calosc)
                     nazwa = ciag + ("" if sklej or not nazwa else " ") + kawalek
                 nazwa = re.sub(r"[\ufffe\u00ad\x02]", "", nazwa).strip(" .,;:()")
-                if len(nazwa) < 3 or nazwa.lower() in ("tutaj", "link", "mapa", "google maps", "klik", "kliknij"):
-                    continue
+                if len(nazwa) < 3 or _PUSTY_LINK.match(nazwa):      # „Otwórz w Google Maps ↗”: nazwa miejsca bywa w samym adresie
+                    nazwa = nazwa_z_adresu(u)
+                    if not nazwa:
+                        continue
                 gora, dol = rr[0][3] + 12, max(0, rr[-1][1] - 110)
                 lokal = next((n for n, (_, q) in reversed(list(zip(nowe, ikony))) if n.get("_pewna") and q[1] > rr[0][3]), None) if len(nowe) == len(ikony) else None
                 if lokal:    # link w opisie lokalu, np. kolejne kawiarnie tej samej sieci
@@ -396,7 +399,7 @@ def nazwa_z_adresu(url: str) -> str:
     """Nazwa miejsca z pełnego adresu Google Maps: …/maps/place/<nazwa>/… albo ?q=<nazwa>, <adres>."""
     p = urllib.parse.urlsplit(url or "")
     m = re.search(r"/maps/place/([^/@?]+)", p.path)
-    n = urllib.parse.unquote_plus(m[1]) if m else (urllib.parse.parse_qs(p.query).get("q") or [""])[0].split(",")[0]
+    n = urllib.parse.unquote_plus(m[1]) if m else next((v[0] for k in ("q", "query") if (v := urllib.parse.parse_qs(p.query).get(k))), "").split(",")[0]
     n = re.sub(r"\s+", " ", n).strip()
     return "" if len(n) < 3 or re.match(r"(?:loc:)?[-\d.,°'\"\s+NSEW]+$", n) else n[:90]
 

@@ -122,6 +122,9 @@ def test_kategorie(nazwa, dzial, kat):
 def test_nazwa_miejsca_z_mapy_zamiast_zdania(tmp_path, monkeypatch):
     assert madera.nazwa_z_adresu("https://www.google.com/maps/place/Bar+do+Jo%C3%A3o/@32.7,-17.0,17z/data=x") == "Bar do João"
     assert madera.nazwa_z_adresu("https://maps.google.com/?q=Casa+Teste,+Rua+X+1&ftid=1") == "Casa Teste"
+    assert madera.nazwa_z_adresu("https://www.google.com/maps/search/?api=1&query=Cala+Przyk%C5%82ad%2C+Mallorca") == "Cala Przykład"
+    assert all(madera._PUSTY_LINK.match(x) for x in ("Otwórz w Google Maps ↗", "Pokaż na mapie", "Tutaj", "mapa"))
+    assert not any(madera._PUSTY_LINK.match(x) for x in ("Mapa do Rabo", "Sprawdź Cala Varques", "Klikowo"))
     assert madera.nazwa_z_adresu("https://www.google.com/maps?q=32.75,-17.13") == "" == madera.nazwa_z_adresu("https://www.google.com/maps/place/32%C2%B045'00.0%22N+17%C2%B007'48.0%22W/@32.7,-17.1")
     assert madera._zdanie("10 euro. W menu jest całkiem pokaźna liczba dań") and not madera._zdanie("Miradouro da Ponta do Rosto (parking)")
     m = [{"nazwa": n, "url": u, "region": "", "dzial": d, "strony": [1], "opis": "", "glowne": g, "kategoria": "restauracje"}

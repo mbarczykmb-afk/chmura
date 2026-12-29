@@ -174,6 +174,8 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.71.2:** 🌴 Przewodnik PDF do Mojej Madery i Majorki: gdy przy miejscu jest tylko link „Otwórz w Google Maps”, nazwa brana jest z adresu mapy. Poprawione położenie dworu Son Marroig na Majorce.
+
 **1.71.1:** 👤 Kto robił zdjęcia: każdej osobie można wskazać jej telefony, a o autorze decyduje model zapisany w zdjęciu; folder rozróżnia tylko osoby z takim samym telefonem. Przycisk „Wszyscy” wyłącza filtr osoby. Wspólna biblioteka trzymana w katalogu domowym jednej osoby nie przypisuje jej już wszystkich zdjęć. Gdy filtr nic nie znajdzie, widać dlaczego i przycisk „Pokaż wszystkie”. ✈ Przycisk „Połącz ponownie ze Stravą” jest widoczny od razu po uruchomieniu programu.
 
 **1.71.0:** 👤 Przeglądarka: inicjały osoby, która zrobiła zdjęcie, i filtr jednej osoby. Program odróżnia nawet dwa takie same telefony, bo pamięta, z czyjej kopii przyszedł plik. Na start kliknij „Kto robił?” na pasku: osoby są już podpowiedziane z folderów. Pojedyncze zdjęcia poprawisz ręcznie (zaznacz → 👤 Autor). Działa też w aplikacji na telefonie. Zdjęcia innych osób nie tworzą już Twoich wypraw. Poprawka: menu filtrów nie ucieka poza lewą krawędź okna. ✈ Podróże: krótki, czytelny pasek (szczegóły w „Dane i zdjęcia” → Ostatnie sprawdzenie); zdjęcia na mapie i w dniach pokazują, że się wczytują, i korzystają z gotowych miniatur Przeglądarki. Gdy Strava odrzuci klucz, przycisk „Połącz ze Stravą” zapisuje nowy sam.
