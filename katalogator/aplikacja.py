@@ -201,8 +201,8 @@ class Stan:
                 znak = (plik, os.path.getmtime(plik) if plik else 0, len(z), max((x[0] for x in z), default=""), sl.get("ze_sladem"), time.strftime("%Y-%m-%d"))
                 r.update(plik=plik, zdjec=len(z), ostatnie_zdjecie=max((x[0] for x in z), default="")[:10], sladow=sl.get("ze_sladem", 0), klucze=any((sl.get("klucze") or {}).values()))
                 if znak != self._samo_znak:
+                    krok("nazwy wypraw", lambda: wyprawy.popraw_tytuly(self.katalog))      # nadaje też brakujące identyfikatory
                     krok("podział wypraw", lambda: wyprawy.rozdziel_domem(self.katalog, z, plik))
-                    krok("nazwy wypraw", lambda: wyprawy.popraw_tytuly(self.katalog))
                     r["dopisano"] = krok("dopisywanie wypraw", lambda: wyprawy.dodaj_samo(self.katalog, z, plik)) or 0
                     r["zauwazone"] = [x for x in dict.fromkeys(wyprawy.DIAGNOZA) if x[-10:] >= (datetime.date.today() - datetime.timedelta(days=60)).isoformat()][:5]
                     self._samo_znak = znak if not r["bledy"] else None

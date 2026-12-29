@@ -199,7 +199,7 @@ function setupEventListeners() {
   const headerBrand = document.getElementById('header-brand');
   if (headerBrand) headerBrand.addEventListener('click', showCatalogView);
   const btnBack = document.getElementById('btn-back-to-catalog');
-  if (btnBack) btnBack.addEventListener('click', showCatalogView);
+  if (btnBack) btnBack.addEventListener('click', wrocDoListy);
 
   // Toggle GPS Tracks button in Map Control Bar & Floating On-Map Button
   const btnToggleGpsTracks = document.getElementById('btn-toggle-gps-tracks');
@@ -888,7 +888,7 @@ window.handleAndroidBack = function() {
   // 2. If in Detail View, navigate back to Catalog View
   const detailView = document.getElementById('detail-view');
   if (detailView && !detailView.classList.contains('hidden')) {
-    showCatalogView();
+    wrocDoListy();
     return true; // Handled
   }
 
@@ -1857,6 +1857,22 @@ function showCatalogView() {
 
 window.showCatalogView = showCatalogView;
 
+// Powrót z wyprawy w to samo miejsce listy: karta, z której się weszło, wraca na tę samą wysokość ekranu, także gdy lista w tym czasie
+// się zmieniła. Po wejściu z osi czasu albo z mapy wraca zwykłe położenie strony.
+let miejsceWejscia = null;
+const kartaWyprawy = (id) => [...document.querySelectorAll('#catalog-view .wyp-karta')].find(k => k.dataset.id === id);
+function zapamietajMiejsce(trip) {
+  if (document.getElementById('catalog-view').classList.contains('hidden')) return;      // przejście z wyprawy do wyprawy
+  const k = kartaWyprawy(String(trip.id)), b = k && k.getBoundingClientRect();
+  miejsceWejscia = { id: String(trip.id), y: window.scrollY, gora: b && b.bottom > 0 && b.top < innerHeight ? b.top : null };
+}
+function wrocDoListy() {
+  const m = miejsceWejscia; showCatalogView(); if (!m) return;
+  const ustaw = () => { const k = m.gora !== null && kartaWyprawy(m.id); window.scrollTo({ top: k ? window.scrollY + k.getBoundingClientRect().top - m.gora : m.y, behavior: 'instant' }); return k; };
+  const k = ustaw(); if (k) k.focus({ preventScroll: true });
+  const y = window.scrollY; setTimeout(() => { if (Math.abs(window.scrollY - y) < 2) ustaw(); }, 160);      // mapa nad listą układa się chwilę później
+}
+
 // Pobrane ślady (Strava / Intervals.icu) trafiają do aktywności dnia: karta, przycisk „Pokaż ślad GPS”, mapa i profil wysokości.
 async function polaczSlady(trip) {
   if (trip._slady || !window.trasaPodrozy) return false;
@@ -1892,11 +1908,12 @@ function showDetailView(tripIndex) {
   const searchInput = document.getElementById('gallery-search-input');
   if (searchInput) searchInput.value = '';
 
+  zapamietajMiejsce(trip);
   document.getElementById('catalog-view').classList.add('hidden');
   document.getElementById('detail-view').classList.remove('hidden');
 
   renderTripDetail(trip);
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  window.scrollTo({ top: 0, behavior: 'instant' });
   if (!trip._biblioteka) { trip._biblioteka = true; loadLibraryPhotosForTrip(trip, true); }
   polaczSlady(trip).then(ok => { if (ok && trip === detectedTrips[currentTripIndex]) renderTripDetail(trip); });   // bieżące zdjęcia i miniatury bez klikania
 
@@ -2071,7 +2088,7 @@ function renderCatalogGrid() {
   filtered.forEach(trip => {
     const originalIndex = detectedTrips.indexOf(trip);
     const card = document.createElement('article');
-    card.className = 'travel-card wyp-karta'; card.tabIndex = 0; card.setAttribute('role', 'link'); card.setAttribute('aria-label', trip.title);
+    card.className = 'travel-card wyp-karta'; card.dataset.id = String(trip.id); card.tabIndex = 0; card.setAttribute('role', 'link'); card.setAttribute('aria-label', trip.title);
     const tresc = document.createElement('div'); tresc.className = 'wyp-tresc';
     const h = document.createElement('h3'); h.textContent = bezMiesiaca(trip.title);
     const kiedy = document.createElement('p'); kiedy.textContent = `${okresSlownie(trip)}, ${dniWyprawy(trip) === 1 ? '1 dzień' : dniWyprawy(trip) + ' dni'}`;

@@ -451,3 +451,62 @@ def test_nowe_wyprawy_z_osi_czasu_tez_dzieli_noc_w_domu():
     a, b = [g(1, h, zak) for h in (9, 12, 15)] + [g(2, h, zak) for h in (9, 12)], [g(3, h, opo) for h in (15, 17, 19)] + [g(4, h, opo) for h in (9, 12)]
     assert [len(x) for x in wyprawy.wyprawy_z_zdarzen([*a, *b], DOM)] == [10]                          # nie wiadomo, gdzie była noc
     assert [len(x) for x in wyprawy.wyprawy_z_zdarzen([*a, g(2, 20, DOM), *b], DOM)] == [5, 5]
+
+
+def test_podzial_na_danych_z_dawnego_importu(tmp_path):
+    """Raport 1.72.3: żadna wyprawa się nie rozdzieliła, bo dawny import nie zapisuje domu i inaczej nazywa pola."""
+    d = podroze.folder_danych(tmp_path)
+    d.mkdir(parents=True)
+    dom_foto = [(f"2021-05-{i:02}T18:00:00", *DOM) for i in range(1, 25)]
+
+    def stary(koniec=DOM):
+        t = _zakopane_i_opoczno(koniec)
+        for x in t["days"]:
+            for e in x["events"]:
+                e["start"], e["end"] = e.pop("startTime"), e.pop("endTime")
+                if e["type"] == "activity":
+                    a, b = e.pop("startCoords"), e.pop("endCoords")
+                    e.update(startLat=a[0], startLon=a[1])
+                    if koniec:
+                        e.update(endLat=b[0], endLon=b[1])
+        return t
+
+    def podziel(t, zdj=dom_foto, **k):
+        (d / "sample-trips.json").write_text(json.dumps({"trips": [t], **k}), encoding="utf-8")
+        wyprawy.rozdziel_domem(tmp_path, zdj)
+        return sorted((x["title"], x["startDate"], x["endDate"]) for x in _trips(tmp_path))
+    dwie = [("Opoczno (Czerwiec 2021)", "2021-06-18", "2021-06-20"), ("Tatry i Zakopane (Czerwiec 2021)", "2021-06-13", "2021-06-17")]
+    assert podziel(stary()) == dwie                       # dom ustalony ze zdjęć
+    assert podziel(stary(None)) == dwie                   # przejazd bez celu: 145 km z Tatr zgadza się z drogą do domu
+    assert len(podziel(stary(), [])) == 1                 # nie wiadomo, gdzie dom: bez zgadywania
+
+
+def test_nazwa_bez_slowa_gmina(tmp_path):
+    d = podroze.folder_danych(tmp_path)
+    d.mkdir(parents=True)
+    t = _w("g", "gmina Opoczno (Maj 2024)", [("gmina Opoczno", 51.38, 20.29)])
+    (d / "sample-trips.json").write_text(json.dumps({"trips": [t, {**t, "id": "h", "wlasnyTytul": t["title"]}]}), encoding="utf-8")
+    wyprawy.popraw_tytuly(tmp_path)
+    assert [x["title"] for x in _trips(tmp_path)] == ["Opoczno (Maj 2024)", "gmina Opoczno (Maj 2024)"]
+
+
+def test_cudze_zdjecie_w_domu_nie_rozcina_wyprawy():
+    def m(d, h, p, ile=1):
+        return {"type": "place", "startTime": f"2026-05-{d:02}T{h:02}:00:00", "endTime": f"2026-05-{d:02}T{h + ile:02}:00:00", "lat": p[0], "lon": p[1]}
+    z, r = (49.29, 19.95), (41.9, 12.5)
+    foto = [(wyprawy._czas("2026-05-03T01:00:00"),) * 2]
+    for miejsce in (z, r):
+        g = [m(d, h, miejsce) for d in (1, 2) for h in (9, 15, 20)] + [m(d, h, miejsce) for d in (3, 4) for h in (9, 15, 20)]
+        assert len(wyprawy.podziel_domem(g, DOM, foto)) == 1
+    dwa = [m(d, h, z) for d in (1, 2) for h in (9, 14)] + [m(d, h, (51.38, 20.29)) for d in (3, 4) for h in (15, 19)]
+    assert len(wyprawy.podziel_domem(dwa, DOM, foto)) == 2
+
+
+def test_tysiace_brakujacych_folderow_nie_zatrzymuja_programu(tmp_path, monkeypatch):
+    """Raport 1.72.3: library-counts 145 s, bo każdy plik był porównywany z każdym brakującym folderem."""
+    import time
+    monkeypatch.setattr(zdjecia_wypraw, "_foldery", {})
+    monkeypatch.setattr(zdjecia_wypraw, "_bez_korzenia", {f"Z:\\U\\{i}": time.time() for i in range(5000)})
+    t0 = time.time()
+    assert all(zdjecia_wypraw.stan_pliku(f"Z:\\U\\{i % 5000}\\p{i % 7}\\{i}.jpg", True) == "brak" for i in range(60000))
+    assert zdjecia_wypraw.stan_pliku("Z:\\U\\50001\\a.jpg", True) == "jest" and time.time() - t0 < 5      # podobna nazwa to inny folder

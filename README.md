@@ -174,6 +174,8 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.72.4:** ↩ „Wróć do listy” wraca do karty, z której otwierasz wyprawę, a nie na górę strony. ⚡ Podróże: lista wypraw nie czeka już na sprawdzenie wszystkich folderów (w 1.72.3 trwało to ponad dwie minuty), a foldery na serwerze czytane są po kilka naraz. ✈ Podział wypraw działa też na danych ze starszego importu, bez zapisanego położenia domu; raport pisze, co podzielono i czego nie dało się rozstrzygnąć.
+
 **1.72.3:** ✈ Dwa wyjazdy z powrotem do domu pomiędzy (np. Zakopane, noc w domu, Opoczno) to teraz dwie wyprawy, także te już zapisane; nazwane przez Ciebie i dodane ręcznie zostają bez zmian. Gdy wyprawa jest starsza niż pierwszy zapis w Stravie, program pisze to wprost zamiast proponować pobieranie śladów.
 
 **1.72.2:** ⚡ Szybszy start: program ustala autorów zdjęć tylko wtedy, gdy przybyły zdjęcia albo zmieniły się ustawienia. ✈ Podróże: okładki wypraw znów pokazują zdjęcia zamiast mapy, biorą zdjęcia z aparatu w pełnej wielkości (koniec rozmytych obrazków), a nieczytelne zastępuje następne. Gdy biblioteka została przeniesiona na inny dysk lub serwer, program sam znajduje brakujące zdjęcia pod nowym adresem.

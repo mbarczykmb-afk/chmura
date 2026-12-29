@@ -31,6 +31,7 @@ PROMIEN_KM = 100.0     # dalej niż tyle od domu = poza domem
 LUKA_DNI = 2.5         # przerwa między zdarzeniami „poza domem” kończąca wyprawę
 MIN_ZDARZEN = 5        # krótszy pobyt bez lotu to nie wyprawa
 OKOLICA_DOMU_KM = 15.0  # miejscowości tak blisko domu nie nazywają wyprawy
+POD_DOMEM_KM = 25.0    # przejazd kończący się tak blisko domu to powrót (parkowanie, zakupy po drodze)
 NOC_W_DOMU_H = 8        # powrót do domu na co najmniej tyle godzin to koniec wyprawy, nawet gdy nazajutrz jest następna
 OSM_MAKS = 400         # najwyżej tyle nowych zapytań do OpenStreetMap w jednym uruchomieniu (reszta przy następnym)
 MIESIACE = ["styczeń", "luty", "marzec", "kwiecień", "maj", "czerwiec", "lipiec", "sierpień", "wrzesień",
@@ -198,19 +199,34 @@ def podziel_domem(g: list[dict], dom, pobyty=(), min_czesc: int = 3) -> list[lis
     """Dwa wyjazdy z nocą w domu pomiędzy (Zakopane, dom, Opoczno) to dwie wyprawy. Dowodem powrotu jest przejazd kończący się albo
     zaczynający pod domem lub wizyta w domu (`pobyty`: początek, koniec). Części po parę zdarzeń zostają razem, żeby nic nie zniknęło."""
     def w_domu(p) -> bool:
-        return p is not None and odl_km(dom, p) <= OKOLICA_DOMU_KM
+        return p is not None and odl_km(dom, p) <= POD_DOMEM_KM
+
+    def dojechal(i: int) -> bool:
+        """Przejazd bez zapisanego celu, którego długość zgadza się z drogą do domu."""
+        e, km = g[i], float(g[i].get("distanceMeters") or 0) / 1000
+        skad = _koniec_zd(e, True) or next((p for x in g[i - 1::-1] if i and (p := _koniec_zd(x))), None)
+        return e.get("type") == "activity" and not _koniec_zd(e) and skad is not None and (d := odl_km(dom, skad)) > 50 and d <= km <= 1.6 * d
 
     def godzin(a, b) -> float:
         try:
             return (b - a).total_seconds() / 3600 if a and b else 0.0
         except TypeError:      # jedna godzina ze strefą, druga bez
             return (b.replace(tzinfo=None) - a.replace(tzinfo=None)).total_seconds() / 3600
+    def byl_w_domu(i: int, a, b) -> bool:
+        """Pobyt w domu w przerwie. Zdjęcie w domu mógł zrobić ktoś inny, więc musi być czas na drogę, a krótki ślad liczy się
+        tylko wtedy, gdy dalej jedziesz gdzie indziej niż przedtem."""
+        p, q = _koniec_zd(g[i - 1]), _koniec_zd(g[i], True)
+        droga = sum(odl_km(dom, x) for x in (p, q) if x) / 80
+        if godzin(a, b) < NOC_W_DOMU_H + droga:
+            return False
+        gdzie_indziej = not p or not q or odl_km(p, q) > 30
+        return any(godzin(a, k) > 0 and godzin(s, b) > 0 and (gdzie_indziej or godzin(s, k) >= 1) for s, k in pobyty)
     czesci, od = [], 0
     for i in range(1, len(g)):
         a, b = _czas(g[i - 1].get("endTime") or g[i - 1].get("startTime")), _czas(g[i].get("startTime"))
         if godzin(a, b) < NOC_W_DOMU_H:
             continue
-        if (w_domu(_koniec_zd(g[i - 1])) or w_domu(_koniec_zd(g[i], True)) or any(godzin(a, k) > 0 and godzin(p, b) > 0 for p, k in pobyty)) \
+        if (w_domu(_koniec_zd(g[i - 1])) or dojechal(i - 1) or w_domu(_koniec_zd(g[i], True)) or byl_w_domu(i, a, b)) \
                 and i - od >= min_czesc and len(g) - i >= min_czesc:
             czesci.append(g[od:i])
             od = i
@@ -780,6 +796,7 @@ def nazwa_z_miejsc(t: dict) -> str:
         if not stare:
             return ""   # państwo się zgadza, a nazwa mówi coś więcej niż samo państwo
     top = miasta.most_common(2)
+    top = [(re.sub(r"^gmina\s+", "", m, flags=re.I), n) for m, n in top]
     cel = top[0][0] + (f" i {top[1][0]}" if len(top) > 1 and top[1][1] >= 0.6 * top[0][1] else "")
     d0 = str(t.get("startDate") or "")[:10]
     try:
@@ -815,21 +832,32 @@ def rozdziel_domem(katalog, zdjecia=(), plik: str = "") -> list[str]:
     i wycieczek z biura nie ruszamy. Zwraca opisy rozdzielonych."""
     d = podroze.folder_danych(katalog)
     opis: list[str] = []
+    dane = plik_json.czytaj(d / "sample-trips.json") or {}
+    if not dane:
+        return []
+    try:
+        os_czasu = zdarzenia(wczytaj(plik)) if plik else []
+    except (ValueError, OSError, zipfile.BadZipFile, KeyError, TypeError, AttributeError):
+        os_czasu = []
+    dm = dane.get("dom") if isinstance(dane, dict) else None      # dane z dawnego importu nie mają zapisanego domu
+    ze_zdjec = [] if isinstance(dm, dict) else zdarzenia_ze_zdjec(zdjecia)
+    dom, skad = ((dm["lat"], dm["lon"]), "z danych wypraw") if isinstance(dm, dict) else (x, "z osi czasu") if os_czasu and (x := wykryj_dom(os_czasu)) else (dom_ze_zdjec(ze_zdjec), "ze zdjęć")
+    if not dom:
+        LOG.info("Podział wypraw: nie wiadomo, gdzie jest dom")
+        return []
+    # wizyty w domu z osi czasu i zdjęcia zrobione w domu: przejazd bywa zapisany tak, że nie kończy się pod samym domem
+    pobyty = [(str(z[0]), str(z[0])) for z in zdjecia if z[1] is not None and z[2] is not None and odl_km(dom, (z[1], z[2])) <= OKOLICA_DOMU_KM]
+    pobyty += [(e["startTime"], e.get("endTime") or e["startTime"]) for e in os_czasu if e["type"] == "place" and odl_km(dom, (e["lat"], e["lon"])) <= OKOLICA_DOMU_KM]
+    bez_dowodu: list[str] = []
     with podroze._blokada:
         dane = plik_json.czytaj(d / "sample-trips.json") or {}
-        dm = dane.get("dom") if isinstance(dane, dict) else None
-        if not isinstance(dm, dict) or podroze._import["trwa"]:
+        if podroze._import["trwa"]:
             return []
-        dom, wynik = (dm["lat"], dm["lon"]), []
-        # wizyty w domu z osi czasu i zdjęcia zrobione w domu: przejazd bywa zapisany tak, że nie kończy się pod samym domem
-        pobyty = [(str(z[0]), str(z[0])) for z in zdjecia if z[1] is not None and z[2] is not None and odl_km(dom, (z[1], z[2])) <= OKOLICA_DOMU_KM]
-        try:
-            pobyty += [(e["startTime"], e.get("endTime") or e["startTime"]) for e in (zdarzenia(wczytaj(plik)) if plik else []) if e["type"] == "place" and odl_km(dom, (e["lat"], e["lon"])) <= OKOLICA_DOMU_KM]
-        except (ValueError, OSError, zipfile.BadZipFile, KeyError, TypeError, AttributeError):
-            LOG.info("Wyprawy: podział bez pliku osi czasu")
+        dane = dane if isinstance(dane, dict) else {"trips": dane}
+        wynik = []
         for t in dane.get("trips") or []:
             try:
-                cz = [] if not isinstance(t, dict) or t.get("wlasnyTytul") or t.get("itakaDetails") or t.get("zrodlo") == "recznie" else _czesci_wyprawy(t, dom, pobyty)
+                cz = [] if not isinstance(t, dict) or t.get("wlasnyTytul") or t.get("itakaDetails") or t.get("zrodlo") == "recznie" else _czesci_wyprawy(t, dom, pobyty, bez_dowodu)
             except Exception:  # noqa: BLE001 — jedna dziwna wyprawa zostaje, jaka jest
                 LOG.exception("Wyprawy: podział")
                 cz = []
@@ -841,6 +869,7 @@ def rozdziel_domem(katalog, zdjecia=(), plik: str = "") -> list[str]:
             wynik.sort(key=lambda t: str(t.get("startDate") if isinstance(t, dict) else ""), reverse=True)
             plik_json.zapisz(d / "sample-trips.json", {**dane, "trips": wynik, "totalTrips": len(wynik)}, 1)
             LOG.info("Wyprawy rozdzielone (powrót do domu w środku): %s", "; ".join(opis))
+    LOG.info("Podział wypraw: %s sprawdzonych, dom %s, pobytów w domu %s, rozdzielonych %s, długa przerwa bez śladu powrotu: %s", len(wynik), skad, len(pobyty), len(opis), "; ".join(bez_dowodu[:8]) or "brak")
     if opis:
         podroze._licznik.clear()
         from . import slady
@@ -848,15 +877,42 @@ def rozdziel_domem(katalog, zdjecia=(), plik: str = "") -> list[str]:
     return opis
 
 
-def _czesci_wyprawy(t: dict, dom, pobyty=()) -> list[dict]:
-    zd = sorted(((e, i) for i, x in enumerate(t.get("days") or []) for e in x.get("events") or [] if e.get("startTime")), key=lambda p: str(p[0]["startTime"]))
+def _zdarzenia_wyprawy(t: dict) -> list[dict]:
+    """Zdarzenia zapisanej wyprawy w jednym formacie: starszy import nazywał pola inaczej (start, startLat, sama ścieżka dnia)."""
+    wynik = []
+
+    def para(la, lo):
+        try:
+            return (float(la), float(lo)) if la is not None and lo is not None and (float(la) or float(lo)) else None
+        except (TypeError, ValueError):
+            return None
+    for x in t.get("days") or []:
+        lista = sorted((e for e in x.get("events") or [] if isinstance(e, dict) and (e.get("startTime") or e.get("start"))), key=lambda e: str(e.get("startTime") or e.get("start")))
+        sciezka = [p for p in (para(*(q if isinstance(q, (list, tuple)) else (q.get("lat"), q.get("lon")))[:2]) for q in x.get("path") or [] if q) if p]
+        for i, e in enumerate(lista):
+            n = {**e, "startTime": str(e.get("startTime") or e.get("start")), "endTime": str(e.get("endTime") or e.get("end") or e.get("startTime") or e.get("start")), "_o": e}
+            if n.get("type") != "place":
+                a, b = _koniec_zd(e, True) or para(e.get("startLat"), e.get("startLon")), _koniec_zd(e) or para(e.get("endLat"), e.get("endLon"))
+                n.update(type="activity", startCoords=a or (sciezka[0] if sciezka and i == 0 else None), endCoords=b or (sciezka[-1] if sciezka and i == len(lista) - 1 else None))
+            wynik.append(n)
+    return sorted(wynik, key=lambda e: e["startTime"])
+
+
+def _czesci_wyprawy(t: dict, dom, pobyty=(), bez_dowodu: list | None = None) -> list[dict]:
+    zd = _zdarzenia_wyprawy(t)
     a, b = _dni(t)
     w_czasie = [(_czas(p), _czas(k)) for p, k in pobyty if a <= p[:10] <= b or a <= k[:10] <= b]
-    grupy = podziel_domem([e for e, _ in zd], dom, [(p, k) for p, k in w_czasie if p and k])
+    grupy = podziel_domem(zd, dom, [(p, k) for p, k in w_czasie if p and k])
+    if bez_dowodu is not None and len(grupy) < 2:      # do raportu: skok o ponad 80 km w przerwie, z której nic nie wiadomo
+        for x, y in zip(zd, zd[1:]):
+            p, q = _koniec_zd(x), _koniec_zd(y, True)
+            if p and q and odl_km(p, q) > 80 and _godz(x["endTime"][:19], y["startTime"][:19]) >= NOC_W_DOMU_H:
+                bez_dowodu.append(f"{t.get('title')} {x['endTime'][:16]} ({odl_km(dom, p):.0f} km od domu) → {y['startTime'][:16]} ({odl_km(dom, q):.0f} km)")
+                break
     # każda część musi naprawdę być wyjazdem, a nie dniem spędzonym pod domem
     if len(grupy) < 2 or not all(any((p := _koniec_zd(e)) and odl_km(dom, p) > 50 for e in g if e["type"] == "place") for g in grupy):
         return []
-    gdzie = {id(e): n for n, g in enumerate(grupy) for e in g}
+    gdzie = {id(e["_o"]): n for n, g in enumerate(grupy) for e in g}
     poczatki = [str(g[0]["startTime"])[:19] for g in grupy]
 
     def czesc(data) -> int:      # zdjęcie, rezerwacja: ostatnia część, która już się zaczęła
@@ -866,12 +922,12 @@ def _czesci_wyprawy(t: dict, dom, pobyty=()) -> list[dict]:
         dni = []
         for x in t["days"]:
             ev = [e for e in x.get("events") or [] if gdzie.get(id(e), 0) == n]
-            if not ev:
+            if not ev and (x.get("events") or czesc(f"{x.get('date')}T23:59:59") != n):      # dzień bez zdarzeń zostaje przy swojej części
                 continue
             caly = len(ev) == len(x.get("events") or [])
             k = {**x, "events": ev, "dayNumber": len(dni) + 1, "title": f"Dzień {len(dni) + 1}: {x.get('date')}"}
             if not caly:       # powrót i następny wyjazd tego samego dnia
-                k["path"] = [[e["lat"], e["lon"]] if e["type"] == "place" else list(p) for e in ev for p in ([_koniec_zd(e, True), _koniec_zd(e)] if e["type"] != "place" else [1]) if p]
+                k["path"] = [list(p) for e in g if any(e["_o"] is x for x in ev) for p in ([_koniec_zd(e)] if e["type"] == "place" else [_koniec_zd(e, True), _koniec_zd(e)]) if p]
                 m = [float(e.get("distanceMeters") or 0) / 1000 * bool(re.search(w, str(e.get("activityType") or ""))) for w in ("WALK|HIKE", "VEHICLE|CAR") for e in ev]
                 k["walkDistanceKm"], k["driveDistanceKm"] = round(sum(m[:len(ev)]), 1), round(sum(m[len(ev):]), 1)
             dni.append(k)
@@ -908,7 +964,7 @@ def _glowna_miejscowosc(t: dict) -> str:
             if p and e.get("category") not in ("home", "airport") and e.get("name") != "Dom":
                 naw = re.search(r"\(([^()\d]{3,40})\)\s*$", str(e.get("name") or ""))
                 m = str(e.get("city") or "").strip() or (naw.group(1).strip() if naw else "") or nazwy_swiata.nazwa(*p)[1]
-                licz[re.sub(r"^gmina\s+", "", m, flags=re.I)] += min(14.0, max(0.2, _godz(str(e.get("startTime") or ""), str(e.get("endTime") or ""))))
+                licz[re.sub(r"^gmina\s+", "", m, flags=re.I)] += min(14.0, max(0.2, _godz(str(e.get("startTime") or e.get("start") or ""), str(e.get("endTime") or e.get("end") or ""))))
     licz.pop("", None)
     return licz.most_common(1)[0][0] if licz else ""
 
@@ -927,6 +983,8 @@ def popraw_tytuly(katalog) -> int:
             try:
                 zmiana += nazwij_miejsca(t)
                 nowa = nazwa_z_miejsc(t)
+                if not t.get("wlasnyTytul") and re.match(r"gmina\s", t.get("title") or "", re.I):      # „gmina Opoczno” → „Opoczno”
+                    nowa = re.sub(r"^gmina\s+", "", nowa or t["title"], flags=re.I)
             except Exception:  # noqa: BLE001 — jedna dziwna wyprawa nie może zatrzymać pozostałych
                 LOG.exception("Wyprawy: nazwa")
                 continue

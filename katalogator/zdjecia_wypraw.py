@@ -41,8 +41,8 @@ def stan_pliku(sc: str, tylko_znane: bool = False) -> str:
     """"jest", "brak" albo "odlaczony" (nie ma całego dysku). Czyta zawartość folderu raz, a nie każdy plik osobno."""
     folder, nazwa = re.match(r"(.*?)[\\/]?([^\\/]*)$", sc, re.S).groups()
     w = _foldery.get(folder)
-    if not w and any(folder.startswith(k) and (tylko_znane or time.time() - t < FOLDER_WAZNY_S) for k, t in list(_bez_korzenia.items())):
-        return "brak"
+    if not w and _bez_korzenia and _pod_brakujacym(folder, tylko_znane):
+        w = _foldery[folder] = (time.time(), None)
     if not w or time.time() - w[0] > FOLDER_WAZNY_S and not tylko_znane:
         if tylko_znane:
             return "jest"
@@ -59,11 +59,25 @@ def stan_pliku(sc: str, tylko_znane: bool = False) -> str:
     return "odlaczony" if w[1] == "odlaczony" else "jest" if w[1] and os.path.normcase(nazwa) in w[1] else "brak"
 
 
+def _pod_brakujacym(folder: str, dowolny_wiek: bool) -> bool:
+    """Czy któryś z folderów nadrzędnych już nie istnieje. Zapytania idą w górę ścieżki (kilka), a nie po całej liście braków:
+    przy tysiącach brakujących folderów porównywanie każdego pliku z każdym z nich zatrzymywało program na dwie minuty."""
+    while folder:
+        t = _bez_korzenia.get(folder)
+        if t and (dowolny_wiek or time.time() - t < FOLDER_WAZNY_S):
+            return True
+        i = max(folder.rfind("\\"), folder.rfind("/"))
+        if i <= 0:
+            return False
+        folder = folder[:i]
+    return False
+
+
 def _zapamietaj_brak(folder: str, dysk: str) -> None:
     """Najwyższy nieistniejący folder: po przeprowadzce biblioteki na inny dysk stare adresy to tysiące takich podfolderów."""
     while (wyzej := re.sub(r"[\\/][^\\/]*$", "", folder)) != folder and len(wyzej) > len(dysk) and not os.path.isdir(wyzej):
         folder = wyzej
-    _bez_korzenia[folder + ("\\" if "\\" in folder else "/")] = time.time()
+    _bez_korzenia[folder] = time.time()
 
 
 def zywe(z: tuple, tylko_znane: bool = False) -> tuple | None:
@@ -136,6 +150,14 @@ def _klucz(sc: str, data) -> tuple[str, str]:
     return re.split(r"[\\/]", sc)[-1].lower(), str(data)[:19].replace("T", " ")
 
 
+def _przejrzyj_foldery(sciezki: list[str]) -> None:
+    """Zawartość folderów czytana kilkoma wątkami naraz: na dysku sieciowym czeka się głównie na odpowiedź serwera."""
+    from concurrent.futures import ThreadPoolExecutor
+    foldery = {re.sub(r"[\\/][^\\/]*$", "", s): s for s in sciezki}
+    with ThreadPoolExecutor(8, thread_name_prefix="podroze-foldery") as w:
+        list(w.map(stan_pliku, foldery.values()))
+
+
 def _sprawdz_pliki(lista: list[tuple], znak, korzenie=(), plik=None) -> None:
     """W tle: czyta foldery zdjęć, żeby liczby i okładki na liście wypraw nie obejmowały nieistniejących plików."""
     t0, ile = time.time(), Counter()
@@ -144,6 +166,9 @@ def _sprawdz_pliki(lista: list[tuple], znak, korzenie=(), plik=None) -> None:
             _nowe_miejsca.update({k: v for k, v in (plik_json.czytaj(plik) or {}).items() if isinstance(v, str)})
         except OSError:
             pass      # nowe miejsce znajdzie się jeszcze raz
+    _przejrzyj_foldery([z[1] for z in lista])
+    # kopie i nowe miejsca tylko tam, gdzie pierwszego adresu już nie ma
+    _przejrzyj_foldery([x[1] for z in lista if stan_pliku(z[1]) != "jest" for x in _indeks.get("kopie", {}).get(_klucz(z[1], z[0]), ())])
     brakuje = [z[1] for z in lista if not zywe(z)]
     if brakuje and korzenie:
         _szukaj_biblioteki(brakuje, list(korzenie), plik)
@@ -322,7 +347,7 @@ def lista(stan, od: str, do: str, wyprawa: str = "") -> list[dict]:
     return wynik
 
 
-def _okladki(l: list[tuple], ukryte=(), ile: int = 5) -> list[tuple]:
+def _okladki(l: list[tuple], ukryte=(), ile: int = 5, do: float = float("inf")) -> list[tuple]:
     """Do pięciu zdjęć na okładkę: z aparatu, w pełnej wielkości, z różnych chwil wyprawy; pierwsze ze środka. Każde sprawdzone na dysku,
     bo spis bywa starszy niż ostatnia przeprowadzka plików, a jedno martwe zdjęcie zamieniało okładkę w mapę."""
     dobre = _indeks.get("dobre") or set()
@@ -332,8 +357,9 @@ def _okladki(l: list[tuple], ukryte=(), ile: int = 5) -> list[tuple]:
         n = len(g)
         proby = [g[n // 2], *(g[i * n // ile] for i in range(ile)), *(g[i * n // 20] for i in range(20))] if n else []
         for z in dict.fromkeys(proby):
-            y = zywe(z)
-            if y and y[1] not in byly and y[1] not in ukryte and stan_pliku(y[1]) == "jest":
+            znane = time.time() > do      # lista wypraw nie czeka na wolny dysk: reszta okładek po sprawdzeniu plików w tle
+            y = zywe(z, znane)
+            if y and y[1] not in byly and y[1] not in ukryte and stan_pliku(y[1], znane) == "jest":
                 byly.add(y[1])
                 wynik.append(y)
             if len(wynik) == ile:
@@ -346,11 +372,12 @@ def _okladki(l: list[tuple], ukryte=(), ile: int = 5) -> list[tuple]:
 def liczniki(stan, ukryte=()) -> dict:
     """Dla każdej wyprawy: ile ma zdjęć, okładka i kilka miniatur na listę — jednym zapytaniem dla wszystkich."""
     wynik, w = {}, wszystkie(stan)   # raz na całość, nie raz na wyprawę
+    termin = time.time() + (60 if _indeks.get("sprawdzone") else 4)
     for id_, (od, do, kratki) in trasy(stan.katalog).items():
         wsz = [z for z in z_dni(stan, od, do, kratki, w) if z[1] not in ukryte]
         l = [y for z in wsz if (y := zywe(z, True)) and y[1] not in ukryte]
         if l:
-            okl = _okladki(l, ukryte)
+            okl = _okladki(l, ukryte, do=termin)
             wynik[id_] = {"n": len(l), **({"okladka": adres_mini(okl[0]), "mini": [adres_mini(z) for z in okl]} if okl else {})}
         bez = [z[1] for z in wsz if not zywe(z, True)] if _indeks.get("sprawdzone") else []
         if bez:      # wpisy bez pliku: aplikacja mówi, gdzie były, zamiast pokazywać puste miejsca
