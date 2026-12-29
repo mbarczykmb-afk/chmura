@@ -1,0 +1,117 @@
+/* Układ przycisków i zakładek (1.73). Zasada: z boku miejsca, u góry narzędzia tego miejsca, pod ⋯ rzeczy rzadkie.
+   Kolor dostaje tylko to, co wybrane; ikony są jedne (liniowe), w kolorze tekstu. Ładowane na końcu, w index.html i galeria.html. */
+
+/* ── wspólne ─────────────────────────────────────────────────────────────────────────────────────────── */
+#bok .ikl,#pasek .ikl{color:inherit!important;width:20px;height:20px;flex:none;vertical-align:0}
+#bok .ikl svg,#pasek .ikl svg{filter:none!important;color:inherit}
+#bok .ikl svg .akcent,#pasek .ikl svg .akcent{stroke:currentColor}
+#bok button:focus-visible,#pasek button:focus-visible{outline:2px solid var(--akc);outline-offset:2px}
+
+/* ── menu z boku ─────────────────────────────────────────────────────────────────────────────────────── */
+#bok .tr-kreska{display:none}
+@media (min-width:761px){
+  body:has(>#bok){padding-left:var(--bok,216px)}
+  #bok{position:fixed;left:0;top:0;bottom:0;width:216px;z-index:1600!important;display:flex;flex-direction:column;align-items:stretch;gap:2px!important;
+    padding:14px 10px 12px!important;border:0;border-right:1px solid var(--lin);background:var(--panel);backdrop-filter:none;overflow:hidden auto;scrollbar-width:none}
+  #bok::after{display:none}
+  #bok h1{padding:2px 8px 14px;font-size:17px}#bok h1 img{width:28px;height:28px;filter:none}
+  #bok h1 .logo-tekst{display:inline!important;background:none;color:var(--fg)}
+  #bok .wersja,#bok .odstep,#bok #odzysk-btn,#bok #ust-btn{display:none!important}      /* Odzyskaj jest w Pomocy, wersja w „O programie” */
+  #bok .tryby{display:flex;flex-direction:column;flex:1 0 auto;gap:2px;margin:0;padding:0;border:0;background:none;border-radius:0}
+  #bok .tr-kreska{display:block;height:1px;margin:10px 12px;background:var(--lin)}
+  #bok .tryby button,#bok>button:not(#nagl-schowaj):not(#motyw-btn):not(#zamknij),#bok #pomoc-btn{display:flex;align-items:center;justify-content:flex-start;gap:12px;width:100%;max-width:none;min-height:42px;padding:0 12px!important;
+    border:1px solid transparent;border-radius:11px;background:none;box-shadow:none;color:var(--mut);font-size:14.5px;font-weight:550;text-shadow:none;text-align:left;white-space:nowrap}
+  #bok button[hidden],[data-prosty] #bok #projekt-btn{display:none!important}
+  #bok .tryby button .t,#bok button .bok-t,#bok #biblioteka-btn .t,#bok #zdalna-btn .t{display:inline!important}
+  #bok .tryby button .ikl{display:inline-flex}
+  #bok .tryby button:hover:not(.akt),#bok>button:hover,#bok #pomoc-btn:hover{background:var(--pod)!important;color:var(--fg);border-color:transparent!important}
+  #bok .tryby button.akt{background:var(--akc-miekki);color:var(--akc);font-weight:650}
+  :root[data-theme="dark"] #bok .tryby button.akt{color:#c9bdff}
+  #bok .tryby [data-tryb=ustawienia]{margin-top:auto}
+  #bok #projekt-nazwa{flex:1;overflow:hidden;text-overflow:ellipsis}
+  #bok #kosz-btn .kosz-licz{position:static;margin-left:auto;min-width:24px;height:20px;background:color-mix(in srgb,var(--fg) 10%,transparent);color:var(--fg);font-weight:600}
+  #bok>div:has(>#pomoc-btn){width:100%}
+  #bok #pomoc-menu{position:fixed;left:calc(var(--bok,216px) + 8px);right:auto;top:auto;bottom:14px}
+  /* ostatni rząd: zwężenie, motyw, wyjście */
+  #bok #nagl-schowaj,#bok #motyw-btn,#bok #zamknij{display:inline-grid!important;place-items:center;width:42px;height:42px;padding:0!important;margin:0;border:1px solid transparent!important;border-radius:11px;background:none;color:var(--mut);position:absolute;bottom:12px}
+  body.zdalnie #bok #zamknij{display:none!important}
+  #bok #nagl-schowaj{left:10px}#bok #motyw-btn{left:87px}#bok #zamknij{right:10px}#bok #zamknij .t{display:none}
+  #bok #motyw-btn svg{width:20px;height:20px}
+  #bok #nagl-schowaj:hover,#bok #motyw-btn:hover{background:var(--pod)!important;color:var(--fg)}#bok #zamknij:hover{background:color-mix(in srgb,var(--blad) 14%,transparent)!important;color:var(--blad)}
+  #bok{padding-bottom:64px!important}
+  /* wąskie: ikona i krótki podpis, jak na iPadzie */
+  body.nagl-schowany #bok,body.galeria-otwarta.nagl-schowany #bok{display:flex;width:88px;padding-inline:6px!important}
+  .nagl-schowany #bok h1{justify-content:center;padding-inline:0}.nagl-schowany #bok h1 .logo-tekst{display:none!important}
+  .nagl-schowany #bok .tryby button,.nagl-schowany #bok>button:not(#nagl-schowaj):not(#motyw-btn):not(#zamknij),.nagl-schowany #bok #pomoc-btn{flex-direction:column;justify-content:center;gap:3px;min-height:54px;padding:5px 2px!important;font-size:11px;line-height:1.15;white-space:normal;text-align:center;position:relative}
+  .nagl-schowany #bok .tr-kreska{margin:5px 18px}
+  .nagl-schowany #bok #kosz-btn .kosz-licz{position:absolute;top:3px;right:8px;margin:0;height:17px;font-size:10px;padding:0 5px;background:var(--fg);color:var(--panel)}
+  .nagl-schowany #bok #projekt-nazwa{flex:none;max-width:72px}.nagl-schowany #bok #projekt-btn{overflow:hidden;font-size:11px}
+  .nagl-schowany #bok #nagl-schowaj,.nagl-schowany #bok #motyw-btn,.nagl-schowany #bok #zamknij{width:28px;height:34px;border-radius:8px}
+  .nagl-schowany #bok #nagl-schowaj{left:2px}.nagl-schowany #bok #motyw-btn{left:30px}.nagl-schowany #bok #zamknij{right:2px}
+  .nagl-schowany #bok #nagl-schowaj .ikl,.nagl-schowany #bok #zamknij .ikl,.nagl-schowany #bok #motyw-btn svg{width:17px;height:17px}
+  /* to, co otwiera się na całe okno, zaczyna się obok menu */
+  #strona-ust,#podroze-nakladka,#wyspa-nakladka,#galeria-nakladka{left:var(--bok,216px)!important}
+  body.galeria-otwarta .baner:not([hidden]){left:calc(50% + var(--bok,216px) / 2);width:min(920px,calc(100vw - var(--bok,216px) - 24px))}
+  #aktywnosc{left:calc(var(--bok,0px) + 14px)}
+  #podroze-pasek b{display:none}
+}
+@media (min-width:761px) and (max-height:760px){
+  #bok .tryby button,#bok>button:not(#nagl-schowaj):not(#motyw-btn):not(#zamknij),#bok #pomoc-btn{min-height:36px}#bok h1{padding-bottom:6px}#bok .tr-kreska{margin-block:5px}
+  .nagl-schowany #bok .tryby button,.nagl-schowany #bok>button:not(#nagl-schowaj):not(#motyw-btn):not(#zamknij),.nagl-schowany #bok #pomoc-btn{min-height:46px;padding-block:3px!important}
+}
+@media (max-width:760px){#bok .bok-t{display:none}#bok #zamknij .ikl{display:none}#bok .tryby{overflow-x:auto}}
+
+/* ── narzędzia Przeglądarki: jeden rząd ──────────────────────────────────────────────────────────────── */
+#pasek{gap:10px;padding:8px 16px;background:var(--panel)}
+#pasek::after{background:var(--lin);box-shadow:none;opacity:1}
+#pasek button,#pasek select{height:38px;border-radius:10px;font-size:14px}
+#pasek .seg.widoki{border:0;background:none;border-radius:0;overflow:visible;gap:2px}
+#pasek .seg.widoki>button,#wiecej-btn{border:0!important;background:none!important;box-shadow:none!important;color:var(--mut);padding:0 10px;font-weight:550;position:relative;gap:7px}
+#pasek .seg.widoki>button:hover,#wiecej-btn:hover{color:var(--fg);background:var(--pod)!important}
+#pasek .seg.widoki>button.akt,#wiecej-btn.akt{color:var(--fg);font-weight:650}
+#pasek .seg.widoki>button.akt::after,#wiecej-btn.akt::after{content:"";position:absolute;left:10px;right:10px;bottom:-8px;height:3px;border-radius:3px 3px 0 0;background:var(--akc)}
+#pasek .seg.widoki>button .ikl{display:none}
+#pasek #dzien-ile{position:static;margin-left:1px;padding:2px 6px;background:var(--akc-miekki)!important;color:var(--akc)!important;box-shadow:none;font-weight:600}
+:root[data-theme="dark"] #pasek #dzien-ile{color:#c9bdff!important}
+#wiecej-menu{left:0;right:auto;min-width:170px}#wiecej-menu .t{display:inline!important}#wiecej-menu button.akt{background:var(--akc-miekki);box-shadow:none}
+#szukaj{flex:1 1 200px;max-width:none;height:38px;border-radius:12px;background:var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23858891' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.8-3.8'/%3E%3C/svg%3E") no-repeat 12px center/18px;font-size:14.5px}
+#pasek #tresc-btn{border:0;background:none;color:var(--mut);margin-left:-50px;padding:0 9px;height:34px;z-index:1}#pasek #tresc-btn:hover{color:var(--akc);background:var(--pod)}
+#pasek:has(#tresc-btn) #szukaj{padding-right:44px}
+#pasek>.odstep{display:none}
+#pasek .narz{gap:4px;margin-left:0}
+#pasek .narz>button,#pasek .narz .menu-w>button{color:var(--fg)}
+#pasek #filtry-btn .t,#pasek #zaznacz-btn .t{display:inline}
+#pasek #filtry-btn.akt{background:var(--akc-miekki);border-color:transparent;box-shadow:none}
+#pasek .znaczek#filtry-ile{position:static;background:var(--akc)!important;box-shadow:none;margin-left:2px}
+#pasek #szybko-btn{background:var(--akc);color:#fff;border-color:transparent;padding:0 14px;font-weight:600;margin:0 4px}#pasek #szybko-btn:hover:not(:disabled){filter:brightness(1.1);background:var(--akc)}
+#pasek #autorzy .aut-b,#pasek #autorzy .aut-wsz{height:34px}#pasek #autorzy .aut-wsz{border-color:transparent;background:none;padding:0 9px}#pasek #autorzy .aut-wsz.akt{background:none;color:var(--mut)}
+#pasek #autorzy .aut-b:not(.akt){border-color:transparent;background:none}
+body.w-programie #pasek>#zamknij{display:none}          /* wychodzi się menu z boku */
+/* panel filtrów i menu ⋯ */
+#pasek .menu{padding:10px;border-radius:14px;gap:5px;min-width:270px;max-height:calc(100vh - 80px);overflow-y:auto}
+#pasek .menu button:not(#rodzaje button):not(.menu-rz button){border-color:transparent;background:none;justify-content:flex-start;gap:10px;font-weight:500}
+#pasek .menu button:not(#rodzaje button):not(.menu-rz button):hover{background:var(--pod)}
+#pasek .menu .t{display:inline!important}#pasek .menu .ikl{margin:0}#pasek .menu .info{font-size:12.5px;padding:6px 4px 0}
+#pasek .menu #wykres-btn.akt,#pasek .menu #dyski-btn.akt,#pasek .menu #edycja-btn.akt{background:var(--akc-miekki);box-shadow:none}
+#filtry-menu{min-width:320px!important}
+#filtry-menu .rodzaje{display:grid!important;grid-template-columns:repeat(4,auto);border:0;background:var(--pod);border-radius:11px;padding:3px;gap:2px}
+#filtry-menu .rodzaje button{width:auto;height:32px;justify-content:center;padding:0 8px;border:0;border-radius:9px;background:none;box-shadow:none;font-size:13.5px}
+#filtry-menu .rodzaje button.akt{background:var(--panel);color:var(--fg);font-weight:650;box-shadow:0 1px 3px rgba(0,0,0,.16)}
+#filtry-menu #kolejnosc{display:inline-flex!important}#rodzaj-sel,#menu-kol,#menu .tylko-tel{display:none!important}
+#pasek .menu #wyslij-btn:not([hidden]){display:inline-flex!important}
+@media (max-width:1500px){#pasek .rozm{display:none}}
+@media (min-width:1181px) and (max-width:1320px){#pasek{gap:6px;padding-inline:10px}#szukaj{flex-basis:130px}#pasek #szybko-btn{padding:0 10px}}
+@media (max-width:1320px){#pasek #autorzy .aut-wsz.akt{display:none}#pasek #zaznacz-btn .t{display:none!important}#pasek .seg.widoki>button{padding:0 8px}}
+@media (min-width:601px) and (max-width:1180px){#pasek{row-gap:6px}#pasek .seg.widoki{order:-1;flex:1 0 100%}#pasek .seg.widoki>button.akt::after,#wiecej-btn.akt::after{bottom:-3px}}
+#pasek .seg.widoki>button>.t,#wiecej-btn .t{display:inline!important}
+@media (max-width:600px){
+  #pasek{gap:4px;padding:6px 8px}
+  #pasek .seg.widoki{width:100%;justify-content:flex-start;overflow-x:auto;scrollbar-width:none;order:-1}
+  #pasek .seg.widoki>button,#wiecej-btn{padding:0 9px!important;flex:none}
+  #pasek .seg.widoki>button.akt::after,#wiecej-btn.akt::after{bottom:0}
+  #pasek #tresc-btn{margin:0}#pasek:not(.szuka) #tresc-btn{display:none}
+  #pasek #filtry-btn .t,#pasek #zaznacz-btn .t{display:none}
+  #filtry-menu,#pasek #menu,#pasek #wiecej-menu{position:fixed;left:8px;right:8px;top:auto;bottom:8px;min-width:0!important;max-height:70vh;box-shadow:0 0 0 100vmax rgba(0,0,0,.4),0 12px 40px rgba(0,0,0,.4)}
+  #filtry-menu button,#pasek #menu button{min-height:44px}#filtry-menu .rodzaje button{min-height:40px}
+}
+[data-ipad] #pasek button{min-height:44px}[data-ipad] #filtry-menu .rodzaje button{min-height:38px}

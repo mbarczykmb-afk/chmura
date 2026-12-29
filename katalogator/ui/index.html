@@ -665,34 +665,35 @@ body.zdalnie #zamknij,body.zdalnie #telefon-btn{display:none}
 <link rel="stylesheet" href="/ui/okna.css">
 <link rel="stylesheet" href="/ui/neon.css">
 <link rel="stylesheet" href="/ui/szata.css">
+<link rel="stylesheet" href="/ui/uklad.css">
 </head>
 <body>
 <div class="start" id="start" title="Kliknij, aby pominąć"><img src="/ui/start.webp" alt="Katalogator — Twoje pliki. W końcu na swoim miejscu.">
   <div class="start-dol"><div class="start-pasek"><i></i></div>Uruchamianie…</div></div>
-<button id="nagl-pokaz" title="Pokaż pasek programu: Porządkowanie, Sprzątanie, Przeglądarka, kosz, odzyskiwanie, ustawienia">▾ Menu Katalogatora — Porządkowanie · Sprzątanie · Przeglądarka · Kosz · Ustawienia</button>
-<header>
+<header id="bok">
   <h1><img src="/ui/ikona-mala.png" alt=""><span class="logo-tekst">Katalogator</span></h1><span class="wersja" id="wersja"></span>
-  <nav class="tryby" role="tablist" aria-label="Tryb pracy">
+  <nav class="tryby" role="tablist" aria-label="Części programu">
     <button role="tab" data-tryb="przegladarka" id="przegladarka-btn" title="Przeglądarka: zdjęcia z dowolnych dysków na osi czasu i mapie — oglądanie (i 🗑 usuwanie, gdy chcesz)"><i class="ikl" data-ik="przegladarka"></i><span class="t"> Przeglądarka</span></button>
-    <button role="tab" data-tryb="porzadkowanie" title="Porządkowanie: kopiuje lub przenosi pliki do uporządkowanej biblioteki (Rok → Miesiąc → Miejsce)"><i class="ikl" data-ik="porzadek"></i><span class="t"> Porządkowanie</span></button>
-    <button role="tab" data-tryb="sprzatanie" title="Sprzątanie na miejscu: duplikaty i śmieci w istniejących folderach — bez kopiowania i bez nowego drzewa"><i class="ikl" data-ik="sprzatanie"></i><span class="t"> Sprzątanie</span></button>
     <button role="tab" data-tryb="podroze" title="Podróże: Twoje wyprawy na mapie — trasy GPS, szczyty, rezerwacje, zdjęcia z biblioteki"><i class="ikl" data-ik="podroze"></i><span class="t"> Podróże</span></button>
     <button role="tab" data-tryb="madera" title="Moja Madera: szlaki PR ze statusem, przebyte trasy, ciekawe miejsca i przewodnik — to samo co w aplikacji na telefonie"><i class="ikl" data-ik="madera"></i><span class="t"> Moja Madera</span></button>
     <button role="tab" data-tryb="majorka" title="Moja Majorka: trasy piesze i trailowe, ciekawe miejsca — to samo co w aplikacji na telefonie"><i class="ikl" data-ik="majorka"></i><span class="t"> Moja Majorka</span></button>
+    <span class="tr-kreska" role="presentation"></span>
+    <button role="tab" data-tryb="porzadkowanie" title="Porządkowanie: kopiuje lub przenosi pliki do uporządkowanej biblioteki (Rok → Miesiąc → Miejsce)"><i class="ikl" data-ik="porzadek"></i><span class="t"> Porządkowanie</span></button>
+    <button role="tab" data-tryb="sprzatanie" title="Sprzątanie na miejscu: duplikaty i śmieci w istniejących folderach — bez kopiowania i bez nowego drzewa"><i class="ikl" data-ik="sprzatanie"></i><span class="t"> Sprzątanie</span></button>
     <button role="tab" data-tryb="ustawienia" title="Ustawienia: programu, bieżącego projektu, Przeglądarki i zakładek — wszystkie w jednym miejscu, do zmiany"><i class="ikl" data-ik="ustawienia"></i><span class="t"> Ustawienia</span></button>
   </nav>
   <button class="projekt-btn" id="projekt-btn" title="Zmień projekt"><i class="ikl" data-ik="folder"></i> <span id="projekt-nazwa">…</span> ▾</button>
   <span class="odstep"></span>
   <button id="zdalna-btn" hidden title="Biblioteka zdjęć w domu — przez most, bez VPN-u (tylko oglądanie)"><span>🌍</span><span class="t"> Dom</span></button>
   <button id="biblioteka-btn" class="tylko-porz" title="Przeglądaj bibliotekę: oś czasu i mapa miejsc; także na telefonie"><i class="ikl" data-ik="biblioteka"></i><span class="t"> Biblioteka</span></button>
-  <button id="kosz-btn" title="Kosz: odłożone i usunięte pliki (folder Odłożone) — przywróć albo opróżnij"><i class="ikl" data-ik="kosz"></i><span class="kosz-licz" id="kosz-licz" hidden></span></button>
-  <button id="telefon-btn" title="Telefon jako pilot: co robi program, uruchamianie kolejnych kroków, przeglądanie zdjęć"><i class="ikl" data-ik="telefon"></i></button>
-  <button id="nagl-schowaj" title="Schowaj ten pasek (więcej miejsca na zdjęcia) — wróci listwą „▾ Menu Katalogatora” u góry"><i class="ikl" data-ik="schowaj"></i></button>
+  <button id="kosz-btn" title="Kosz: odłożone i usunięte pliki (folder Odłożone) — przywróć albo opróżnij"><i class="ikl" data-ik="kosz"></i><span class="t bok-t"> Kosz</span><span class="kosz-licz" id="kosz-licz" hidden></span></button>
+  <button id="telefon-btn" title="Telefon i iPad: kod QR i PIN, przeglądanie zdjęć, sterowanie programem"><i class="ikl" data-ik="telefon"></i><span class="t bok-t"> Telefon i iPad</span></button>
+  <button id="nagl-schowaj" title="Zwęź albo rozwiń menu"><i class="ikl" data-ik="bok"></i></button>
   <button id="motyw-btn" title="Motyw: jasny / ciemny" aria-label="Przełącz motyw jasny / ciemny"></button>
   <button id="odzysk-btn" title="Odzyskiwanie usuniętych plików — także po opróżnieniu kosza i dawno temu"><i class="ikl" data-ik="odzysk"></i><span class="t"> Odzyskaj</span></button>
   <button id="ust-btn" title="Ustawienia: wygląd, start z Windows, telefon, kopia zapasowa, aktualizacje"><i class="ikl" data-ik="ustawienia"></i></button>
   <div style="position:relative">
-    <button id="pomoc-btn" title="Pomoc (F1), zgłaszanie problemów, aktualizacje"><i class="ikl" data-ik="pomoc"></i></button>
+    <button id="pomoc-btn" title="Pomoc (F1), zgłaszanie problemów, aktualizacje"><i class="ikl" data-ik="pomoc"></i><span class="t bok-t"> Pomoc</span></button>
     <div class="menu" id="pomoc-menu" hidden>
       <button id="m-pomoc" title="Instrukcja każdej zakładki z przykładami, skróty klawiszy, pytania (F1)">📖 Pomoc</button>
       <button id="m-powitanie">👋 Jak zacząć</button>
@@ -704,7 +705,7 @@ body.zdalnie #zamknij,body.zdalnie #telefon-btn{display:none}
       <button id="m-motyw-auto">🖥 Motyw jak w systemie Windows</button>
     </div>
   </div>
-  <button id="zamknij" title="Zamyka program">Zamknij</button>
+  <button id="zamknij" title="Zamyka program"><i class="ikl" data-ik="wylacz"></i><span class="t"> Zamknij</span></button>
 </header>
 <div class="baner" id="baner-akt" hidden>
   <span id="baner-tekst"></span>
@@ -1310,18 +1311,19 @@ $("pz-przerwij").onclick = () => przerwijZadanie();
 // ---------- przeglądarka biblioteki (oś czasu + mapa) ----------
 // Biblioteka / Przeglądarka otwiera się pod nagłówkiem — przełącznik trybów zostaje widoczny
 function wysokoscNaglowka() {
-  const schowany = document.body.classList.contains("galeria-otwarta") && document.body.classList.contains("nagl-schowany");
-  document.documentElement.style.setProperty("--nag", schowany ? "24px" : document.querySelector("header").getBoundingClientRect().bottom + "px");
+  // szeroko: menu z boku, więc nakładki zaczynają się obok niego; na telefonie pasek zostaje u góry
+  const bok = matchMedia("(min-width:761px)").matches, h = document.querySelector("header").getBoundingClientRect(), s = document.documentElement.style;
+  s.setProperty("--nag", bok ? "0px" : h.bottom + "px"); s.setProperty("--bok", bok ? h.width + "px" : "0px");
 }
 // pasek programu nad Przeglądarką: pokazany / schowany (zapamiętane; domyślnie pokazany — to z niego przechodzi się do modułów)
 function ustawNaglowek(schowany) {
   document.body.classList.toggle("nagl-schowany", schowany);
-  try { localStorage.setItem("kat_nagl_ukryty", schowany ? "1" : "0"); } catch (e) { /* bez pamięci */ }
+  try { localStorage.setItem("kat_bok_waski", schowany ? "1" : "0"); } catch (e) { /* bez pamięci */ }
   wysokoscNaglowka();
 }
-document.body.classList.toggle("nagl-schowany", (() => { try { return localStorage.getItem("kat_nagl_ukryty") === "1"; } catch (e) { return false; } })());
-$("nagl-schowaj").onclick = () => ustawNaglowek(true);
-$("nagl-pokaz").onclick = () => ustawNaglowek(false);
+// bez Twojego wyboru: na szerokim ekranie pełne menu, na węższym same ikony z krótkim podpisem
+document.body.classList.toggle("nagl-schowany", (() => { let v = null; try { v = localStorage.getItem("kat_bok_waski"); } catch (e) { /* bez pamięci */ } return v === null ? innerWidth < 1500 : v === "1"; })());
+$("nagl-schowaj").onclick = () => ustawNaglowek(!document.body.classList.contains("nagl-schowany"));
 window.addEventListener("resize", wysokoscNaglowka);
 new ResizeObserver(wysokoscNaglowka).observe(document.querySelector("header"));   // nakładki (Podróże, wyspy, Ustawienia) zaczynają się pod paskiem także przy pierwszym otwarciu
 function zamknijGalerie() {

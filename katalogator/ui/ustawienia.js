@@ -399,7 +399,7 @@ async function zmienSilnikTwarzy(x, d) {
 function rysujUstZakl() {
   const t = $("ust-zakl"); t.replaceChildren();
   t.append(sekcja("🧭 Okno programu",
-    pole("Schowany pasek u góry (więcej miejsca; wraca listwą „▾ Menu Katalogatora”)", lsCzytaj("kat_nagl_ukryty", "0") === "1", v => ustawNaglowek(v)),
+    pole("Wąskie menu z boku (same ikony z podpisem)", document.body.classList.contains("nagl-schowany"), v => ustawNaglowek(v)),
     pole("Podpowiedzi po najechaniu myszką", !window.podpowiedzi || window.podpowiedzi.wlaczone(), v => window.podpowiedzi && window.podpowiedzi.ustaw(v))));
   const dup = $("dup-trwale");
   t.append(sekcja("♊ Duplikaty",

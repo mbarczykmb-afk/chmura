@@ -15,14 +15,15 @@ function przeladujWidok() {
   odswiezZnakFiltrow();
 }
 function odswiezZnakFiltrow() {
-  const n = (g.aparat !== undefined && g.aparat !== null ? 1 : 0) + (g.pora ? 1 : 0) + (g.autor ? 1 : 0);
+  const n = (g.aparat !== undefined && g.aparat !== null ? 1 : 0) + (g.pora ? 1 : 0) + (g.autor ? 1 : 0) + (g.rodzaj ? 1 : 0);
   $("filtry-ile").hidden = !n; $("filtry-ile").textContent = n;
   $("filtry-btn").classList.toggle("akt", !!n);
-  $("filtry-btn").title = n ? "Filtry: " + [g.aparat !== undefined && g.aparat !== null ? "📷 " + (g.aparat || "bez nazwy aparatu") : "",
+  $("filtry-btn").title = n ? "Filtry: " + [g.rodzaj ? {zdjecie: "zdjęcia", film: "filmy", dokument: "dokumenty"}[g.rodzaj] || g.rodzaj : "", g.aparat !== undefined && g.aparat !== null ? "📷 " + (g.aparat || "bez nazwy aparatu") : "",
                                            g.pora ? "🕐 " + $("filtr-pora").selectedOptions[0].textContent : "",
                                            g.autor ? "👤 " + ((aut.kto(g.autor) || {}).nazwa || "nieoznaczone") : ""].filter(Boolean).join(" · ")
-                            : "Filtry: kto robił, aparat / telefon, pora dnia";
+                            : "Co pokazać i w jakiej kolejności: zdjęcia, filmy, dokumenty, osoba, aparat, pora dnia";
 }
+odswiezZnakFiltrow();
 $("filtry-btn").onclick = async e => {
   e.stopPropagation();
   const m = $("filtry-menu"); m.hidden = !m.hidden; $("menu").hidden = true;
@@ -38,7 +39,7 @@ $("filtry-menu").addEventListener("click", e => e.stopPropagation());
 document.addEventListener("click", () => { $("filtry-menu").hidden = true; });
 $("filtr-aparat").onchange = () => { const v = $("filtr-aparat").value; g.aparat = v === "*" ? null : v === "~" ? "" : v; przeladujWidok(); };
 $("filtr-pora").onchange = () => { g.pora = $("filtr-pora").value; przeladujWidok(); };
-$("filtry-wyczysc").onclick = () => { g.aparat = null; g.pora = ""; g.autor = ""; aut.rysuj(); $("filtr-aparat").value = "*"; $("filtr-pora").value = ""; $("filtry-menu").hidden = true; przeladujWidok(); };
+$("filtry-wyczysc").onclick = () => { if (g.rodzaj) { g.rodzaj = ""; try { localStorage.setItem("kat_g_rodzaj", ""); } catch (e) { /* bez pamięci */ } rysujRodzaje(); } g.aparat = null; g.pora = ""; g.autor = ""; aut.rysuj(); $("filtr-aparat").value = "*"; $("filtr-pora").value = ""; $("filtry-menu").hidden = true; przeladujWidok(); };
 
 // ---------- 🔀 serie: lista stosów ----------
 async function rysujSerie() {

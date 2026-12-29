@@ -5,6 +5,7 @@ Bez kopiowania, przenoszenia do biblioteki i bez drzewa."""
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 
 from . import duplikaty, kategorie, odzyskane
@@ -132,6 +133,47 @@ def odlozone(korzenie: list[str]) -> dict:
     _PAMIEC_ODLOZONYCH.clear()
     _PAMIEC_ODLOZONYCH[klucz] = (time.time(), wynik)
     return wynik
+
+
+def dawne_korzenie(db: sqlite3.Connection, znane: list[str]) -> list[str]:
+    """Foldery spoza obecnych źródeł, do których program kiedyś coś odłożył. Źródło można usunąć z projektu, a jego „Odłożone” zostaje:
+    licznik je liczył, okno kosza nie pokazywało, więc kosz był „pełny, a pusty”."""
+    duplikaty.przygotuj(db)
+    wynik, byly = [], {os.path.normcase(os.path.normpath(k)) for k in znane}
+    for (d,) in db.execute("SELECT DISTINCT substr(do_, 1, instr(do_, ?) - 1) FROM operacje WHERE cofnieta = 0 AND instr(do_, ?) > 0", (f"{os.sep}{duplikaty.FOLDER_ODLOZONE}{os.sep}",) * 2):
+        d = d + os.sep if re.fullmatch(r"[A-Za-z]:", d or "") else d
+        if d and os.path.normcase(os.path.normpath(d)) not in byly:
+            byly.add(os.path.normcase(os.path.normpath(d)))
+            wynik.append(d)
+    return wynik
+
+
+def uzgodnij(db: sqlite3.Connection) -> int:
+    """Wpisy o plikach, których nie ma już w „Odłożone” (usunięte Eksploratorem albo opróżnione w innym projekcie), znikają z licznika.
+    Dysk odłączony albo bez odpowiedzi: nic nie ruszamy. Zwraca liczbę zdjętych wpisów."""
+    duplikaty.przygotuj(db)
+    foldery: dict[str, list[tuple[int, str]]] = {}
+    for id_, do_ in db.execute("SELECT id, do_ FROM operacje WHERE cofnieta = 0"):
+        i = do_.find(f"{os.sep}{duplikaty.FOLDER_ODLOZONE}{os.sep}")
+        if i >= 0:
+            foldery.setdefault(os.path.dirname(do_), []).append((id_, do_))
+    zniknely: list[int] = []
+    for f, wpisy in foldery.items():
+        korzen = wpisy[0][1][:wpisy[0][1].find(f"{os.sep}{duplikaty.FOLDER_ODLOZONE}{os.sep}")] + os.sep
+        try:
+            with os.scandir(f) as it:
+                sa = {os.path.normcase(e.name) for e in it}
+        except (FileNotFoundError, NotADirectoryError):
+            if not os.path.isdir(korzen):
+                continue
+            sa = set()
+        except OSError:
+            continue
+        zniknely += [i for i, d in wpisy if os.path.normcase(os.path.basename(d)) not in sa]
+    if zniknely:
+        db.executemany("DELETE FROM operacje WHERE id = ?", [(i,) for i in zniknely])
+        db.commit()
+    return len(zniknely)
 
 
 def usun_odlozone(db: sqlite3.Connection, korzenie: list[str], kategorie_: list[str] | None = None,

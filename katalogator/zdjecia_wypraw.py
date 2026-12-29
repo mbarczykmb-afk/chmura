@@ -28,7 +28,7 @@ _bez_korzenia: dict = {}  # nieistniejący folder nadrzędny → kiedy; wszystko
 FOLDER_WAZNY_S = 1800
 _nowe_miejsca: dict = {}  # przeniesiona biblioteka: stary początek ścieżki → nowy (sprawdzony na prawdziwym pliku)
 UDZIALY = ("photo", "photos", "foto", "zdjecia", "zdjęcia")   # typowe nazwy udziałów ze zdjęciami na serwerach domowych (Synology: photo)
-PROB_SZUKANIA = 12
+PROB_SZUKANIA = 20       # folderów na każdy dysk: stare foldery z C:\ nie zużywają prób dla biblioteki z innego dysku
 DOBRE_BAJTY = 250_000     # mniejsze pliki to zwykle miniatury z internetu i komunikatorów: na okładce są rozmyte
 
 
@@ -125,14 +125,14 @@ def _mozliwe_adresy(sc: str, korzenie: list[str]):
 
 def _szukaj_biblioteki(brakujace: list[str], korzenie: list[str], plik: str | None = None) -> None:
     """Kilka brakujących plików z różnych folderów wystarczy, żeby trafić na przeniesioną bibliotekę. Tylko odczyt."""
-    proby, foldery = 0, set()
+    proby, foldery = Counter(), set()
     for sc in brakujace:
         f = re.sub(r"[\\/][^\\/]*$", "", sc)
-        if f in foldery or nowy_adres(sc):
+        d = _dysk(sc)
+        if f in foldery or proby[d] >= PROB_SZUKANIA or nowy_adres(sc):
             continue
         foldery.add(f)
-        if (proby := proby + 1) > PROB_SZUKANIA:
-            break
+        proby[d] += 1
         for stary, nowy in _mozliwe_adresy(sc, korzenie):
             if os.path.isfile(nowy + sc[len(stary):]):
                 _nowe_miejsca[stary] = nowy
@@ -140,6 +140,13 @@ def _szukaj_biblioteki(brakujace: list[str], korzenie: list[str], plik: str | No
                 if plik:
                     plik_json.zapisz(plik, _nowe_miejsca)
                 break
+    if proby:
+        LOG.info("Zdjęcia wypraw: szukanie przeniesionej biblioteki, sprawdzone foldery %s, znane nowe miejsca %s", dict(proby), _nowe_miejsca or "brak")
+
+
+def stan_sprawdzania() -> str:
+    """Do raportu: czy sprawdzanie plików wypraw po starcie już się skończyło."""
+    return "jeszcze nie zaczęte" if not _indeks.get("znak") else "sprawdzone" if _indeks.get("sprawdzone") else "trwa"
 
 
 def nowe_korzenie() -> list[str]:

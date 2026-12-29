@@ -57,10 +57,7 @@ function initMap() {
   });
 
   // 2. Esri World Imagery (HD Satellite Aerial View)
-  const esriSatellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-    attribution: 'Tiles &copy; Esri &mdash; Source: Esri, i-cubed, USDA, USGS, AEX, GeoEye, Getmapping, Aerogrid, IGN, IGP, UPR-EGP, and the GIS User Community',
-    maxZoom: 19
-  });
+  const esriSatellite = L.satelita();
 
   // 3. OpenTopoMap - topographic mountain & levada map
   const osmTopo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
@@ -100,7 +97,7 @@ function initCatalogMap() {
   const osm = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
   L.control.layers({
     'Mapa': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: osm, maxZoom: 19, className: 'kafle-osm' }).addTo(catalogMap),   // w ciemnym motywie przyciemnia ją nowe.css
-    'Satelita': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Tiles &copy; Esri', maxZoom: 19 }),
+    'Satelita': L.satelita(),
     'Góry i szlaki': L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { attribution: osm + ', SRTM &copy; OpenTopoMap (CC-BY-SA)', maxZoom: 17 }) }, null, { position: 'topright' }).addTo(catalogMap);
 
   if (window.ResizeObserver) {

@@ -33,6 +33,7 @@ from . import autorzy, bez_gps, dodatki, madera, odzyskane, plik_json, podroze, 
 from .logi import LOG
 
 UI = Path(__file__).parent / "ui"
+START = time.time()
 BEZ_PINGU_ZAMKNIJ_PO = 150  # s; przeglądarka spowalnia timery w zminimalizowanym oknie
 
 
@@ -859,7 +860,7 @@ class Stan:
         cel = self.ustawienia.get("cel")
         if cel and os.path.isdir(cel) and not any(dyski.zawiera(z, cel) for z in k):
             k.append(cel)
-        return k
+        return k + self.z_db(lambda db: sprzatanie.dawne_korzenie(db, k))
 
     def kosz_w_celu(self) -> str | None:
         """Porządkowanie z miejscem docelowym: wszystko, co odkładasz, trafia do <cel>/Odłożone (jeden kosz)."""
@@ -1637,7 +1638,9 @@ class Stan:
             wt = zapytania_w_toku()
             w += ["=== Okno czeka na (dłużej niż 2 s) ==="] + (wt or ["nic — wszystkie zapytania szybkie"])
             w += [f"Podsumowania: {'liczę' if self._licze_podsumowania.locked() else 'gotowe'} · "
-                  f"przeglądarka: {'skanuje' if self.przegladarka.stan.get('trwa') else 'spokój'}", ""]
+                  f"przeglądarka: {'skanuje' if self.przegladarka.stan.get('trwa') else 'spokój'}",
+                  f"Program działa od {round((time.time() - START) / 60, 1)} min · pliki wypraw: {zdjecia_wypraw.stan_sprawdzania()} · "
+                  f"autorzy zdjęć: {'liczę' if autorzy._stan['trwa'] else 'gotowe'} · wyprawy: {'sprawdzam' if self._samo.locked() else 'spokój'}", ""]
             st = self.stan()
             w.append("=== Stan ===")
             for k in ("skan", "dup"):  # „trwa” — żeby „Folder 2 z 2” nie wyglądał na zawieszony stan
@@ -2040,8 +2043,12 @@ def _handler(stan: Stan, token: str, zamknij):
                 return self._wyslij({"pliki": stan.z_db(sprzatanie.lista_smieci)})
             if u.path == "/api/odlozone":
                 # licznik i pilot: z bazy (natychmiast); okno kosza: ?pelne=1 — policzone na dysku
-                w = sprzatanie.odlozone(stan.korzenie_kosza()) if q.get("pelne") == ["1"] \
-                    else stan.z_db(sprzatanie.odlozone_z_bazy)
+                if q.get("pelne") == ["1"]:
+                    if not stan.zajety() and (n := stan.z_db(sprzatanie.uzgodnij)):
+                        LOG.info("Kosz: %s wpisów o plikach, których nie ma już w Odłożone, zdjętych z licznika", n)
+                    w = dict(sprzatanie.odlozone(stan.korzenie_kosza()))
+                else:
+                    w = stan.z_db(sprzatanie.odlozone_z_bazy)
                 cel = stan.kosz_w_celu()
                 if cel:  # kosz w miejscu docelowym — z tego samego dysku; ile jeszcze leży w źródłach na tym dysku
                     w["docelowy"] = os.path.join(cel, duplikaty.FOLDER_ODLOZONE)

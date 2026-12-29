@@ -95,7 +95,7 @@ function znaczki(s) {
 const mapa = L.map("mapa", {zoomControl: true, preferCanvas: true});
 const podklad = {"Topograficzna": L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {maxZoom: 17, attribution: "© OpenStreetMap, SRTM · OpenTopoMap (CC-BY-SA)"}),
   "Zwykła": L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19, attribution: "© OpenStreetMap"}),
-  "Satelita": L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {maxZoom: 18, attribution: "© Esri"})};
+  "Satelita": L.satelita({maxZoom: 18})};
 podklad["Topograficzna"].addTo(mapa); L.control.layers(podklad, null, {position: "topright"}).addTo(mapa);
 const WYSPA = MADERA ? [[32.62, -17.27], [32.88, -16.65]] : [[39.28, 2.34], [39.95, 3.46]]; mapa.fitBounds(WYSPA);
 let warstwa = L.layerGroup().addTo(mapa);
@@ -224,7 +224,7 @@ function mapaZdjec() {
   const z = st.d.zdjecia, lata = [...new Set(z.map(x => x[4].slice(0, 4)))].filter(Boolean).sort().reverse(), w = z.filter(x => !st.filtr || x[4].startsWith(st.filtr));
   lewy.replaceChildren(filtry([["", "Wszystkie"], ...lata.map(r => [r, r])], mapaZdjec), el("div", {className: "stan"}, el("span", {textContent: lp(w.length, "zdjęcie", "zdjęcia", "zdjęć") + " z lokalizacją"})),
     w.length ? miniatury(w.slice(0, 300)) : el("div", {className: "pusto", textContent: "Nie ma jeszcze zdjęć z tej wyspy w Przeglądarce."}));
-  const g = L.markerClusterGroup({maxClusterRadius: 45, chunkedLoading: true});
+  const g = L.klikGrupy(L.markerClusterGroup({maxClusterRadius: 45, chunkedLoading: true}), mapa);
   g.addLayers(w.map(x => L.marker([x[1], x[2]], {icon: L.divIcon({className: "", html: '<div class="pin" style="--kolor:var(--akcent2);width:14px;height:14px"></div>', iconSize: [14, 14]})}).bindPopup(() => el("img", {src: mini(x), onclick: () => podglad(duze(x), x)}), {minWidth: 200})));
   rysujMape([g]); if (w.length) mapa.fitBounds(g.getBounds().pad(.05));
 }

@@ -129,7 +129,7 @@ $("odz-szukaj").onclick = async () => {
   n += grupa("💾 Kopia zapasowa Katalogatora", w.kopia, "Pliki, których nie ma już w bibliotece — kopia niczego nie kasuje (przywracam kopiując; w kopii zostają)." +
              (w.kopia_przerwane ? " (pokazuję pierwsze znalezione — zawęź nazwą albo rodzajem)" : ""),
              (x, el) => [przywrocBtn(x, el, "↺ Przywróć"), pokaz(x)]);
-  n += grupa("🗑 Kosz programu (Odłożone)", w.kosz_programu, "Pliki odłożone w Katalogatorze — przywracasz w 🗑 Koszu (przycisk w nagłówku).",
+  n += grupa("🗑 Kosz programu (Odłożone)", w.kosz_programu, "Pliki odłożone w Katalogatorze — przywracasz w 🗑 Koszu (menu po lewej).",
              x => [odzPrzycisk("🗑 Kosz", () => { $("okno-odzysk").hidden = true; $("kosz-btn").click(); }), pokaz(x)], true);
   if (!n) l.append(odzEl("div", {className: "uwaga", textContent: "W koszach Windows" + (odz.info.kopia ? " i w kopii zapasowej" : "") + " nic takiego nie ma — użyj głębokiego szukania niżej (punkt 3): przeszuka sam dysk, także po opróżnieniu kosza."}));
   if (!odz.info.kopia) l.append(odzEl("div", {className: "info", textContent: "💡 Na przyszłość: ⚙ Ustawienia → 💾 Kopia zapasowa — wtedy usunięte zdjęcia zawsze znajdą się tutaj, nawet po latach."}));

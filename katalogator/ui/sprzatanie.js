@@ -194,11 +194,18 @@ async function odswiezKosz() {
   if (odswiezKosz.trwa) return;  // jeden odczyt naraz (foldery Odłożone na dysku sieciowym)
   odswiezKosz.trwa = true;
   try { koszStan = await api("/api/odlozone"); } catch (e) { return; } finally { odswiezKosz.trwa = false; }
+  koszLicznik();
+  if (koszStan.plikow && !odswiezKosz.sprawdzony) {   // raz po starcie: liczba z historii operacji porównana z tym, co naprawdę leży na dysku
+    odswiezKosz.sprawdzony = true;
+    setTimeout(async () => { try { koszStan = await api("/api/odlozone?pelne=1"); koszLicznik(); if (!$("okno-kosz").hidden) rysujKosz(); } catch (e) { /* zostaje szybki licznik */ } }, 12000);
+  }
+  if (!$("okno-kosz").hidden) rysujKosz();
+}
+function koszLicznik() {
   const n = koszStan.plikow;
-  $("kosz-licz").hidden = !n; $("kosz-licz").textContent = n > 999 ? "999+" : n;
+  $("kosz-licz").hidden = !n; $("kosz-licz").textContent = n > 999 ? `${Math.floor(n / 1000)} tys.` : n;
   $("kosz-btn").title = n ? `Kosz: ${plikow(n)} (${rozmiar(koszStan.bajty)}) w folderach Odłożone — przywróć albo opróżnij`
                           : "Kosz jest pusty";
-  if (!$("okno-kosz").hidden) rysujKosz();
 }
 function rysujKosz() {
   const l = $("kosz-lista"); l.replaceChildren();
@@ -243,7 +250,7 @@ function rysujKosz() {
 }
 $("kosz-btn").onclick = async () => {  // okno kosza: najpierw szybki licznik, potem dokładnie z dysku
   $("okno-kosz").hidden = false; rysujKosz();
-  try { koszStan = await api("/api/odlozone?pelne=1"); } catch (e) { /* zostaje szybki */ }
+  try { koszStan = await api("/api/odlozone?pelne=1"); koszLicznik(); } catch (e) { /* zostaje szybki */ }
   rysujKosz();
 };
 $("kosz-zamknij").onclick = () => { $("okno-kosz").hidden = true; };

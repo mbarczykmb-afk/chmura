@@ -110,7 +110,7 @@ kosz programu, kopia zapasowa, a na końcu cały dysk / pendrive (Windows File R
 </ul>`},
 
   {id: "telefon", ik: "📱", tyt: "Telefon", tresc: `
-<p>Przycisk 📱 w nagłówku: kod QR + PIN. Telefon w tej samej sieci Wi-Fi (albo przez Tailscale — z każdego miejsca)
+<p>„Telefon i iPad” w menu po lewej: kod QR + PIN. Telefon w tej samej sieci Wi-Fi (albo przez Tailscale — z każdego miejsca)
 widzi postęp prac, może uruchamiać kroki projektu i przeglądać bibliotekę. Ukryte albumy (np. „Praca”) na telefonie
 się nie pokazują. Działa, dopóki Katalogator jest otwarty.</p>`},
 

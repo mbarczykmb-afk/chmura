@@ -634,7 +634,7 @@ function warstwyMapy(mapa, blad) {
   const osm = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
   const w = {
     "Mapa": L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19, attribution: osm}),
-    "Satelita": L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {maxZoom: 19, attribution: "Tiles &copy; Esri"}),
+    "Satelita": L.satelita(),
     "Góry i szlaki": L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {maxZoom: 19, maxNativeZoom: 17, attribution: osm + ", SRTM &copy; OpenTopoMap (CC-BY-SA)"}),
   };
   let wybor = "Mapa"; try { wybor = localStorage.getItem("rodzaj-mapy") || wybor; } catch (e) { /* bez pamięci */ }
@@ -655,7 +655,7 @@ async function pokazMape() {
   const r = await api("/api/g/mapa");
   g.punkty = r.punkty;
   if (g.klaster) g.mapa.removeLayer(g.klaster);
-  g.klaster = L.markerClusterGroup({chunkedLoading: true, maxClusterRadius: 50, showCoverageOnHover: false});
+  g.klaster = L.klikGrupy(L.markerClusterGroup({chunkedLoading: true, maxClusterRadius: 50, showCoverageOnHover: false}), g.mapa);
   const markery = g.punkty.map(([id, lat, lon, film]) => {
     const m = L.marker([lat, lon], {title: film ? "film" : "zdjęcie", draggable: MOZE_USUWAC, autoPan: true});
     m.on("click", () => otworzPinezke(m, id, film));
@@ -821,6 +821,7 @@ g.rodzaj = (() => { try { return localStorage.getItem("kat_g_rodzaj") || ""; } c
 function rysujRodzaje() {
   document.querySelectorAll("#rodzaje button").forEach(b => b.classList.toggle("akt", b.dataset.r === g.rodzaj));
   $("rodzaj-sel").value = g.rodzaj;
+  if (window.odswiezZnakFiltrow) odswiezZnakFiltrow();
 }
 $("rodzaje").onclick = e => { const b = e.target.closest("button"); if (b) ustawRodzaj(b.dataset.r); };
 $("rodzaj-sel").onchange = () => ustawRodzaj($("rodzaj-sel").value);
@@ -877,6 +878,8 @@ function uklad() {  // co widać: oś czasu (wykres, miesiące), wyniki/kolekcja
   $("w-foldery").classList.toggle("akt", w === "foldery");
   $("w-serie").classList.toggle("akt", w === "serie");
   $("w-gps").classList.toggle("akt", w === "gps");
+  $("wiecej-btn").classList.toggle("akt", w === "serie" || w === "gps");
+  $("wiecej-t").textContent = w === "serie" ? "Serie" : w === "gps" ? "Bez GPS" : "Więcej";
   $("drzewo").hidden = w !== "foldery"; document.body.classList.toggle("foldery", w === "foldery");
   $("os").hidden = w === "mapa"; $("lata").hidden = !os; $("miesiace").hidden = !os; tip(null);
   $("wykres").hidden = !os || !$("wykres").childElementCount || !naglowek.wykres;
@@ -901,6 +904,10 @@ function pokazWyniki(zrodlo) {  // wyniki szukania, ulubione, album, tego dnia �
   $("siatka").innerHTML = '<div class="pusto">Szukam…</div>';
   uklad(); wczytajPliki().catch(e => { $("siatka").innerHTML = `<div class="pusto">${e.message}</div>`; });
 }
+$("wiecej-btn").onclick = e => { e.stopPropagation(); $("wiecej-menu").hidden = !$("wiecej-menu").hidden; $("menu").hidden = true; };
+$("wiecej-menu").onclick = () => { $("wiecej-menu").hidden = true; };
+document.addEventListener("click", e => { if (!e.target.closest("#wiecej-w")) $("wiecej-menu").hidden = true; });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && (!$("wiecej-menu").hidden || !$("menu").hidden || !$("filtry-menu").hidden)) { $("wiecej-menu").hidden = $("menu").hidden = $("filtry-menu").hidden = true; e.stopPropagation(); } }, true);
 $("w-os").onclick = () => widok("os");
 $("w-mapa").onclick = () => widok("mapa");
 $("w-kolekcje").onclick = () => widok("kolekcje");

@@ -90,3 +90,21 @@ def test_odznaczony_folder_znika_z_listy_po_skanie(tmp_path):
     assert skan(a, b) == ["a.jpg", "b.jpg"]
     assert skan(b) == ["b.jpg"] and "zniknęło 1 plików" in stan.skan["komunikat"]
     assert (a / "a.jpg").exists()  # na dysku nic się nie zmienia
+
+
+def test_kosz_nie_liczy_plikow_ktorych_juz_nie_ma(tmp_path):
+    k = _dysk(tmp_path)
+    db = skaner.otworz_baze(tmp_path / "k.db")
+    skaner.skanuj(str(k), db, wypisz=lambda *_: None)
+    duplikaty.odloz(db, [p["id"] for p in sprzatanie.lista_smieci(db)], "smieci")
+    assert sprzatanie.odlozone_z_bazy(db)["plikow"] == 3
+    # źródło usunięte z projektu: kosz dalej wie, gdzie leżą pliki
+    assert [os.path.normcase(x) for x in sprzatanie.dawne_korzenie(db, [])] == [os.path.normcase(str(k))]
+    assert sprzatanie.dawne_korzenie(db, [str(k)]) == []
+    # plik usunięty poza programem znika z licznika, reszta zostaje
+    w = [d for (d,) in db.execute("SELECT do_ FROM operacje WHERE cofnieta = 0")]
+    os.remove(w[0])
+    assert sprzatanie.uzgodnij(db) == 1 and sprzatanie.odlozone_z_bazy(db)["plikow"] == 2
+    # odłączony dysk: niczego nie zapominamy
+    os.rename(k, tmp_path / "odlaczony")
+    assert sprzatanie.uzgodnij(db) == 0 and sprzatanie.odlozone_z_bazy(db)["plikow"] == 2

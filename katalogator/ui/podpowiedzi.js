@@ -81,6 +81,9 @@
     const w = dymek.offsetWidth, h = dymek.offsetHeight;
     let top = r.bottom + 8;
     if (top + h > innerHeight - 6) top = Math.max(6, r.top - h - 8);  // nad elementem, gdy brak miejsca pod
+    if (innerWidth > 760 && el.closest("#bok")) {
+      dymek.style.left = document.getElementById("bok").getBoundingClientRect().right + 8 + "px"; dymek.style.top = Math.max(6, Math.min(innerHeight - h - 6, r.top)) + "px"; return;
+    }
     const left = Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width / 2 - w / 2));
     dymek.style.left = left + "px"; dymek.style.top = top + "px";
   }

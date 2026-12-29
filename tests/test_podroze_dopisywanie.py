@@ -510,3 +510,23 @@ def test_tysiace_brakujacych_folderow_nie_zatrzymuja_programu(tmp_path, monkeypa
     t0 = time.time()
     assert all(zdjecia_wypraw.stan_pliku(f"Z:\\U\\{i % 5000}\\p{i % 7}\\{i}.jpg", True) == "brak" for i in range(60000))
     assert zdjecia_wypraw.stan_pliku("Z:\\U\\50001\\a.jpg", True) == "jest" and time.time() - t0 < 5      # podobna nazwa to inny folder
+
+
+def test_stare_foldery_z_innego_dysku_nie_zuzywaja_prob(monkeypatch):
+    """Raport 1.72.3: 94 wpisy z C: były najstarsze i zużyły wszystkie próby, zanim doszło do biblioteki z Z:."""
+    monkeypatch.setattr(zdjecia_wypraw, "_nowe_miejsca", {})
+    cel = "\\\\nas\\photo\\Uporządkowane\\Zdjęcia\\Czerwiec\\a.jpg"
+    monkeypatch.setattr(zdjecia_wypraw.os.path, "isfile", lambda p: p == cel)
+    zdjecia_wypraw._szukaj_biblioteki([f"C:\\Users\\X\\Nowy folder ({i})\\{i}.jpg" for i in range(90)] + ["Z:\\Uporządkowane\\Zdjęcia\\Czerwiec\\a.jpg"],
+                                      ["U:\\Uporządkowane", "\\\\nas\\homes\\ala\\Photos"])
+    assert zdjecia_wypraw.nowy_adres("Z:\\Uporządkowane\\Zdjęcia\\2021\\b.jpg") == "\\\\nas\\photo\\Uporządkowane\\Zdjęcia\\2021\\b.jpg"
+
+
+def test_raport_mowi_czy_praca_w_tle_sie_skonczyla(tmp_path):
+    from katalogator import aplikacja
+    srv, _u, s = aplikacja.uruchom_serwer(tmp_path / "dane")
+    try:
+        t = s.raport_diagnostyczny()
+        assert "Program działa od" in t and "pliki wypraw:" in t
+    finally:
+        srv.server_close()

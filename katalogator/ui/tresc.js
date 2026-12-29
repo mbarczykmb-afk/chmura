@@ -5,7 +5,7 @@
   const pole = document.getElementById("szukaj");
   if (!pole) return;
   const btn = document.createElement("button");
-  btn.id = "tresc-btn"; btn.type = "button"; btn.textContent = "🧠"; btn.className = "maly";
+  btn.id = "tresc-btn"; btn.type = "button"; btn.innerHTML = '<i class="ikl" data-ik="auto"></i>'; btn.setAttribute("aria-label", "Szukanie po treści zdjęcia");
   btn.title = "Szukanie po treści zdjęcia (np. „plaża”, „pies”, „tort”) — działa w całości na tym komputerze";
   pole.after(btn);
   const okno = document.createElement("div");
