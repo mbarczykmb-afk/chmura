@@ -31,6 +31,7 @@ PROMIEN_KM = 100.0     # dalej niż tyle od domu = poza domem
 LUKA_DNI = 2.5         # przerwa między zdarzeniami „poza domem” kończąca wyprawę
 MIN_ZDARZEN = 5        # krótszy pobyt bez lotu to nie wyprawa
 OKOLICA_DOMU_KM = 15.0  # miejscowości tak blisko domu nie nazywają wyprawy
+NOC_W_DOMU_H = 8        # powrót do domu na co najmniej tyle godzin to koniec wyprawy, nawet gdy nazajutrz jest następna
 OSM_MAKS = 400         # najwyżej tyle nowych zapytań do OpenStreetMap w jednym uruchomieniu (reszta przy następnym)
 MIESIACE = ["styczeń", "luty", "marzec", "kwiecień", "maj", "czerwiec", "lipiec", "sierpień", "wrzesień",
             "październik", "listopad", "grudzień"]
@@ -182,6 +183,40 @@ def wykryj_dom(zd: list[dict]):
     return (sum(e["lat"] for e in w) / len(w), sum(e["lon"] for e in w) / len(w))
 
 
+def _koniec_zd(e: dict, poczatek: bool = False):
+    """Położenie na początku / końcu zdarzenia: miejsce ma jedno, przejazd dwa."""
+    if e.get("type") == "place":
+        return wsp({"latitude": e["lat"], "longitude": e["lon"]}) if e.get("lat") is not None and e.get("lon") is not None else None
+    c = e.get("startCoords" if poczatek else "endCoords")
+    try:
+        return (float(c["lat"]), float(c["lon"])) if isinstance(c, dict) else (float(c[0]), float(c[1])) if c else None
+    except (KeyError, TypeError, ValueError, IndexError):
+        return None
+
+
+def podziel_domem(g: list[dict], dom, pobyty=(), min_czesc: int = 3) -> list[list[dict]]:
+    """Dwa wyjazdy z nocą w domu pomiędzy (Zakopane, dom, Opoczno) to dwie wyprawy. Dowodem powrotu jest przejazd kończący się albo
+    zaczynający pod domem lub wizyta w domu (`pobyty`: początek, koniec). Części po parę zdarzeń zostają razem, żeby nic nie zniknęło."""
+    def w_domu(p) -> bool:
+        return p is not None and odl_km(dom, p) <= OKOLICA_DOMU_KM
+
+    def godzin(a, b) -> float:
+        try:
+            return (b - a).total_seconds() / 3600 if a and b else 0.0
+        except TypeError:      # jedna godzina ze strefą, druga bez
+            return (b.replace(tzinfo=None) - a.replace(tzinfo=None)).total_seconds() / 3600
+    czesci, od = [], 0
+    for i in range(1, len(g)):
+        a, b = _czas(g[i - 1].get("endTime") or g[i - 1].get("startTime")), _czas(g[i].get("startTime"))
+        if godzin(a, b) < NOC_W_DOMU_H:
+            continue
+        if (w_domu(_koniec_zd(g[i - 1])) or w_domu(_koniec_zd(g[i], True)) or any(godzin(a, k) > 0 and godzin(p, b) > 0 for p, k in pobyty)) \
+                and i - od >= min_czesc and len(g) - i >= min_czesc:
+            czesci.append(g[od:i])
+            od = i
+    return [*czesci, g[od:]]
+
+
 def wyprawy_z_zdarzen(zd: list[dict], dom, promien_km: float = PROMIEN_KM, min_zdarzen: int = MIN_ZDARZEN) -> list[list[dict]]:
     for e in zd:
         if e["type"] == "place":
@@ -191,10 +226,12 @@ def wyprawy_z_zdarzen(zd: list[dict], dom, promien_km: float = PROMIEN_KM, min_z
     daleko = sorted((e for e in zd if e["dom_km"] > promien_km or e.get("activityType") == "FLYING"),
                     key=lambda e: e["startTime"])
     wyprawy, biezaca = [], []
+    pobyty = [(p, k) for e in zd if e["type"] == "place" and e["dom_km"] <= OKOLICA_DOMU_KM and (p := _czas(e["startTime"])) and (k := _czas(e.get("endTime") or e["startTime"]))]
 
     def zamknij():
         if biezaca and (len(biezaca) >= min_zdarzen or any(x.get("activityType") == "FLYING" for x in biezaca)):
-            wyprawy.append(list(biezaca))
+            a, b = biezaca[0]["startTime"][:10], biezaca[-1]["startTime"][:10]
+            wyprawy.extend(podziel_domem(biezaca, dom, [(p, k) for p, k in pobyty if a <= p.date().isoformat() <= b or a <= k.date().isoformat() <= b]))
     for e in daleko:
         if biezaca:
             a, b = _czas(biezaca[-1]["startTime"]), _czas(e["startTime"])
@@ -771,6 +808,109 @@ def nazwij_miejsca(t: dict) -> int:
         t["highlights"] = [m for m, _ in l.most_common(8)]
         t["placesCount"] = max(int(t.get("placesCount") or 0), len(l))
     return n
+
+
+def rozdziel_domem(katalog, zdjecia=(), plik: str = "") -> list[str]:
+    """Zapisane wyprawy, które łączą dwa wyjazdy z powrotem do domu pomiędzy, stają się dwiema. Nazwanych przez Ciebie, dodanych ręcznie
+    i wycieczek z biura nie ruszamy. Zwraca opisy rozdzielonych."""
+    d = podroze.folder_danych(katalog)
+    opis: list[str] = []
+    with podroze._blokada:
+        dane = plik_json.czytaj(d / "sample-trips.json") or {}
+        dm = dane.get("dom") if isinstance(dane, dict) else None
+        if not isinstance(dm, dict) or podroze._import["trwa"]:
+            return []
+        dom, wynik = (dm["lat"], dm["lon"]), []
+        # wizyty w domu z osi czasu i zdjęcia zrobione w domu: przejazd bywa zapisany tak, że nie kończy się pod samym domem
+        pobyty = [(str(z[0]), str(z[0])) for z in zdjecia if z[1] is not None and z[2] is not None and odl_km(dom, (z[1], z[2])) <= OKOLICA_DOMU_KM]
+        try:
+            pobyty += [(e["startTime"], e.get("endTime") or e["startTime"]) for e in (zdarzenia(wczytaj(plik)) if plik else []) if e["type"] == "place" and odl_km(dom, (e["lat"], e["lon"])) <= OKOLICA_DOMU_KM]
+        except (ValueError, OSError, zipfile.BadZipFile, KeyError, TypeError, AttributeError):
+            LOG.info("Wyprawy: podział bez pliku osi czasu")
+        for t in dane.get("trips") or []:
+            try:
+                cz = [] if not isinstance(t, dict) or t.get("wlasnyTytul") or t.get("itakaDetails") or t.get("zrodlo") == "recznie" else _czesci_wyprawy(t, dom, pobyty)
+            except Exception:  # noqa: BLE001 — jedna dziwna wyprawa zostaje, jaka jest
+                LOG.exception("Wyprawy: podział")
+                cz = []
+            wynik += cz or [t]
+            if cz:
+                opis.append(f"{t.get('title')} → {', '.join(c['title'] for c in cz)}")
+        if opis:
+            shutil.copyfile(d / "sample-trips.json", d / "sample-trips.json.poprzedni")
+            wynik.sort(key=lambda t: str(t.get("startDate") if isinstance(t, dict) else ""), reverse=True)
+            plik_json.zapisz(d / "sample-trips.json", {**dane, "trips": wynik, "totalTrips": len(wynik)}, 1)
+            LOG.info("Wyprawy rozdzielone (powrót do domu w środku): %s", "; ".join(opis))
+    if opis:
+        podroze._licznik.clear()
+        from . import slady
+        slady.zloz(katalog)
+    return opis
+
+
+def _czesci_wyprawy(t: dict, dom, pobyty=()) -> list[dict]:
+    zd = sorted(((e, i) for i, x in enumerate(t.get("days") or []) for e in x.get("events") or [] if e.get("startTime")), key=lambda p: str(p[0]["startTime"]))
+    a, b = _dni(t)
+    w_czasie = [(_czas(p), _czas(k)) for p, k in pobyty if a <= p[:10] <= b or a <= k[:10] <= b]
+    grupy = podziel_domem([e for e, _ in zd], dom, [(p, k) for p, k in w_czasie if p and k])
+    # każda część musi naprawdę być wyjazdem, a nie dniem spędzonym pod domem
+    if len(grupy) < 2 or not all(any((p := _koniec_zd(e)) and odl_km(dom, p) > 50 for e in g if e["type"] == "place") for g in grupy):
+        return []
+    gdzie = {id(e): n for n, g in enumerate(grupy) for e in g}
+    poczatki = [str(g[0]["startTime"])[:19] for g in grupy]
+
+    def czesc(data) -> int:      # zdjęcie, rezerwacja: ostatnia część, która już się zaczęła
+        return max((n for n, p in enumerate(poczatki) if p[:len(str(data)[:19])] <= str(data)[:19]), default=0) if data else 0
+    wynik = []
+    for n, g in enumerate(grupy):
+        dni = []
+        for x in t["days"]:
+            ev = [e for e in x.get("events") or [] if gdzie.get(id(e), 0) == n]
+            if not ev:
+                continue
+            caly = len(ev) == len(x.get("events") or [])
+            k = {**x, "events": ev, "dayNumber": len(dni) + 1, "title": f"Dzień {len(dni) + 1}: {x.get('date')}"}
+            if not caly:       # powrót i następny wyjazd tego samego dnia
+                k["path"] = [[e["lat"], e["lon"]] if e["type"] == "place" else list(p) for e in ev for p in ([_koniec_zd(e, True), _koniec_zd(e)] if e["type"] != "place" else [1]) if p]
+                m = [float(e.get("distanceMeters") or 0) / 1000 * bool(re.search(w, str(e.get("activityType") or ""))) for w in ("WALK|HIKE", "VEHICLE|CAR") for e in ev]
+                k["walkDistanceKm"], k["driveDistanceKm"] = round(sum(m[:len(ev)]), 1), round(sum(m[len(ev):]), 1)
+            dni.append(k)
+        a, b = dni[0]["date"], dni[-1]["date"]
+        nazwy = sorted({str(e.get("name") or e.get("placeName") or "") for e in g if e["type"] == "place"} - {"", "Dom"})
+        c = {**t, "id": t["id"] if n == 0 else f"{t['id']}-{n + 1}", "days": dni, "startDate": a, "endDate": b, "dates": f"{a} – {b}",
+             "durationDays": (date.fromisoformat(b) - date.fromisoformat(a)).days + 1, "placesCount": len(nazwy), "highlights": nazwy[:8],
+             "totalKmWalk": round(sum(float(x.get("walkDistanceKm") or 0) for x in dni), 1), "totalKmDrive": round(sum(float(x.get("driveDistanceKm") or 0) for x in dni), 1),
+             "totalKmFlight": round(sum(float(e.get("distanceMeters") or 0) for e in g if e.get("activityType") == "FLYING") / 1000)}
+        c.pop("stats", None)
+        for pole, daty in (("photos", ("timestamp",)), ("bookings", ("pickupDate", "checkInDate", "departureDate", "visitDate", "date"))):
+            if t.get(pole):
+                c[pole] = [p for p in t[pole] if czesc(next((p[k] for k in daty if isinstance(p, dict) and p.get(k)), "")) == n]
+        cel = _glowna_miejscowosc(c)
+        if cel and (n or cel.lower() not in str(t.get("title") or "").lower()) and not (n == 0 and _pasuje(t.get("title"), nazwy, g)):
+            c.update(title=f"{cel} ({MIESIACE[int(a[5:7]) - 1].capitalize()} {a[:4]})", destination=cel, badge=f"{cel} • wyjazd")
+        wynik.append(c)
+    return wynik
+
+
+def _pasuje(tytul, nazwy: list[str], g: list[dict]) -> bool:
+    """Czy dotychczasowa nazwa („Tatry i Zakopane”) opisuje pierwszą część: któreś jej słowo jest w nazwach albo miejscowościach."""
+    slowa = [s for s in re.findall(r"\w{4,}", re.sub(r"\([^()]*\)", "", str(tytul or "").lower())) if s not in MIESIACE]
+    tekst = " ".join([*nazwy, *(str(e.get("city") or "") for e in g)]).lower()
+    return any(s[:max(4, len(s) - 2)] in tekst for s in slowa)
+
+
+def _glowna_miejscowosc(t: dict) -> str:
+    """Miejscowość, w której wyjazd trwał najdłużej."""
+    licz: Counter = Counter()
+    for x in t["days"]:
+        for e in x["events"]:
+            p = _koniec_zd(e) if e["type"] == "place" else None
+            if p and e.get("category") not in ("home", "airport") and e.get("name") != "Dom":
+                naw = re.search(r"\(([^()\d]{3,40})\)\s*$", str(e.get("name") or ""))
+                m = str(e.get("city") or "").strip() or (naw.group(1).strip() if naw else "") or nazwy_swiata.nazwa(*p)[1]
+                licz[re.sub(r"^gmina\s+", "", m, flags=re.I)] += min(14.0, max(0.2, _godz(str(e.get("startTime") or ""), str(e.get("endTime") or ""))))
+    licz.pop("", None)
+    return licz.most_common(1)[0][0] if licz else ""
 
 
 def popraw_tytuly(katalog) -> int:

@@ -1879,6 +1879,8 @@ window.addEventListener('message', (e) => {   // program skończył pobierać ś
   const t = detectedTrips[currentTripIndex], w = document.getElementById('detail-view');
   if (t && w && !w.classList.contains('hidden')) polaczSlady(t).then(ok => { if (ok) renderTripDetail(t); });
 });
+// wyprawa skończyła się przed pierwszą aktywnością w Stravie / Intervals.icu: śladu nie ma skąd wziąć
+const sprzedSladow = (t) => !!window._sladyOd && !!t && (t.endDate || t.startDate).toLocaleDateString('sv') < window._sladyOd;
 const saSlady = (t) => (t && t.days || []).some(d => (d.mountainTracks || []).some(x => (x.polyline || []).length));
 
 function showDetailView(tripIndex) {
@@ -1943,6 +1945,7 @@ let ponowne = 0;
 async function policzZdjecia() {
   try {
     const r = await fetch('api/library-counts'), w = r.ok ? await r.json() : null; if (!w || w.error) return;
+    window._sladyOd = w._slady_od || '';
     if (w._sprawdzam && ponowne++ < 60) setTimeout(policzZdjecia, 15000);   // program sprawdza jeszcze, których plików już nie ma
     detectedTrips.forEach(t => { const x = w[String(t.id)]; if (x) { if (x.n) { t._ile = x.n; if (x.okladka) { t._okladka = x.okladka; t._mini = x.mini; } } if (x.tytul) t.title = x.tytul; t._bezPliku = x.bez_pliku; if (x.brak) { const b = new Set(x.brak); t.photos = (t.photos || []).filter(p => p.fromLibrary || !b.has(String(p.filename || p.name || p.filePath || '').split(/[\\/]/).pop().toLowerCase())); } } });
     updateGlobalStats(); renderCatalogGrid();
@@ -3238,10 +3241,10 @@ function renderGpsTracksOnMap(trip, latlngs) {
 
   if (toggleBtn && toggleText) {
     if (tracks.length === 0) {
-      const pobierz = window.W_OKNIE_PROGRAMU && !saSlady(trip);
+      const przed = !saSlady(trip) && sprzedSladow(trip), pobierz = window.W_OKNIE_PROGRAMU && !saSlady(trip) && !przed;
       toggleBtn.className = 'text-2xs font-bold px-2.5 py-1 rounded-lg border transition flex items-center gap-1.5 bg-slate-900/60 border-slate-800 ' + (pobierz ? 'text-emerald-300' : 'text-slate-500 cursor-not-allowed');
-      toggleText.textContent = pobierz ? 'Pobierz ślady GPS' : 'Ślad GPS: brak w tym dniu';
-      toggleBtn.title = pobierz ? 'Pobiera ślady tej i innych wypraw ze Stravy i Intervals.icu' : 'Brak śladów GPS dla wybranego dnia';
+      toggleText.textContent = przed ? 'Ślad GPS: brak z tego czasu' : pobierz ? 'Pobierz ślady GPS' : 'Ślad GPS: brak w tym dniu';
+      toggleBtn.title = przed ? `Pierwszy zapis na Twoim koncie jest z ${new Date(window._sladyOd + 'T12:00').toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' })}, czyli po tej wyprawie` : pobierz ? 'Pobiera ślady tej i innych wypraw ze Stravy i Intervals.icu' : 'Brak śladów GPS dla wybranego dnia';
     } else if (showGpsTracks) {
       toggleBtn.className = 'text-2xs font-bold px-2.5 py-1 rounded-lg border transition flex items-center gap-1.5 bg-emerald-950/80 border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/90';
       toggleText.textContent = 'Ślad GPS: Włączony';
@@ -3393,6 +3396,7 @@ function clearElevationChartCursor() {
 }
 
 function toggleGpsTracks() {
+  if (sprzedSladow(detectedTrips[currentTripIndex]) && !saSlady(detectedTrips[currentTripIndex])) return showToast(document.getElementById('btn-toggle-gps-tracks').title + '.');
   if (window.W_OKNIE_PROGRAMU && !saSlady(detectedTrips[currentTripIndex])) { window.parent.postMessage({ typ: 'podroze-slady' }, location.origin); return; }
   showGpsTracks = !showGpsTracks;
   const trip = detectedTrips[currentTripIndex];

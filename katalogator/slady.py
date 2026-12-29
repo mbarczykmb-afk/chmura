@@ -636,7 +636,7 @@ def _pobierz(katalog: Path, k: dict, ma_i: bool, ma_s: bool, dni: set | None = N
         txt = f"Gotowe — nowych śladów: {pobrane}, wypraw ze śladami: {n}."
         if not dni:
             _zapisz_json(folder_sladow(katalog) / "ostatnio.json", {"czas": time.time() if not uwagi else time.time() - AUTO_CO_S + 1200, "wyprawy": len(wyprawy),
-                                                                "problem": problem, "komunikat": " ".join(uwagi) if problem else ""})
+                                                                "od": min((a["start"][:10] for a in kandydaci), default="") if not uwagi else pierwszy_zapis(katalog), "problem": problem, "komunikat": " ".join(uwagi) if problem else ""})
         _ustaw(trwa=False, koniec=time.time(), problem=problem, zrobione=len(wybrane), komunikat=txt + (" " + " ".join(uwagi) if uwagi else ""))
     except BladSieci as e:
         if ind:
@@ -664,6 +664,14 @@ AUTO_CO_S = 12 * 3600
 PO_POBRANIU = None      # ustawia aplikacja: ze świeżych śladów mogą powstać nowe wyprawy
 
 
+def pierwszy_zapis(katalog) -> str:
+    """Dzień pierwszej aktywności na koncie (z ostatniego udanego pobrania listy); "" gdy nie wiadomo."""
+    try:
+        return str(json.loads((folder_sladow(katalog) / "ostatnio.json").read_text(encoding="utf-8")).get("od") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
 def pobierz_samo(katalog) -> bool:
     """Przy otwarciu Podróży: nowe ślady najwyżej co 12 godzin albo od razu, gdy doszła wyprawa. Tylko gdy są klucze."""
     k, w = klucze(katalog), _wyprawy(katalog)
@@ -671,7 +679,7 @@ def pobierz_samo(katalog) -> bool:
         return False
     try:
         o = json.loads((folder_sladow(katalog) / "ostatnio.json").read_text(encoding="utf-8"))
-        if time.time() - float(o["czas"]) < AUTO_CO_S and int(o["wyprawy"]) >= len(w):
+        if "od" in o and time.time() - float(o["czas"]) < AUTO_CO_S and int(o["wyprawy"]) >= len(w):
             return False
     except (OSError, ValueError, KeyError, TypeError):
         pass

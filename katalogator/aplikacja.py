@@ -144,7 +144,7 @@ class Stan:
         return zdjecia_wypraw.lista(self, od, do, wyprawa)
 
     def podroze_liczniki(self, ukryte=()) -> dict:
-        w = zdjecia_wypraw.liczniki(self, ukryte)
+        w = {**zdjecia_wypraw.liczniki(self, ukryte), "_slady_od": slady.pierwszy_zapis(self.katalog)}     # wyprawa sprzed pierwszego zapisu nie może mieć śladu
         if not zdjecia_wypraw._indeks.get("sprawdzone"):
             return {**w, "_sprawdzam": True}     # aplikacja zapyta jeszcze raz
         if not ukryte and self._foto_znak != zdjecia_wypraw._indeks.get("znak"):      # wynik dla wszystkich wypraw: do okna i raportu
@@ -201,6 +201,7 @@ class Stan:
                 znak = (plik, os.path.getmtime(plik) if plik else 0, len(z), max((x[0] for x in z), default=""), sl.get("ze_sladem"), time.strftime("%Y-%m-%d"))
                 r.update(plik=plik, zdjec=len(z), ostatnie_zdjecie=max((x[0] for x in z), default="")[:10], sladow=sl.get("ze_sladem", 0), klucze=any((sl.get("klucze") or {}).values()))
                 if znak != self._samo_znak:
+                    krok("podział wypraw", lambda: wyprawy.rozdziel_domem(self.katalog, z, plik))
                     krok("nazwy wypraw", lambda: wyprawy.popraw_tytuly(self.katalog))
                     r["dopisano"] = krok("dopisywanie wypraw", lambda: wyprawy.dodaj_samo(self.katalog, z, plik)) or 0
                     r["zauwazone"] = [x for x in dict.fromkeys(wyprawy.DIAGNOZA) if x[-10:] >= (datetime.date.today() - datetime.timedelta(days=60)).isoformat()][:5]

@@ -174,6 +174,8 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.72.3:** ✈ Dwa wyjazdy z powrotem do domu pomiędzy (np. Zakopane, noc w domu, Opoczno) to teraz dwie wyprawy, także te już zapisane; nazwane przez Ciebie i dodane ręcznie zostają bez zmian. Gdy wyprawa jest starsza niż pierwszy zapis w Stravie, program pisze to wprost zamiast proponować pobieranie śladów.
+
 **1.72.2:** ⚡ Szybszy start: program ustala autorów zdjęć tylko wtedy, gdy przybyły zdjęcia albo zmieniły się ustawienia. ✈ Podróże: okładki wypraw znów pokazują zdjęcia zamiast mapy, biorą zdjęcia z aparatu w pełnej wielkości (koniec rozmytych obrazków), a nieczytelne zastępuje następne. Gdy biblioteka została przeniesiona na inny dysk lub serwer, program sam znajduje brakujące zdjęcia pod nowym adresem.
 
 **1.72.1:** ✈ **Godziny lotów i miejsc w czasie miejscowym**: wylot według zegara na lotnisku startu, przylot według zegara u celu, do tego czas w powietrzu i różnica czasu. Dotyczy wszystkich zapisanych wypraw, planu dnia, mapy i eksportu. Zdjęcia i ślady trafiają do właściwego miejsca także przy innej strefie. Vouchery: program nie wpisuje już zmyślonych godzin, lotnisk, miejsc w samolocie, numerów ani cen, gdy nie ma ich w dokumencie.

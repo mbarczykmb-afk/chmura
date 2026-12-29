@@ -405,3 +405,49 @@ def test_autorzy_bez_zmian_nie_licza_sie_od_nowa(tmp_path):
         assert not autorzy.bez_zmian(s)                                      # zmienione ustawienia
     finally:
         srv.server_close()
+
+
+def _zakopane_i_opoczno(koniec=(50.28, 19.57)):
+    """Zgłoszenie: „zakopane i opoczno to 2 wyprawy, nie sądzisz?” 17 czerwca powrót do domu, 18 po południu wyjazd gdzie indziej."""
+    m = lambda d, a, b, n, la, lo, **k: {"type": "place", "startTime": f"2021-06-{d}T{a}:00+02:00", "endTime": f"2021-06-{d}T{b}:00+02:00", "name": n, "lat": la, "lon": lo, "category": "attraction", **k}  # noqa: E731
+    j = lambda d, a, b, p, k, km: {"type": "activity", "activityType": "IN_PASSENGER_VEHICLE", "startTime": f"2021-06-{d}T{a}:00+02:00", "endTime": f"2021-06-{d}T{b}:00+02:00", "distanceMeters": km * 1000, "startCoords": p, "endCoords": k}  # noqa: E731
+    zak, buk, opo = (49.29, 19.95), (49.34, 20.11), (51.38, 20.29)
+    dni = [("2021-06-13", 0, 150, [j(13, "09:00", "11:30", DOM, zak, 150), m(13, "12:00", "20:00", "Krupówki (Zakopane)", *zak)]),
+           ("2021-06-14", 12, 0, [m(14, "09:00", "18:00", "Morskie Oko (Zakopane)", 49.2, 20.07)]),
+           ("2021-06-17", 0, 145, [m(17, "13:08", "14:24", "Harnaś*** (Bukowina Tatrzańska)", *buk), j(17, "14:45", "17:20", buk, koniec, 145)]),
+           ("2021-06-18", 0, 0, [m(18, "17:52", "23:00", "gmina Opoczno", *opo)]), ("2021-06-19", 0, 18, [j(19, "10:54", "11:08", opo, (51.4, 20.4), 9), m(19, "11:10", "20:00", "gmina Opoczno", *opo)]),
+           ("2021-06-20", 0, 160, [j(20, "15:00", "17:30", opo, DOM, 160)])]
+    return {"id": "t1", "title": "Tatry i Zakopane (Czerwiec 2021)", "startDate": "2021-06-13", "endDate": "2021-06-20", "durationDays": 8, "stats": {"days": 8},
+            "photos": [{"filename": "a.jpg", "timestamp": "2021-06-14T10:00:00"}, {"filename": "b.jpg", "timestamp": "2021-06-19T12:00:00"}],
+            "days": [{"date": d, "dayNumber": i + 1, "walkDistanceKm": w, "driveDistanceKm": a, "events": e, "path": [], "mountainTracks": []} for i, (d, w, a, e) in enumerate(dni)]}
+
+
+def test_noc_w_domu_dzieli_wyprawe(tmp_path):
+    d = podroze.folder_danych(tmp_path)
+    d.mkdir(parents=True)
+
+    def zapisz(*t):
+        (d / "sample-trips.json").write_text(json.dumps({"dom": {"lat": DOM[0], "lon": DOM[1]}, "trips": list(t)}), encoding="utf-8")
+    zapisz(_zakopane_i_opoczno(), {**_zakopane_i_opoczno(), "id": "moja", "wlasnyTytul": "Długi weekend"})
+    assert len(wyprawy.rozdziel_domem(tmp_path)) == 1
+    t = {x["id"]: x for x in _trips(tmp_path)}
+    zak, opo = t["t1"], t["t1-2"]
+    assert (zak["title"], zak["startDate"], zak["endDate"], zak["durationDays"]) == ("Tatry i Zakopane (Czerwiec 2021)", "2021-06-13", "2021-06-17", 5)
+    assert (opo["title"], opo["startDate"], opo["endDate"], opo["durationDays"]) == ("Opoczno (Czerwiec 2021)", "2021-06-18", "2021-06-20", 3)
+    assert (zak["totalKmWalk"], zak["totalKmDrive"], opo["totalKmWalk"], opo["totalKmDrive"]) == (12, 295, 0, 178)
+    assert [p["filename"] for p in zak["photos"]] == ["a.jpg"] and [p["filename"] for p in opo["photos"]] == ["b.jpg"]
+    assert [x["dayNumber"] for x in opo["days"]] == [1, 2, 3] and "stats" not in opo and len(t) == 3      # nazwana przez użytkownika bez zmian
+    assert wyprawy.rozdziel_domem(tmp_path) == []                                                       # drugi raz nie ma czego dzielić
+    # przejazd kończący się dalej od domu: rozstrzyga zdjęcie zrobione w domu
+    zapisz(_zakopane_i_opoczno((50.0, 19.9)))
+    assert wyprawy.rozdziel_domem(tmp_path) == [] and len(_trips(tmp_path)) == 1
+    assert len(wyprawy.rozdziel_domem(tmp_path, [("2021-06-18T08:00:00", *DOM)])) == 1
+
+
+def test_nowe_wyprawy_z_osi_czasu_tez_dzieli_noc_w_domu():
+    def g(d, h, p):
+        return {"type": "place", "startTime": f"2026-05-{d:02}T{h:02}:00:00+02:00", "endTime": f"2026-05-{d:02}T{h:02}:40:00+02:00", "date": f"2026-05-{d:02}", "lat": p[0], "lon": p[1]}
+    zak, opo = (49.29, 19.95), (51.38, 20.29)
+    a, b = [g(1, h, zak) for h in (9, 12, 15)] + [g(2, h, zak) for h in (9, 12)], [g(3, h, opo) for h in (15, 17, 19)] + [g(4, h, opo) for h in (9, 12)]
+    assert [len(x) for x in wyprawy.wyprawy_z_zdarzen([*a, *b], DOM)] == [10]                          # nie wiadomo, gdzie była noc
+    assert [len(x) for x in wyprawy.wyprawy_z_zdarzen([*a, g(2, 20, DOM), *b], DOM)] == [5, 5]
