@@ -260,3 +260,20 @@ def test_liczniki_czytaja_bazy_raz(tmp_path, monkeypatch):
     ile = []
     s = SimpleNamespace(katalog=tmp_path, przegladarka=SimpleNamespace(baza=str(tmp_path / "p.db")), podroze_korzenie=list, projekty=SimpleNamespace(skrot=lambda: ile.append(1) or []))
     assert zdjecia_wypraw.liczniki(s) == {} and len(ile) == 1
+
+
+def test_nazwy_miejsc_zamiast_panstwa(tmp_path):
+    from katalogator import nazwy_swiata
+    n = nazwy_swiata.nazwa
+    assert n(32.7675, -16.828) == ("Porto da Cruz", "Porto da Cruz") and n(32.735, -16.928)[0] == "Pico do Areeiro"
+    assert n(32.78, -16.90) == ("PR 9.1 Levada do Caldeirão Verde", "Santana") and n(50.08, 14.42)[1] == "Praga"
+    assert n(46.78, 4.85)[0] == "Chalon-sur-Saône" and n(50.77, 16.28)[0] == "Wałbrzych" and n(33.0, -20.0) == ("", "")
+    d = podroze.folder_danych(tmp_path)
+    d.mkdir(parents=True)
+    t = _w("m", "Madera (Grudzień 2026)", [("Portugalia", 32.7675, -16.828), ("Moja kawiarnia", 32.65, -16.9), ("Odwiedzone miejsce", 32.8505, -17.165)])
+    (d / "sample-trips.json").write_text(json.dumps({"trips": [t]}), encoding="utf-8")
+    wyprawy.popraw_tytuly(tmp_path)
+    t = _trips(tmp_path)[0]
+    e = [x["name"] for x in t["days"][0]["events"]]
+    assert e[:2] == ["Porto da Cruz", "Moja kawiarnia"] and "Portugalia" not in e and "Odwiedzone miejsce" not in e
+    assert t["title"] == "Madera (Grudzień 2026)" and "Porto da Cruz" in t["highlights"]

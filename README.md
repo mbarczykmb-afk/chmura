@@ -174,6 +174,8 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.70.5:** ✈ Podróże: zamiast „Portugalia” przy każdym miejscu jest prawdziwa nazwa: miejscowość na całym świecie, a na Maderze i Majorce także punkt widokowy, zabytek albo szlak. Działa bez internetu i poprawia też zapisane już wyprawy.
+
 **1.70.4:** ✈ Podróże pokazują wreszcie aktualny plik wypraw: strona brała wyprawy z dawnej kopii zostawionej przez import, więc nowych wypraw i poprawionych nazw nie było widać. Liczenie zdjęć wypraw trwa sekundy zamiast minut. Pod tytułem widać też, co dzieje się ze śladami GPS.
 
 **1.70.3:** ✈ Podróże: nazwy wypraw biorą się z miejscowości, w których naprawdę trwał wyjazd („Wałbrzych”, a nie „Czechy i Praga”; „Düsseldorf”, a nie „Niemcy”); własnych nazw program nie zmienia. Dopisywanie wypraw działa też wtedy, gdy plik wypraw jest akurat otwarty albo ma dawny format. Wróciły miniatury z dawnego importu. Pod tytułem widać, co program sprawdził i jakie ostatnie wyjazdy znalazł.

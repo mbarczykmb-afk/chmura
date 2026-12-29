@@ -23,7 +23,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import miejsca, plik_json, podroze
+from . import miejsca, nazwy_swiata, plik_json, podroze
 
 LOG = logging.getLogger("katalogator.wyprawy")
 
@@ -319,7 +319,7 @@ def zbuduj(wyprawy: list[list[dict]], dom, cache: dict, postep=None, przerwij_fn
                     czas_kraju[kraj] += h
                 if e["dom_km"] > OKOLICA_DOMU_KM and not e.get("home"):
                     w = z_cache(e["lat"], e["lon"])
-                    miasto = (w or {}).get("city") or (miejsca.etykieta(e["lat"], e["lon"]) if not miejsca.etykieta(e["lat"], e["lon"]).startswith("@") else "")
+                    miasto = (w or {}).get("city") or nazwy_swiata.nazwa(e["lat"], e["lon"])[1]
                     if miasto:
                         czas_miasta[miasto] += h
         top_kraje = [k for k, _ in czas_kraju.most_common(3) if k]
@@ -354,9 +354,8 @@ def zbuduj(wyprawy: list[list[dict]], dom, cache: dict, postep=None, przerwij_fn
                     elif w:
                         nazwa, miasto, kat, ik = w["name"], w.get("city", ""), w.get("category", "attraction"), w.get("icon", "📍")
                     else:
-                        etyk = miejsca.etykieta(e["lat"], e["lon"])
-                        nazwa = kraje.get(etyk[1:], "Odwiedzone miejsce") if etyk.startswith("@") else etyk
-                        miasto = "" if etyk.startswith("@") else etyk
+                        nazwa, miasto = nazwy_swiata.nazwa(e["lat"], e["lon"])
+                        nazwa = nazwa or kraje.get(miejsca.najblizsze(e["lat"], e["lon"])[0], "Odwiedzone miejsce")
                         kat, ik = "attraction", "📍"
                     nazwy_miejsc.add(nazwa)
                     sciezka.append([e["lat"], e["lon"]])
@@ -728,8 +727,7 @@ def nazwa_z_miejsc(t: dict) -> str:
                 continue
             klucz = (round(lat, 3), round(lon, 3))
             if klucz not in _nazwy_miast:
-                et = miejsca.etykieta(lat, lon)
-                _nazwy_miast[klucz] = (kraj_punktu(lat, lon), "" if et.startswith("@") else et)
+                _nazwy_miast[klucz] = (kraj_punktu(lat, lon), nazwy_swiata.nazwa(lat, lon)[1])
             kraj, etyk = _nazwy_miast[klucz]
             h = min(14.0, max(0.2, _godz(str(e.get("startTime") or e.get("start") or ""), str(e.get("endTime") or e.get("end") or ""))))
             kraje[kraj] += h
@@ -753,6 +751,28 @@ def nazwa_z_miejsc(t: dict) -> str:
         return cel
 
 
+def nazwij_miejsca(t: dict) -> int:
+    """Miejsca zapisane samym państwem („Portugalia”) albo bez nazwy dostają nazwę miejscowości, punktu lub szlaku."""
+    ogolne = set(_nazwy_krajow().values()) | {"Odwiedzone miejsce", "Miejsce bez nazwy", "Nieznane miejsce", ""}
+    n = 0
+    for x in t.get("days") or []:
+        for e in (x or {}).get("events") or []:
+            if not isinstance(e, dict) or e.get("type") != "place" or e.get("category") == "home" or str(e.get("name") or "").strip() not in ogolne:
+                continue
+            try:
+                nazwa, miasto = nazwy_swiata.nazwa(e["lat"], e["lon"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if nazwa:
+                e["name"], e["city"] = nazwa, e.get("city") or miasto
+                n += 1
+    if n:
+        l = Counter(e["name"] for x in t["days"] for e in x.get("events") or [] if e.get("type") == "place" and e.get("category") not in ("home", "airport") and e.get("name") and e["name"] != "Dom")
+        t["highlights"] = [m for m, _ in l.most_common(8)]
+        t["placesCount"] = max(int(t.get("placesCount") or 0), len(l))
+    return n
+
+
 def popraw_tytuly(katalog) -> int:
     """Zapisuje poprawione nazwy, a wyprawom bez identyfikatora nadaje stały (bez niego nie działały ślady i usuwanie)."""
     d = podroze.folder_danych(katalog)
@@ -765,6 +785,7 @@ def popraw_tytuly(katalog) -> int:
             if t.get("id") in (None, ""):
                 t["id"], zmiana = f"trip-{str(t.get('startDate') or '')[:10]}-s{i}", 1
             try:
+                zmiana += nazwij_miejsca(t)
                 nowa = nazwa_z_miejsc(t)
             except Exception:  # noqa: BLE001 — jedna dziwna wyprawa nie może zatrzymać pozostałych
                 LOG.exception("Wyprawy: nazwa")
@@ -776,7 +797,7 @@ def popraw_tytuly(katalog) -> int:
         if n or zmiana:
             shutil.copyfile(d / "sample-trips.json", d / "sample-trips.json.poprzedni")
             plik_json.zapisz(d / "sample-trips.json", dane, 1)
-            LOG.info("Wyprawy: poprawiono nazwy: %s", n)
+            LOG.info("Wyprawy: poprawiono nazwy: %s, miejsca bez nazwy: %s", n, zmiana)
     if n or zmiana:
         from . import slady
         slady.zloz(katalog)

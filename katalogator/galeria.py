@@ -2538,6 +2538,7 @@ class SerwerGalerii:
                 if self.command == "POST":   # aplikacja prosi tylko o ponowne wczytanie danych
                     return self._wyslij({"success": True} if rel == "api/reindex" else None)
                 if rel in ("", "index.html"):
+                    stan.podroze_samo()   # nowe wyprawy i nazwy także po otwarciu z telefonu
                     return self._wyslij((podroze.UI_PODROZE / "index.html").read_bytes(), "text/html; charset=utf-8")
                 try:
                     w = podroze.odpowiedz_get(stan.katalog, rel, q, stan.podroze_korzenie(), stan.podroze_szukaj, stan,
