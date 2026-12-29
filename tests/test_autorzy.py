@@ -43,10 +43,10 @@ def test_model_jednej_osoby_i_filmy():
 
 
 def _rodzina(telefony=False):
-    """Wspólna biblioteka leży w katalogu domowym Ali, a Ala i Ola mają taki sam telefon; reszta zdjęć jest Jana."""
+    """Ala i Ola mają taki sam telefon, a w ich PhotoLibrary są zdjęcia ze starszych telefonów; reszta zdjęć jest Jana."""
     dom, ola = "\\\\nas\\homes\\ala\\Photos\\", "\\\\nas\\homes\\ola\\Photos\\MobileBackup\\"
     pl, skad = [], {}
-    for n, ile, ap, zr in (("jan", 400, "S23", dom + "PhotoLibrary\\DCIM\\"), ("stare", 300, "Aparat", dom + "PhotoLibrary\\"), ("przeslane", 90, "S23", dom + "MobileBackup\\"),
+    for n, ile, ap, zr in (("jan", 400, "S23", "N:\\"), ("stare", 300, "Aparat", "X:\\Photos\\"), ("dawne", 70, "S9", dom + "PhotoLibrary\\"), ("olina", 40, "S25", ola.replace("MobileBackup", "PhotoLibrary")), ("przeslane", 90, "S23", dom + "MobileBackup\\"),
                            ("ala", 80, "S25", dom + "MobileBackup\\"), ("ola", 60, "S25", ola), ("zrzut", 5, "", ola), ("mem", 5, "", dom + "PhotoLibrary\\"), ("nic", 9, "S25", "N:\\")):
         for i in range(ile):
             s = f"{n}{i}"
@@ -57,8 +57,8 @@ def _rodzina(telefony=False):
     return Counter((s.rstrip("0123456789"), a) for s, (a, _) in w.items())
 
 
-def test_wspolna_biblioteka_w_katalogu_jednej_osoby_nie_robi_z_niej_autora_wszystkiego():
-    ma = {("jan", "jan"): 400, ("stare", "jan"): 300, ("przeslane", "jan"): 90, ("ala", "ala"): 80, ("ola", "ola"): 60, ("zrzut", "ola"): 5}
+def test_biblioteka_osoby_nalezy_do_niej_a_przeslane_zdjecia_do_autora():
+    ma = {("jan", "jan"): 400, ("stare", "jan"): 300, ("przeslane", "jan"): 90, ("ala", "ala"): 80, ("ola", "ola"): 60, ("dawne", "ala"): 70, ("olina", "ola"): 40, ("zrzut", "ola"): 5}
     assert _rodzina() == ma                    # telefony rozpoznane same
     assert _rodzina(telefony=True) == ma       # telefony wskazane w oknie
 
@@ -97,7 +97,8 @@ def test_film_z_mieszanej_kopii_po_zdjeciach_z_tej_samej_chwili():
     pl = [_p(f"s23-{i}", aparat="S23", data=f"2026-12-26T10:2{i}:00") for i in range(5)] + [_p(f"s25-{i}", aparat="S25", data=f"2026-12-25T19:2{i}:00") for i in range(5)]
     pl += [_p("f1", aparat="", rodzaj="film", data="2026-12-26T10:23:30"), _p("f2", aparat="", rodzaj="film", data="2026-12-25T19:25:17"), _p("f3", aparat="", rodzaj="film", data="2026-12-24T12:00:00")]
     os_ = [{**OSOBY[0], "telefony": ["S25"]}, OSOBY[2]]
-    w = autorzy.rozpoznaj(pl, os_, "jan", lambda p: ["\\homes\\ala\\DCIM\\"], lambda s: "")
+    pl += [_p(f"jan{i}", aparat="S23", data="2020-05-05T10:00:00") for i in range(40)]        # S23 jest Jana, u Ali leżą zdjęcia przesłane
+    w = autorzy.rozpoznaj(pl, os_, "jan", lambda p: ["N:\\" if p["sciezka"].startswith("jan") else "\\homes\\ala\\DCIM\\"], lambda s: "")
     assert w["f1"] == ("jan", "obok") and w["f2"] == ("ala", "obok") and "f3" not in w
     assert w["s23-0"][0] == "jan" and w["s25-0"][0] == "ala"
 

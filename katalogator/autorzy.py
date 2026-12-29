@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS g_sygnatury (sciezka TEXT PRIMARY KEY, sygnatura TEXT
 MAKS_ODCZYTOW = 6000   # odczyty EXIF na jedno przeliczenie; reszta przy następnym
 # pliki odebrane od innych leżą w kopii telefonu obok własnych: nie świadczą o autorze
 _ODEBRANE = re.compile(r"quick ?share|nearby|whats ?app|messenger|bluetooth|download|telegram|signal|odebrane|received|shared", re.I)
-_KOPIA_TEL = re.compile(r"dcim|mobilebackup|camera", re.I)
+_KOPIA_TEL = re.compile(r"dcim|mobilebackup|camera|photolibrary", re.I)      # kopia telefonu albo własna biblioteka Synology Photos
 _DOMOWY = re.compile(r"\\?homes?\\[^\\]+\\?", re.I)      # sam katalog domowy, bez wskazania telefonu
 _HOMES = re.compile(r"[\\/]homes?[\\/]([^\\/]+)[\\/]", re.I)
 _stan = {"trwa": False, "komunikat": "", "blad": "", "wynik": None}
@@ -161,15 +161,15 @@ def _norm(s: str) -> str:
 
 
 def _z_folderu(sciezki, osoby: list[dict]) -> tuple[str, bool]:
-    """(osoba, czy to pewne) z folderów, którymi plik szedł. Pewna jest kopia telefonu albo folder wskazany dokładniej niż sam
-    katalog domowy: w „\\homes\\ala\\Photos\\PhotoLibrary” bywa wspólna biblioteka całej rodziny."""
+    """(osoba, czy to pewne) z folderów, którymi plik szedł. Pewna jest kopia telefonu i własna biblioteka osoby
+    („\\\\homes\\\\ala\\\\Photos\\\\MobileBackup” albo „…\\\\PhotoLibrary”) oraz folder wskazany dokładniej niż sam katalog domowy."""
     pewne, slabe = Counter(), Counter()
     for s in sciezki:
         n = _norm(s)
         for o in osoby:
             w = next((w for w in map(_norm, o["wzorce"]) if w in n), None)
             if w is not None:
-                (pewne if not _DOMOWY.fullmatch(w) or _KOPIA_TEL.search(n) and "photolibrary" not in n and not _ODEBRANE.search(n) else slabe)[o["id"]] += 1
+                (pewne if not _DOMOWY.fullmatch(w) or _KOPIA_TEL.search(n) and not _ODEBRANE.search(n) else slabe)[o["id"]] += 1
                 break
     for glosy, pewny in ((pewne, True), (slabe, False)):
         l = glosy.most_common(2)
@@ -269,15 +269,15 @@ def rozpoznaj(pliki: list[dict], osoby: list[dict], domyslna: str, skad, podpis,
     czyje = modele_osob(pliki, foldery, osoby, domyslna)
     if modele is not None:
         modele.update(czyje)
-    # kopia, w której są też cudze zdjęcia, nie mówi, czyj jest film albo obrazek bez modelu telefonu
-    swoje, cudze = Counter(), Counter()
+    # model, którego zdjęcia prawie zawsze przychodzą skądinąd, jest osoby domyślnej: w cudzym folderze to zdjęcia przesłane
+    wszystkich, z_folderow = Counter(), Counter()
     for p in pliki:
-        a, pewny = foldery[p["sciezka"]]
-        if pewny and p["aparat"]:
-            (swoje if p["aparat"] in czyje[a] else cudze)[a] += 1
-    mieszane = {a for a in cudze if cudze[a] > 0.05 * (swoje[a] + cudze[a])}
-    bez_modelu: list[tuple] = []
-    znane, niejasne = defaultdict(lambda: defaultdict(list)), []
+        if p["aparat"]:
+            wszystkich[p["aparat"]] += 1
+            a, pewny = foldery[p["sciezka"]]
+            z_folderow[p["aparat"]] += bool(pewny and a != domyslna)
+    znane, niejasne, bez_modelu = defaultdict(lambda: defaultdict(list)), [], []
+    swoje, cudze = Counter(), Counter()
     for p in pliki:
         a, pewny = foldery[p["sciezka"]]
         m = p["aparat"]
@@ -291,14 +291,20 @@ def rozpoznaj(pliki: list[dict], osoby: list[dict], domyslna: str, skad, podpis,
                     znane[m][a].append((_dzien(p["data"]), p["sciezka"]))
             else:
                 niejasne.append((p, a if a in kto else ""))
-        elif a and pewny and not m and a in mieszane:
-            bez_modelu.append((p, a))
         elif a and pewny and not m:                        # zrzuty ekranu i filmy z kopii telefonu
+            bez_modelu.append((p, a))
+        elif a and pewny and z_folderow[m] >= 0.2 * wszystkich[m]:      # starszy telefon tej osoby
             wynik[p["sciezka"]] = (a, "folder")
         elif domyslna and (m or p["rodzaj"] == "film"):
             wynik[p["sciezka"]] = (domyslna, "reszta")
         elif a and m:
             wynik[p["sciezka"]] = (a, "folder")
+        if a and pewny and m and p["sciezka"] in wynik:
+            (swoje if wynik[p["sciezka"]][0] == a else cudze)[a] += 1
+    # kopia, w której są też cudze zdjęcia, nie mówi, czyj jest film albo obrazek bez modelu telefonu
+    mieszane = {a for a in cudze if cudze[a] > 0.05 * (swoje[a] + cudze[a])}
+    wynik.update({p["sciezka"]: (a, "folder") for p, a in bez_modelu if a not in mieszane})
+    bez_modelu = [(p, a) for p, a in bez_modelu if a in mieszane]
     def z_wersji(p: dict) -> str:
         """Czyja jest wersja oprogramowania z tego zdjęcia. Telefony aktualizują się w różnych dniach, więc u każdej innej osoby musi być
         widać zdjęcie sprzed i po tym dniu (do 10 dni) z inną wersją; bez tego nie wiadomo, czy nie miała już tej samej."""
@@ -389,6 +395,8 @@ def przelicz(stan) -> dict:
             if baza == str(stan.przegladarka.baza):
                 licz = Counter(a for a, _ in w.values())
                 _stan["modele"] = {a: sorted(m) for a, m in modele.items()}
+                zrodla = Counter(m[0] for p in pliki for s in skad(p)[1:] if (m := re.match(r".*?[\\/]homes?[\\/][^\\/]+(?:[\\/]photos)?[\\/][^\\/]+", s, re.I)))
+                LOG.info("Autorzy zdjęć, foldery źródłowe: %s", dict(zrodla.most_common(8)))
                 LOG.info("Autorzy zdjęć, skąd wiadomo: %s; telefony: %s", dict(Counter(f"{a}/{z}" for a, z in w.values())), _stan["modele"])
                 _stan["aparaty"] = Counter(p["aparat"] for p in pliki if p["aparat"]).most_common(80)
                 licz["bez"] = len(pliki) - len(w)

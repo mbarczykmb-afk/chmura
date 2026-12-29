@@ -174,6 +174,8 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.71.9:** 👤 Kto robił zdjęcia: pliki, które przyszły z biblioteki Synology Photos danej osoby (`homes\\imię\\Photos\\PhotoLibrary`), są jej, także ze starszych telefonów. Wyjątek: zdjęcia z telefonu kogoś innego, przesłane do tej osoby.
+
 **1.71.8:** 🎬 Przewijanie filmów w starych formatach (WMV, AVI, MPG, 3GP, FLV): pasek zna długość filmu i odtwarza od wybranego miejsca, także na telefonie i w Porządkowaniu.
 
 **1.71.7:** 🗺 Przeglądarka: rodzaj mapy do wyboru jak w Podróżach (mapa, satelita, góry i szlaki), także przy ustawianiu miejsca zdjęcia i w „Bez GPS”. Wybór jest pamiętany.
