@@ -73,6 +73,9 @@ function sekcjaSprawdzenia(d) {
   if (s.bledy && s.bledy.length) poz("Błąd", s.bledy.join("; "));
   if (s.zauwazone && s.zauwazone.length) poz("Ostatnie wyjazdy", s.zauwazone.map(x => el("div", {textContent: okresKrotko(x)})));
   poz("Zdjęcia z położeniem", s.ostatnie_zdjecie ? "najnowsze z " + new Date(s.ostatnie_zdjecie).toLocaleDateString("pl-PL", {day: "numeric", month: "long", year: "numeric"}) : "brak");
+  const f = d.zdjecia_wypraw;
+  if (f) poz("Zdjęcia w wyprawach", [`${f.zdjec.toLocaleString("pl-PL")} w ${f.ze_zdjeciami} wyprawach` + (f.bez_pliku ? `. Bez pliku: ${f.bez_pliku.toLocaleString("pl-PL")} (wyprawy: ${f.wyprawy_z_brakami})` : ", wszystkie pliki są na miejscu"),
+    ...f.najwiecej.map(x => el("div", {className: "info", textContent: `${x.tytul}: brak ${x.brak}, jest ${x.jest}` + (x.gdzie ? `. Ostatnio w: ${x.gdzie}` : "")}))]);
   poz("Oś czasu Google", s.plik ? "jest" : "brak pliku");
   poz("Trasy GPS", !k.strava && !k.intervals ? "brak połączenia ze Stravą i Intervals.icu" : `${sl.ze_sladem || 0}` + (p.blad || p.problem ? `. ${p.blad || p.komunikat}` : ""));
   w.push(el("h4", {textContent: "Ostatnie sprawdzenie", style: "margin:10px 0 0"}), dl); return w;

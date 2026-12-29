@@ -1939,11 +1939,15 @@ window.showDetailView = showDetailView;
 // Liczba zdjęć i okładki wszystkich wypraw z biblioteki — jednym zapytaniem, bez otwierania każdej wyprawy
 const ileZdjec = (t) => t._biblioteka && t.photos ? t.photos.length : Math.max((t.photos || []).length, t._ile || 0);
 const zdjecSlownie = window.zdjecSlownie = (n) => `${n} ${n === 1 ? 'zdjęcie' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'zdjęcia' : 'zdjęć'}`;
+let ponowne = 0;
 async function policzZdjecia() {
   try {
     const r = await fetch('api/library-counts'), w = r.ok ? await r.json() : null; if (!w || w.error) return;
-    detectedTrips.forEach(t => { const x = w[String(t.id)]; if (x) { if (x.n) { t._ile = x.n; t._okladka = x.okladka; t._mini = x.mini; } if (x.tytul) t.title = x.tytul; } });
+    if (w._sprawdzam && ponowne++ < 8) setTimeout(policzZdjecia, 15000);   // program sprawdza jeszcze, których plików już nie ma
+    detectedTrips.forEach(t => { const x = w[String(t.id)]; if (x) { if (x.n) { t._ile = x.n; t._okladka = x.okladka; t._mini = x.mini; } if (x.tytul) t.title = x.tytul; t._bezPliku = x.bez_pliku; if (x.brak) { const b = new Set(x.brak); t.photos = (t.photos || []).filter(p => p.fromLibrary || !b.has(String(p.filename || p.name || p.filePath || '').split(/[\\/]/).pop().toLowerCase())); } } });
     updateGlobalStats(); renderCatalogGrid();
+    const o = document.getElementById('detail-view'), t = detectedTrips[currentTripIndex];
+    if (t && o && !o.classList.contains('hidden')) { window.photoMatcher.photos = t.photos; renderTripDetail(t); }
   } catch (e) { /* bez biblioteki zostają zdjęcia zapisane w wyprawach */ }
 }
 
@@ -2137,7 +2141,7 @@ function miejscowosci(t) {
   }
   return [...l.entries()].sort((a, b) => b[1] - a[1]).map(x => x[0]);
 }
-const duza = (u) => /library-mini/.test(u || '') ? u + '&duza=1' : u;
+const duza = (u) => /library-mini/.test(u || '') ? u + '&duza=1' : /^api\/photo/.test(u || '') ? u + '&okladka=1' : u;
 function okladkaWyprawy(t) {
   const o = document.createElement('div'); o.className = 'wyp-okladka';
   const mini = t._mini || (t.photos || []).slice(0, 5).map(p => p.thumbnailUrl || p.url).filter(Boolean), glowne = t._okladka || (t.coverPhoto && (t.coverPhoto.url || t.coverPhoto)) || mini[0];
@@ -2233,12 +2237,17 @@ function renderTripDetail(trip) {
   document.getElementById('detail-kiedy').textContent = `${okresSlownie(trip)}, ${dniWyprawy(trip) === 1 ? '1 dzień' : dniWyprawy(trip) + ' dni'}${kraje.length ? '. ' + kraje.slice(0, 3).join(', ') : ''}`;
   document.getElementById('detail-fakty').replaceChildren(...faktyWyprawy(trip).children);
   const hero = document.getElementById('trip-hero-foto'), foto = (trip.photos || []).filter(p => p.hasGps && p.fullUrl), wybrane = foto.length ? foto[foto.length >> 1] : (trip.photos || [])[0];
+  const pewne = (trip.photos || []).filter(p => !p.odlaczony && p.fullUrl), srodek = pewne.length >> 1;
   const klucz = String(trip.id) + (wybrane ? wybrane.id || wybrane.url : '') + (trip._okladka || '');
   if (hero.dataset.klucz !== klucz) {
     hero.dataset.klucz = klucz; hero.replaceChildren(); if (!ileZdjec(trip)) tloWyprawy(hero, trip, 760, 420);
-    const kolejka = [wybrane && wybrane.fullUrl, wybrane && duza(wybrane.url), duza(trip._okladka)].filter(Boolean);
-    const nast = () => { const u = kolejka.shift(); if (!u) return; const i = new Image(); i.alt = ''; i.onload = () => { if (hero.dataset.klucz === klucz && i.naturalWidth > 1) hero.append(i); }; i.onerror = nast; i.src = u; }; nast();
+    const kolejka = [...new Set([wybrane && !wybrane.odlaczony && duza(wybrane.fullUrl), wybrane && duza(wybrane.url), duza(trip._okladka), ...pewne.slice(srodek, srodek + 4).map(p => duza(p.fullUrl))])].filter(Boolean);
+    const nast = () => { const u = kolejka.shift(); if (!u) { if (hero.dataset.klucz === klucz) tloWyprawy(hero, trip, 760, 420); return; } const i = new Image(); i.alt = ''; i.onload = () => { if (hero.dataset.klucz === klucz && i.naturalWidth > 1) hero.append(i); }; i.onerror = nast; i.src = u; }; nast();
   }
+  const odl = (trip.photos || []).filter(p => p.odlaczony), info = document.getElementById('detail-odlaczony');
+  const bez = trip._bezPliku; info.hidden = !odl.length && !bez;
+  if (!odl.length && bez) info.textContent = `${zdjecSlownie(bez.n)} z tych dni jest w spisie, ale nie ma już plików. Ostatnio były w: ${bez.gdzie}. Jeśli je przeniesiono, dodaj nowy folder w Przeglądarce → Dyski i kliknij „Skanuj”.`;
+  if (odl.length) info.textContent = `${zdjecSlownie(odl.length)} z tej wyprawy: dysk ${[...new Set(odl.map(p => p.odlaczony))].join(', ')} jest teraz odłączony. Podłącz go i odśwież.`;
   const photoCount = ileZdjec(trip);
 
   // Badges in action bar

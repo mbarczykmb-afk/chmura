@@ -174,6 +174,8 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.71.4:** ✈ Podróże: koniec z pustymi miejscami po zdjęciach. Gdy zdjęcie przeniesiono, program bierze je z nowego miejsca; wpisy bez pliku znikają z okładki, mapy, dni i liczników, a strona wyprawy mówi, gdzie zdjęcia były ostatnio albo który dysk jest odłączony. Czytelny dymek zdjęcia na mapie.
+
 **1.71.3:** 👤 Kto robił zdjęcia: zamiast znacznika „reszta” przy każdej osobie jest jedno pytanie, kto robił zdjęcia pozostałymi aparatami. Pomyłkę z poprzedniego okna program poprawia sam, gdy projekt nosi imię jednej z osób.
 
 **1.71.2:** 🌴 Przewodnik PDF do Mojej Madery i Majorki: gdy przy miejscu jest tylko link „Otwórz w Google Maps”, nazwa brana jest z adresu mapy. Poprawione położenie dworu Son Marroig na Majorce.

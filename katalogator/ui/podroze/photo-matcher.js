@@ -429,7 +429,7 @@ class PhotoMatcher {
       const timeStr = !isNaN(ts.getTime()) ? ts.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' }) : '';
       const dateStr = !isNaN(ts.getTime()) ? ts.toLocaleDateString('pl-PL') : '';
 
-      const badgeText = rep.hasGps ? '🛰️ Oryginalny GPS ze zdjęcia' : '🗺️ Dopasowano z Osi Czasu';
+      const badgeText = rep.hasGps ? 'Miejsce z GPS zdjęcia' : 'Miejsce z osi czasu';
 
       const popupHtml = `
         <div style="width:230px; font-family:sans-serif;" class="text-slate-800">
@@ -442,10 +442,10 @@ class PhotoMatcher {
             <span class="font-semibold text-emerald-700">Dzień ${rep.dayNumber || '-'}</span>
           </div>
           <div class="flex items-center justify-between">
-            <span class="text-3xs text-emerald-700 bg-emerald-50 border border-emerald-100 rounded px-1.5 py-0.5 inline-block">
+            <span class="okno-gps">
               ${badgeText}
             </span>
-            ${isMulti ? `<span class="text-2xs font-bold text-amber-700">Łącznie ${count} zdjęć w tym punkcie</span>` : ''}
+            ${isMulti ? `<span class="okno-ile">${window.zdjecSlownie ? window.zdjecSlownie(count) : count} w tym miejscu</span>` : ''}
           </div>
         </div>
       `;
@@ -760,7 +760,7 @@ if (typeof window !== 'undefined') {
 // ⏳ zdjęcia na mapie i w dniach: dopóki się wczytują, widać ruch i licznik, a nie puste kółko
 (function () {
   if (typeof document === 'undefined') return;
-  const MIEJSCA = '.photo-leaflet-marker img, .dz-foto img', mapy = new Set();
+  const MIEJSCA = '.photo-leaflet-marker img, .dz-foto img, .leaflet-popup img', mapy = new Set();
   const stan = map => {
     const k = map.getContainer(); if (!k || !k.isConnected) { mapy.delete(map); return; }
     const o = k.getBoundingClientRect(), w = [...k.querySelectorAll('.photo-leaflet-marker img')].filter(i => { const r = i.getBoundingClientRect(); return r.right > o.left && r.left < o.right && r.bottom > o.top && r.top < o.bottom; });

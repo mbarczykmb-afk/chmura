@@ -69,6 +69,7 @@ class Stan:
         dodatki.KATALOG = odzyskane.KATALOG = Path(katalog)
         autorzy.STAN = self
         self._podroze_blok = threading.Lock()
+        self._bez_mini, self._foto_znak, self._foto_wypraw = 0, None, None
         slady.PO_POBRANIU = lambda: self.podroze_samo(True)
         dodatki.PO_ZMIANIE = self._po_dodatkach
         self.serwer_tel = None
@@ -115,17 +116,19 @@ class Stan:
     def podroze_szukaj(self, nazwa: str) -> str | None:
         """Plik o tej nazwie w bazie Przeglądarki (zdjęcia w danych podróży bywają zapisane samą nazwą).
         Słownik nazwa → ścieżka budowany raz na ~10 min, a nie pełny przegląd bazy przy każdym zdjęciu."""
-        return self._podroze_slowniki()[1].get(nazwa.lower())
+        z = self._podroze_slowniki()[1].get(nazwa.lower())
+        z = zdjecia_wypraw.zywe(z) if z else None
+        return z[1] if z else None
 
     def _podroze_slowniki(self) -> tuple:
         """(czas, nazwa → ścieżka, ścieżka → (baza, numer)); jedno budowanie, choćby prosiło kilka zdjęć naraz."""
         with self._podroze_blok:
             pam = getattr(self, "_podroze_nazwy", None)
             if not pam or time.time() - pam[0] > 600:
-                nazwy: dict[str, str] = {}
+                nazwy: dict[str, tuple] = {}
                 numery: dict[str, tuple] = {}
                 for z in zdjecia_wypraw.wszystkie(self):
-                    nazwy.setdefault(re.split(r"[\\/]", z[1])[-1].lower(), z[1])
+                    nazwy.setdefault(re.split(r"[\\/]", z[1])[-1].lower(), z)
                     numery[z[1]] = (z[4], z[5])
                 pam = self._podroze_nazwy = (time.time(), nazwy, numery)
             return pam
@@ -141,7 +144,13 @@ class Stan:
         return zdjecia_wypraw.lista(self, od, do, wyprawa)
 
     def podroze_liczniki(self, ukryte=()) -> dict:
-        return zdjecia_wypraw.liczniki(self, ukryte)
+        w = zdjecia_wypraw.liczniki(self, ukryte)
+        if not zdjecia_wypraw._indeks.get("sprawdzone"):
+            return {**w, "_sprawdzam": True}     # aplikacja zapyta jeszcze raz
+        if not ukryte and self._foto_znak != zdjecia_wypraw._indeks.get("znak"):      # wynik dla wszystkich wypraw: do okna i raportu
+            self._foto_znak, self._foto_wypraw = zdjecia_wypraw._indeks.get("znak"), zdjecia_wypraw.podsumuj(w)
+            LOG.info("Podróże, zdjęcia we wszystkich wyprawach: %s", self._foto_wypraw)
+        return w
 
     def _po_dodatkach(self, usuniete: list[str]) -> None:
         """🎬 / 🗜 Nowy albo zmniejszony film: pozostałe bazy i widoki."""
@@ -213,7 +222,11 @@ class Stan:
     def podroze_miniatura(self, id_: int, baza: str = "", duza: bool = False) -> bytes | None:
         """Miniatura zdjęcia wyprawy: numer pochodzi z bazy Przeglądarki (baza = "") albo projektu o podanym id."""
         r = zdjecia_wypraw.wiersz(self, id_, baza)
-        return self.miniatura(("p", baza, id_), duza, wiersz=r) if r else None
+        dane = self.miniatura(("p", baza, id_), duza, wiersz=r) if r else None
+        if not dane and self._bez_mini < 5:      # przyczyna w raporcie, ale nie setki wierszy
+            self._bez_mini += 1
+            LOG.info("Podróże: brak miniatury (%s): %s", "nie ma wpisu" if not r else {"jest": "plik jest, ale nie da się go odczytać", "brak": "nie ma pliku", "odlaczony": "dysk odłączony"}[zdjecia_wypraw.stan_pliku(r["sciezka"])], r["sciezka"] if r else id_)
+        return dane
 
     def podroze_ukryte(self) -> set[str]:
         """Ścieżki zdjęć z 🙈 ukrytych albumów — na telefonie nie pokazują się także w Podróżach."""
@@ -230,7 +243,7 @@ class Stan:
         return wynik
 
     def podroze_info(self) -> dict:
-        return {**podroze.stan(self.katalog, self.podroze_ust(), self.podroze_korzenie()), "slady": slady.stan(self.katalog),
+        return {**podroze.stan(self.katalog, self.podroze_ust(), self.podroze_korzenie()), "slady": slady.stan(self.katalog), "zdjecia_wypraw": self._foto_wypraw,
                 "os_czasu": wyprawy.najnowsza_os(self.katalog), "samo": {**(plik_json.czytaj(Path(self.katalog) / "podroze" / "samo.json") or {}), "trwa": self._samo.locked()}, "auto_wyprawy": bool(self.podroze_ust().get("auto_wyprawy", True)), "podroze_telefon": bool(self.podroze_ust().get("podroze_telefon")),
                 "madera": {**madera.stan(self.katalog), "telefon": bool(self.podroze_ust().get("madera_telefon"))}}
 

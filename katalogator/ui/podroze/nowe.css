@@ -156,3 +156,8 @@ html[data-samodzielnie] .np-menu{display:none}
 .mapa-foto-stan{position:absolute;z-index:900;left:50%;top:12px;transform:translateX(-50%);padding:7px 14px;border-radius:999px;background:#1c1530;color:#fff;font:600 13px/1.2 system-ui,sans-serif;white-space:nowrap;box-shadow:0 3px 12px rgb(0 0 0/.35);pointer-events:none}
 @keyframes foto-obrot{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.photo-leaflet-marker .rounded-full::after,.dz-foto button::after{animation-duration:3s!important}}
+
+/* zdjęcie, którego nie da się wczytać: przekreślony aparat zamiast pustego kółka i ikony zepsutego obrazka */
+.photo-leaflet-marker .rounded-full:has(>.foto-brak),.leaflet-popup div:has(>.foto-brak),.dz-foto button:has(>.foto-brak){background:#e6e3ee url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='none' stroke='%235b5470' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M26 38h11l5-8h16l5 8h11v32H26z'/%3E%3Ccircle cx='50' cy='53' r='9'/%3E%3Cpath d='M22 78 78 22'/%3E%3C/g%3E%3C/svg%3E") center/min(100%,72px) no-repeat!important}
+.leaflet-popup .okno-gps,.leaflet-popup .okno-ile{font:600 12px/1.3 system-ui,sans-serif;color:#3d3654;background:none}
+#detail-odlaczony{margin:10px 0 0;padding:9px 13px;border-radius:10px;background:#fdf1dc;color:#5c3a00;font-size:14px;line-height:1.4;max-width:60ch;overflow-wrap:anywhere}#detail-odlaczony[hidden]{display:none}

@@ -7,18 +7,73 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
 import os
 import re
 import threading
+import time
 from bisect import bisect_left
-from urllib.parse import quote
+from collections import Counter
+from urllib.parse import quote, unquote
 
 from . import duplikaty, plik_json, podroze, skaner
 
+LOG = logging.getLogger("katalogator.podroze")
 KRATKA = 0.5          # stopnia; liczy się kratka trasy i jej sąsiednie (ok. 35–110 km)
 _blok = threading.Lock()
 _indeks: dict = {}
 _trasy: dict = {}
+_foldery: dict = {}      # folder → (kiedy, nazwy plików | None gdy folderu nie ma | "odlaczony")
+FOLDER_WAZNY_S = 1800
+
+
+def _dysk(sc: str) -> str:
+    m = re.match(r"([A-Za-z]:)[\\/]|(\\\\[^\\/]+[\\/][^\\/]+)", sc)
+    return (m[1] + "\\" if m[1] else m[2]) if m else "/"
+
+
+def stan_pliku(sc: str, tylko_znane: bool = False) -> str:
+    """"jest", "brak" albo "odlaczony" (nie ma całego dysku). Czyta zawartość folderu raz, a nie każdy plik osobno."""
+    folder, nazwa = re.match(r"(.*?)[\\/]?([^\\/]*)$", sc, re.S).groups()
+    w = _foldery.get(folder)
+    if not w or time.time() - w[0] > FOLDER_WAZNY_S and not tylko_znane:
+        if tylko_znane:
+            return "jest"
+        try:
+            with os.scandir(folder or os.sep) as it:
+                nazwy = frozenset(os.path.normcase(e.name) for e in it)
+        except (FileNotFoundError, NotADirectoryError):
+            nazwy = None if os.path.isdir(_dysk(sc)) else "odlaczony"
+        except OSError:
+            nazwy = "odlaczony"
+        w = _foldery[folder] = (time.time(), nazwy)
+    return "odlaczony" if w[1] == "odlaczony" else "jest" if w[1] and os.path.normcase(nazwa) in w[1] else "brak"
+
+
+def zywe(z: tuple, tylko_znane: bool = False) -> tuple | None:
+    """To zdjęcie albo jego kopia pod innym adresem (po porządkowaniu stary wpis bywa bez pliku); None: pliku nie ma nigdzie."""
+    if (s := stan_pliku(z[1], tylko_znane)) == "jest":
+        return z
+    inne = [(stan_pliku(x[1], tylko_znane), x) for x in _indeks.get("kopie", {}).get(_klucz(z[1], z[0]), ())]
+    return next((x for t, x in inne if t == "jest"), None) or (z if s == "odlaczony" else next((x for t, x in inne if t == "odlaczony"), None))
+
+
+def _klucz(sc: str, data) -> tuple[str, str]:
+    return re.split(r"[\\/]", sc)[-1].lower(), str(data)[:19].replace("T", " ")
+
+
+def _sprawdz_pliki(lista: list[tuple], znak) -> None:
+    """W tle: czyta foldery zdjęć, żeby liczby i okładki na liście wypraw nie obejmowały nieistniejących plików."""
+    t0, ile = time.time(), Counter()
+    for z in lista:
+        if _indeks.get("znak") != znak:
+            return      # baza się zmieniła, sprawdzi to następny przebieg
+        if (s := stan_pliku(z[1])) != "jest":
+            y = zywe(z)
+            ile["inna kopia" if y and y is not z else f"{'dysk odłączony' if s == 'odlaczony' else 'bez pliku'}: {_dysk(z[1])}"] += 1
+    if _indeks.get("znak") == znak:
+        _indeks["sprawdzone"] = True
+    LOG.info("Zdjęcia wypraw: %s wpisów, %s (%.1f s)", len(lista), dict(ile) or "wszystkie pliki są", time.time() - t0)
 
 
 def _kratka(lat, lon) -> tuple[int, int] | None:
@@ -51,7 +106,7 @@ def wszystkie(stan) -> list[tuple]:
         if _indeks.get("znak") == znak:
             return _indeks["lista"]
         korzenie = [os.path.normcase(str(k)).rstrip("\\/") + os.sep for k in stan.podroze_korzenie()]
-        wynik, byly = [], set()
+        wynik, byly, kopie = [], {}, {}
         for k, plik in b:
             db = skaner.otworz_baze(plik)
             try:
@@ -60,13 +115,19 @@ def wszystkie(stan) -> list[tuple]:
                 db.close()
             for rid, sc, data, lat, lon in wiersze:
                 czesci = re.split(r"[\\/]", sc)
-                klucz = (czesci[-1].lower(), str(data)[:19].replace("T", " "))
-                if klucz in byly or duplikaty.FOLDER_ODLOZONE in czesci or k and not os.path.normcase(sc).startswith(tuple(korzenie)):
+                klucz = _klucz(sc, data)
+                if duplikaty.FOLDER_ODLOZONE in czesci or k and not os.path.normcase(sc).startswith(tuple(korzenie)):
                     continue
-                byly.add(klucz)
-                wynik.append((str(data), sc, lat, lon, k, rid))
+                z = (str(data), sc, lat, lon, k, rid)
+                if klucz in byly:
+                    if byly[klucz] != sc:
+                        kopie.setdefault(klucz, []).append(z)
+                    continue
+                byly[klucz] = sc
+                wynik.append(z)
         wynik.sort(key=lambda x: x[0])
-        _indeks.update(znak=znak, lista=wynik)
+        _indeks.update(znak=znak, lista=wynik, kopie=kopie, sprawdzone=False)
+        threading.Thread(target=_sprawdz_pliki, args=(wynik, znak), daemon=True, name="podroze-pliki").start()
         return wynik
 
 
@@ -103,7 +164,8 @@ def trasy(katalog) -> dict[str, tuple[str, str, frozenset]]:
     lista = d.get("trips") if isinstance(d, dict) else d
     dom = d.get("dom") if isinstance(d, dict) else None
     dom_k = _kratka(dom.get("lat"), dom.get("lon")) if isinstance(dom, dict) else None
-    wynik, tytuly = {}, {}
+    wynik, tytuly, zdjecia = {}, {}, {}
+    miniatury = plik.parent / "thumbnails"
     from .wyprawy import nazwa_z_miejsc
     for i, t in enumerate(lista or []):
         if not isinstance(t, dict) or not t.get("startDate"):
@@ -121,10 +183,22 @@ def trasy(katalog) -> dict[str, tuple[str, str, frozenset]]:
             tytuly[str(t.get("id") or f"trip-{i}")] = nazwa_z_miejsc(t)
         except Exception:  # noqa: BLE001 — nazwa jest dodatkiem
             pass
+        zdjecia[str(t.get("id") or f"trip-{i}")] = [_stare(p, miniatury) for p in t.get("photos") or [] if isinstance(p, dict) and (p.get("filePath") or p.get("filename") or p.get("name"))]
         wynik[str(t.get("id") or f"trip-{i}")] = (str(t["startDate"])[:10], str(t.get("endDate") or t["startDate"])[:10], frozenset(daleko or k))
     with _blok:
-        _trasy.update(znak=znak, dane=wynik, tytuly=tytuly)
+        _trasy.update(znak=znak, dane=wynik, tytuly=tytuly, zdjecia=zdjecia)
     return wynik
+
+
+def _stare(p: dict, miniatury) -> tuple[str, str, bool]:
+    """(nazwa jak w aplikacji, ścieżka, czy jest miniatura z importu) zdjęcia zapisanego w danych wyprawy."""
+    sc = str(p.get("filePath") or "")
+    adresy = [str(p.get(k) or "") for k in ("thumbnailUrl", "url")]
+    m = next((m for a in adresy if (m := re.search(r"thumbnails/([^/?#]+)", a))), None)
+    mini = any(a.startswith("data:") for a in adresy) or bool(m and stan_pliku(str(miniatury / unquote(m[1]))) == "jest")
+    if not sc and (q := next((q for a in adresy if (q := re.search(r"[?&](?:path|file)=([^&]+)", a))), None)):
+        sc = unquote(q[1])
+    return re.split(r"[\\/]", str(p.get("filename") or p.get("name") or sc))[-1].lower(), sc, mini
 
 
 def _przy_trasie(z: tuple, kratki: frozenset) -> bool:
@@ -153,11 +227,14 @@ def lista(stan, od: str, do: str, wyprawa: str = "") -> list[dict]:
     t = trasy(stan.katalog).get(wyprawa) if wyprawa else None
     wynik = []
     for z in z_dni(stan, od, do, t[2] if t else frozenset())[:3000]:
+        if not (z := zywe(z)):
+            continue
         data, sc, lat, lon, k, rid = z
         nazwa, gps = re.split(r"[\\/]", sc)[-1], lat is not None and lon is not None
         wynik.append({"id": f"lib{k}{rid}", "name": nazwa, "filename": nazwa, "filePath": sc, "timestamp": data,
                       "url": adres_mini(z), "fullUrl": "api/photo?path=" + quote(sc), "lat": lat if gps else None, "lon": lon if gps else None,
-                      "hasGps": gps, "geotagSource": "exif_camera" if gps else "", "fromLibrary": True})
+                      "hasGps": gps, "geotagSource": "exif_camera" if gps else "", "fromLibrary": True,
+                      **({"odlaczony": _dysk(sc)} if stan_pliku(sc) == "odlaczony" else {})})
     return wynik
 
 
@@ -165,14 +242,33 @@ def liczniki(stan, ukryte=()) -> dict:
     """Dla każdej wyprawy: ile ma zdjęć, okładka i kilka miniatur na listę — jednym zapytaniem dla wszystkich."""
     wynik, w = {}, wszystkie(stan)   # raz na całość, nie raz na wyprawę
     for id_, (od, do, kratki) in trasy(stan.katalog).items():
-        l = [z for z in z_dni(stan, od, do, kratki, w) if z[1] not in ukryte]
+        wsz = [z for z in z_dni(stan, od, do, kratki, w) if z[1] not in ukryte]
+        l = [y for z in wsz if (y := zywe(z, True)) and y[1] not in ukryte]
         if l:
             z_gps = [z for z in l if z[2] is not None] or l   # aparat, a nie zrzut ekranu czy obrazek z komunikatora
             wynik[id_] = {"n": len(l), "okladka": adres_mini(z_gps[len(z_gps) // 2]), "mini": [adres_mini(z_gps[i * len(z_gps) // 5]) for i in range(min(5, len(z_gps)))]}
+        bez = [z[1] for z in wsz if not zywe(z, True)] if _indeks.get("sprawdzone") else []
+        if bez:      # wpisy bez pliku: aplikacja mówi, gdzie były, zamiast pokazywać puste miejsca
+            gdzie = Counter(re.sub(r"[\\/][^\\/]*$", "", s) for s in bez).most_common(1)[0][0]
+            wynik.setdefault(id_, {"n": 0})["bez_pliku"] = {"n": len(bez), "gdzie": gdzie}
+    if _indeks.get("sprawdzone"):      # zdjęcia ze starego importu, których pliku nie ma już nigdzie
+        nazwy = {re.split(r"[\\/]", z[1])[-1].lower() for z in w}
+        for id_, zd in _trasy.get("zdjecia", {}).items():
+            brak = [n for n, sc, mini in zd if n not in nazwy and not mini and stan_pliku(sc) != "jest"]
+            if brak:
+                wynik.setdefault(id_, {"n": 0})["brak"] = brak
     for id_, tytul in _trasy.get("tytuly", {}).items():
         if tytul:
             wynik.setdefault(id_, {"n": 0})["tytul"] = tytul
     return wynik
+
+
+def podsumuj(w: dict) -> dict:
+    """Wynik sprawdzenia zdjęć we wszystkich wyprawach: ile jest w porządku, a gdzie brakuje plików."""
+    t = [(x.get("n", 0), (x.get("bez_pliku") or {}).get("n", 0) + len(x.get("brak") or ()), x.get("tytul") or i, (x.get("bez_pliku") or {}).get("gdzie") or "") for i, x in w.items() if isinstance(x, dict)]
+    zle = sorted((x for x in t if x[1]), key=lambda x: -x[1])
+    return {"ze_zdjeciami": sum(1 for x in t if x[0]), "zdjec": sum(x[0] for x in t), "bez_pliku": sum(x[1] for x in t), "wyprawy_z_brakami": len(zle),
+            "bez_zadnego": sum(1 for x in zle if not x[0]), "najwiecej": [{"tytul": x[2], "brak": x[1], "jest": x[0], "gdzie": x[3]} for x in zle[:8]]}
 
 
 def wiersz(stan, id_: int, baza: str = ""):

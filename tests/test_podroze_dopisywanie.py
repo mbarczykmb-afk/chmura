@@ -106,6 +106,10 @@ def test_przeniesione_zdjecie_odnajduje_sie_po_nazwie(tmp_path):
 
 
 def test_liczniki_zdjec_wszystkich_wypraw(tmp_path):
+    bib = tmp_path / "bib"
+    bib.mkdir()
+    for n in ("paryz1", "paryz2", "bezgps", "dom"):
+        (bib / f"{n}.jpg").write_bytes(b"x")
     d = podroze.folder_danych(tmp_path)
     d.mkdir(parents=True)
     ev = [{"type": "place", "category": "attraction", "lat": 48.85, "lon": 2.35}]
@@ -116,22 +120,22 @@ def test_liczniki_zdjec_wszystkich_wypraw(tmp_path):
     def baza(nazwa, wiersze):
         db = skaner.otworz_baze(tmp_path / nazwa)
         for sc, data, la, lo in wiersze:
-            db.execute("INSERT INTO pliki (korzen, skan, rozszerzenie, sciezka, wzgledna, rozmiar, mtime, rodzaj, data, lat, lon) VALUES ('/bib',1,'.jpg',?,?,1,1,'zdjecie',?,?,?)", (sc, sc, data, la, lo))
+            db.execute("INSERT INTO pliki (korzen, skan, rozszerzenie, sciezka, wzgledna, rozmiar, mtime, rodzaj, data, lat, lon) VALUES ('b',1,'.jpg',?,?,1,1,'zdjecie',?,?,?)", (sc, sc, data, la, lo))
         db.commit()
         db.close()
         return str(tmp_path / nazwa)
-    baza("p.db", [("/bib/paryz1.jpg", "2026-10-05T10:00:00", 48.86, 2.34), ("/bib/bezgps.jpg", "2026-10-06T10:00:00", None, None),
-                  ("/bib/dom.jpg", "2026-10-06T11:00:00", 50.28, 19.56), ("/bib/Odłożone/x.jpg", "2026-10-06T12:00:00", 48.86, 2.34)])
-    baza("projekt.db", [("/bib/paryz1.jpg", "2026-10-05T10:00:00", 48.86, 2.34), ("/bib/paryz2.jpg", "2026-10-07T10:00:00", 48.8, 2.1),
+    baza("p.db", [(str(bib / "paryz1.jpg"), "2026-10-05T10:00:00", 48.86, 2.34), (str(bib / "bezgps.jpg"), "2026-10-06T10:00:00", None, None),
+                  (str(bib / "dom.jpg"), "2026-10-06T11:00:00", 50.28, 19.56), (str(bib / "Odłożone" / "x.jpg"), "2026-10-06T12:00:00", 48.86, 2.34)])
+    baza("projekt.db", [(str(bib / "paryz1.jpg"), "2026-10-05T10:00:00", 48.86, 2.34), (str(bib / "paryz2.jpg"), "2026-10-07T10:00:00", 48.8, 2.1),
                         ("/obce/paryz3.jpg", "2026-10-07T11:00:00", 48.8, 2.1)])
-    s = SimpleNamespace(katalog=tmp_path, przegladarka=SimpleNamespace(baza=str(tmp_path / "p.db")), podroze_korzenie=lambda: ["/bib"],
+    s = SimpleNamespace(katalog=tmp_path, przegladarka=SimpleNamespace(baza=str(tmp_path / "p.db")), podroze_korzenie=lambda: [str(bib)],
                         projekty=SimpleNamespace(skrot=lambda: [{"id": "p1"}], baza=lambda i: tmp_path / "projekt.db"))
     w = zdjecia_wypraw.liczniki(s)
     assert set(w) == {"fr"} and w["fr"]["n"] == 3                       # bez zdjęcia z domu, kosza, powtórki i obcego folderu
     assert {z["name"] for z in zdjecia_wypraw.lista(s, "2026-10-04", "2026-10-08", "fr")} == {"paryz1.jpg", "bezgps.jpg", "paryz2.jpg"}
     assert any("&b=p1" in z["url"] for z in zdjecia_wypraw.lista(s, "2026-10-04", "2026-10-08", "fr"))
-    assert zdjecia_wypraw.liczniki(s, {"/bib/paryz1.jpg"})["fr"]["n"] == 2
-    assert zdjecia_wypraw.wiersz(s, 2, "p1")[0] == "/bib/paryz2.jpg" and zdjecia_wypraw.wiersz(s, 1, "nie-ma") is None
+    assert zdjecia_wypraw.liczniki(s, {str(bib / "paryz1.jpg")})["fr"]["n"] == 2
+    assert zdjecia_wypraw.wiersz(s, 2, "p1")[0] == str(bib / "paryz2.jpg") and zdjecia_wypraw.wiersz(s, 1, "nie-ma") is None
 
 
 def test_bledna_nazwa_starego_generatora(tmp_path):
@@ -277,3 +281,42 @@ def test_nazwy_miejsc_zamiast_panstwa(tmp_path):
     e = [x["name"] for x in t["days"][0]["events"]]
     assert e[:2] == ["Porto da Cruz", "Moja kawiarnia"] and "Portugalia" not in e and "Odwiedzone miejsce" not in e
     assert t["title"] == "Madera (Grudzień 2026)" and "Porto da Cruz" in t["highlights"]
+
+
+def test_wpisy_bez_pliku_znikaja_a_kopia_pod_nowym_adresem_zostaje(tmp_path, monkeypatch):
+    """Zgłoszenie z grudnia 2026: puste kółka na mapie i okładka „Brak pliku”."""
+    import time
+    from katalogator import aplikacja
+    srv, _u, s = aplikacja.uruchom_serwer(tmp_path / "dane")
+    try:
+        stary, nowy = tmp_path / "stary", tmp_path / "nowy"
+        stary.mkdir(), nowy.mkdir()
+        (nowy / "a.jpg").write_bytes(b"x"), (stary / "c.jpg").write_bytes(b"x")
+        s.przegladarka.ustaw_foldery([str(stary), str(nowy)])
+        db = skaner.otworz_baze(s.przegladarka.baza)
+        with db:
+            for f, n in ((stary, "a.jpg"), (stary, "b.jpg"), (stary, "c.jpg"), (nowy, "a.jpg")):
+                db.execute("INSERT INTO pliki (korzen,skan,rozszerzenie,sciezka,wzgledna,rozmiar,mtime,rodzaj,data,lat,lon) VALUES ('b',1,'.jpg',?,?,1,1,'zdjecie',?,48.86,2.34)", (str(f / n), n, f"2026-10-05T1{ord(n[0]) - 97}:00:00"))
+        db.close()
+        d = podroze.folder_danych(s.katalog)
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "sample-trips.json").write_text(json.dumps({"trips": [{"id": "fr", "title": "Paryż", "startDate": "2026-10-05", "endDate": "2026-10-06", "days": [
+            {"date": "2026-10-05", "events": [{"type": "place", "lat": 48.86, "lon": 2.34}]}],
+            "photos": [{"filename": "Z_Importu.jpg", "filePath": str(stary / "z_importu.jpg")}, {"filename": "c.jpg", "filePath": "D:\\Dawne\\c.jpg"}]}]}), encoding="utf-8")
+        l = zdjecia_wypraw.lista(s, "2026-10-05", "2026-10-06", "fr")
+        assert [z["filePath"] for z in l] == [str(nowy / "a.jpg"), str(stary / "c.jpg")] and not any("odlaczony" in z for z in l)
+        assert s.podroze_szukaj("a.jpg") == str(nowy / "a.jpg") and s.podroze_szukaj("b.jpg") is None
+        t0 = time.time()
+        while "_sprawdzam" in (w := s.podroze_liczniki()) and time.time() - t0 < 10:
+            time.sleep(.02)
+        assert w["fr"]["n"] == 2 and w["fr"]["bez_pliku"] == {"n": 1, "gdzie": str(stary)} and w["fr"]["brak"] == ["z_importu.jpg"]
+        f = s.podroze_info()["zdjecia_wypraw"]
+        assert (f["zdjec"], f["bez_pliku"], f["wyprawy_z_brakami"], f["bez_zadnego"]) == (2, 2, 1, 0) and f["najwiecej"][0]["gdzie"] == str(stary)
+        assert podroze.odpowiedz_get(s.katalog, "api/photo", {"path": [str(stary / "b.jpg")], "okladka": ["1"]}, s.podroze_korzenie(), s.podroze_szukaj, s) == ("brak",)
+        # odłączony dysk: zdjęcia zostają, z informacją którego dysku brakuje
+        monkeypatch.setattr(zdjecia_wypraw, "stan_pliku", lambda sc, tylko=False: "odlaczony")
+        l = zdjecia_wypraw.lista(s, "2026-10-05", "2026-10-06", "fr")
+        assert len(l) == 3 and all(z["odlaczony"] for z in l)
+        assert zdjecia_wypraw._dysk("X:\\Photos\\a.jpg") == "X:\\" and zdjecia_wypraw._dysk("\\\\nas\\homes\\a\\b.jpg") == "\\\\nas\\homes"
+    finally:
+        srv.server_close()

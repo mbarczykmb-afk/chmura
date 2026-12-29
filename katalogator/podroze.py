@@ -302,6 +302,8 @@ def odpowiedz_get(katalog, rel: str, q: dict, korzenie: list[str], szukaj=None, 
         if kod == "zabronione":
             return ("zabronione",)
         if p is None or ukryte and str(p) in {str(Path(u).resolve()) for u in ukryte}:
+            if q.get("okladka"):       # okładka wyprawy: aplikacja weźmie następne zdjęcie albo mapkę
+                return ("brak",)
             if q.get("mini"):
                 return ("bajty", ZNAK_BRAKU, "image/svg+xml; charset=utf-8")
             return ("bajty", zastepcze_svg(re.split(r"[\\/]", zadanie)[-1]), "image/svg+xml; charset=utf-8")
