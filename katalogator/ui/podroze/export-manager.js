@@ -146,7 +146,7 @@ class ExportManager {
         else if (p.category === 'lodging') style = 'style-lodging';
         else if (p.category === 'airport') style = 'style-airport';
 
-        const timeStr = p.start ? p.start.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' }) : '';
+        const timeStr = window.czas.godz(p);
         const descHtml = `
           <div style="font-family:sans-serif; line-height:1.4;">
             <h3>${p.name}</h3>
@@ -274,7 +274,7 @@ class ExportManager {
           this.escapeCsv(''),
           this.escapeCsv(''),
           this.escapeCsv(''),
-          this.escapeCsv(`Nr: ${b.bookingNumber} | Koszt: ${b.price || 'Opłacono'}`),
+          this.escapeCsv([b.bookingNumber && `Nr: ${b.bookingNumber}`, b.price && `Koszt: ${b.price}`].filter(Boolean).join(' | ')),
           this.escapeCsv(b.included || b.roomType || b.flightNumber || '')
         ].join(',') + '\r\n';
       });
@@ -287,7 +287,7 @@ class ExportManager {
 
       day.events.forEach(ev => {
         if (ev.type === 'place') {
-          const timeStr = ev.start ? ev.start.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' }) : '';
+          const timeStr = window.czas.godz(ev);
           const durMin = (ev.start && ev.end) ? Math.round((ev.end - ev.start) / 60000) : '';
           const photosCount = (ev.photos && ev.photos.length > 0) ? `📷 ${ev.photos.length} zdjęć` : '';
 
@@ -308,7 +308,7 @@ class ExportManager {
           ].join(',') + '\r\n';
 
         } else if (ev.type === 'activity') {
-          const timeStr = ev.start ? ev.start.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' }) : '';
+          const timeStr = window.czas.godz(ev);
           const durMin = (ev.start && ev.end) ? Math.round((ev.end - ev.start) / 60000) : '';
           const distKm = ev.distanceMeters ? (ev.distanceMeters / 1000).toFixed(2) : '0';
           const typeName = (ev.activityType || 'Trasa').replace('IN_', '').replace('_', ' ');
@@ -389,7 +389,7 @@ class ExportManager {
           lines.push(`DTEND:${this.formatIcsDate(end)}`);
           lines.push(`SUMMARY:${b.icon || '📌'} ${b.title}`);
           lines.push(`LOCATION:${b.address || b.pickup || b.departureAirport || ''}`);
-          lines.push(`DESCRIPTION:Numer rezerwacji: ${b.bookingNumber}\\nKoszt: ${b.price || '-'}\\n${b.included || b.roomType || ''}`);
+          lines.push(`DESCRIPTION:Numer rezerwacji: ${b.bookingNumber || '-'}\\nKoszt: ${b.price || '-'}\\n${b.included || b.roomType || ''}`);
           lines.push('STATUS:CONFIRMED');
           lines.push('END:VEVENT');
         }

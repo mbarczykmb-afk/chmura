@@ -138,6 +138,7 @@
 
   window.kraje = {
     sylwetka,
+    punkt: (lat, lon) => poligony ? krajPunktu(lat, lon) : undefined,
     krajeTripu, po, wybrane: () => wybrane || '',
     filtr: (trip) => !wybrane || krajeTripu(trip).includes(wybrane),
     wyczysc: () => wybierz(null)

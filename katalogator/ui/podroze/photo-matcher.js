@@ -264,8 +264,11 @@ class PhotoMatcher {
   matchPhotoToTrip(photo, trip) {
     if (!photo.timestamp || !trip || !trip.days) return;
 
-    const photoTime = photo.timestamp.getTime();
-    const photoDateStr = photo.timestamp.toISOString().split('T')[0];
+    // zdjęcie ma godzinę z zegarka na miejscu, a miejsca z osi czasu — chwile ze strefą
+    const photoDateStr = photo.timestamp.toLocaleDateString('sv');
+    const dzienZdjecia = trip.days.find(d => d.date === photoDateStr) || trip.days[0];
+    const punkt = (dzienZdjecia && dzienZdjecia.events || []).find(e => e.type === 'place' && e.lat);
+    const photoTime = window.czas.chwila(photo.timestamp, punkt && window.czas.strefaZdarzenia(punkt)).getTime();
 
     // Find day index
     let matchedDayIndex = trip.days.findIndex(d => d.date === photoDateStr);

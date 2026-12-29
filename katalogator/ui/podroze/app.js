@@ -649,7 +649,7 @@ function setupEventListeners() {
             <span>✅ Pomyślnie rozpoznano:</span> <span>${parsed.title}</span>
           </div>
           <div class="text-emerald-800 text-xs">
-            Nr rezerwacji: <b>${parsed.bookingNumber}</b> • Kategoria: <b>${parsed.categoryLabel}</b> • Koszt: <b>${parsed.price || 'N/A'}</b>
+            Nr rezerwacji: <b>${parsed.bookingNumber || 'brak w dokumencie'}</b> • Kategoria: <b>${parsed.categoryLabel}</b> • Koszt: <b>${parsed.price || 'brak w dokumencie'}</b>
           </div>
           <div class="text-2xs text-emerald-700">
             Rezerwacja została powiązana z osią czasu i dodana do podsumowania podróży.
@@ -1696,7 +1696,7 @@ function attachPreloadedSampleData() {
     if (window._preloadedSampleBookings && Array.isArray(window._preloadedSampleBookings)) {
       window._preloadedSampleBookings.forEach(sb => {
         // Convert ISO string dates to Date objects
-        const b = { ...sb };
+        const b = window.bookingParser.bezZmyslonych({ ...sb });
         if (b.pickupDate) b.pickupDate = new Date(b.pickupDate);
         if (b.returnDate) b.returnDate = new Date(b.returnDate);
         if (b.checkInDate) b.checkInDate = new Date(b.checkInDate);
@@ -1713,12 +1713,12 @@ function attachPreloadedSampleData() {
     if (madeiraTrip.photos && Array.isArray(madeiraTrip.photos) && madeiraTrip.photos.length > 0) {
       window.photoMatcher.photos = madeiraTrip.photos.map(p => ({
         ...p,
-        timestamp: p.timestamp instanceof Date ? p.timestamp : new Date(p.timestamp)
+        timestamp: window.czas.data(p.timestamp)
       }));
     } else if (window.USER_PHOTOS_INDEX && Array.isArray(window.USER_PHOTOS_INDEX) && window.USER_PHOTOS_INDEX.length > 0) {
       madeiraTrip.photos = window.USER_PHOTOS_INDEX.map(p => ({
         ...p,
-        timestamp: p.timestamp instanceof Date ? p.timestamp : new Date(p.timestamp)
+        timestamp: window.czas.data(p.timestamp)
       }));
       window.photoMatcher.photos = madeiraTrip.photos;
     } else if (window._preloadedSamplePhotos && Array.isArray(window._preloadedSamplePhotos)) {
@@ -1726,7 +1726,7 @@ function attachPreloadedSampleData() {
       window._preloadedSamplePhotos.forEach(sp => {
         const photo = {
           ...sp,
-          timestamp: new Date(sp.timestamp)
+          timestamp: window.czas.data(sp.timestamp)
         };
         window.photoMatcher.matchPhotoToTrip(photo, madeiraTrip);
         madeiraTrip.photos.push(photo);
@@ -2189,38 +2189,15 @@ function pokazWyprawyNaMapie() {
   if (p.length) catalogMap.fitBounds(L.latLngBounds(p), { padding: [46, 46], maxZoom: 8, animate: false });
 }
 
-function renderItakaCards(details) {
+function renderItakaCards(details) {   // tylko to, co naprawdę zapisano: bez domyślnych lotnisk, linii, bagażu i auta
   if (!details) return '';
-  return `
+  const karta = (ikona, tytul, glowne, reszta = '') => !glowne && !reszta ? '' : `
     <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-700/80 space-y-1">
-      <div class="text-slate-400 font-semibold flex items-center gap-1.5">
-        <span>✈️</span> <span>Przelot czarterowy</span>
-      </div>
-      <div class="font-bold text-slate-100 text-sm">${details.flightRoute || 'Katowice (KTW) ↔ Funchal (FNC)'}</div>
-      <div class="text-3xs text-slate-400">${details.flightNumberOut || 'Czarter Enter Air'} • Bagaż 20kg</div>
-    </div>
-    <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-700/80 space-y-1">
-      <div class="text-slate-400 font-semibold flex items-center gap-1.5">
-        <span>🏨</span> <span>Baza noclegowa & Hotel</span>
-      </div>
-      <div class="font-bold text-slate-100 text-sm">${details.hotel || '—'}</div>
-      <div class="text-3xs text-teal-300">${details.board || 'Widok na ocean • Wyżywienie HB / All Inclusive'}</div>
-    </div>
-    <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-700/80 space-y-1">
-      <div class="text-slate-400 font-semibold flex items-center gap-1.5">
-        <span>🚌</span> <span>Transfer & Rezydent</span>
-      </div>
-      <div class="font-bold text-slate-100 text-sm">${details.tourOperator ? details.tourOperator + ' + Rezydent' : 'Autokar ITAKA + Rezydent'}</div>
-      <div class="text-3xs text-sky-300">Transfer lotnisko ↔ hotel • Polskojęzyczna opieka na wyspie</div>
-    </div>
-    <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-700/80 space-y-1">
-      <div class="text-slate-400 font-semibold flex items-center gap-1.5">
-        <span>🚗</span> <span>Wynajem samochodu</span>
-      </div>
-      <div class="font-bold text-slate-100 text-sm">${details.carModel || 'Renault Clio / VW Polo'}</div>
-      <div class="text-3xs text-amber-300">${details.carRental || 'Madeira Car Rental • Pełne ubezpieczenie (Zero Excess)'}</div>
-    </div>
-  `;
+      <div class="text-slate-400 font-semibold flex items-center gap-1.5"><span>${ikona}</span> <span>${tytul}</span></div>
+      <div class="font-bold text-slate-100 text-sm">${glowne || ''}</div>
+      ${reszta ? `<div class="text-3xs text-slate-400">${reszta}</div>` : ''}
+    </div>`;
+  return karta('✈️', 'Przelot', details.flightRoute, details.flightNumberOut) + karta('🏨', 'Hotel', details.hotel, details.board) + karta('🚗', 'Wynajem samochodu', details.carModel, details.carRental);
 }
 
 // Render Trip Detail View
@@ -2277,7 +2254,7 @@ function renderTripDetail(trip) {
     if (itakaSubtitle) {
       itakaSubtitle.style.removeProperty('display');
       itakaSubtitle.style.display = 'block';
-      itakaSubtitle.innerHTML = `Organizator: <b>${trip.itakaDetails.tourOperator || 'Biuro Podróży ITAKA S.A.'}</b> • Umowa/Voucher: <code class="font-mono text-teal-300 font-bold bg-slate-950 px-1.5 py-0.5 rounded border border-slate-700">${trip.itakaDetails.reservationNumber || '—'}</code>`;
+      itakaSubtitle.innerHTML = `Organizator: <b>${trip.itakaDetails.tourOperator || 'biuro podróży'}</b> • Umowa/Voucher: <code class="font-mono text-teal-300 font-bold bg-slate-950 px-1.5 py-0.5 rounded border border-slate-700">${trip.itakaDetails.reservationNumber || '—'}</code>`;
     }
     if (itakaCardContainer) {
       itakaCardContainer.style.removeProperty('display');
@@ -2357,7 +2334,7 @@ function renderTripDetail(trip) {
     const dayPhotos = (trip.photos || []).filter(p => p.dayNumber === dayNumber);
     const dayBookings = (trip.bookings || []).filter(b => {
       const bDate = b.pickupDate || b.checkInDate || b.departureDate || b.visitDate;
-      return bDate && bDate.toISOString().split('T')[0] === day.date;
+      return bDate && bDate.toLocaleDateString('sv') === day.date;
     });
 
     // Re-categorize all places with updated semantic intelligence (catching mountain summits like Nosal)
@@ -2401,7 +2378,7 @@ function renderTripDetail(trip) {
           categoryIcon: p.categoryIcon,
           categoryLabel: p.categoryLabel,
           day: dayNumber,
-          time: p.start ? p.start.toLocaleTimeString('pl-PL', {hour:'2-digit', minute:'2-digit'}) : ''
+          time: window.czas.godz(p)
         });
       }
     });
@@ -2526,18 +2503,18 @@ function renderBookingsSection(trip) {
       extraDetails = `
         <div class="text-xs text-slate-300 space-y-1">
           <div><b>Organizator:</b> <span class="text-teal-300 font-bold">${b.provider}</span></div>
-          <div><b>Hotel:</b> <span class="text-slate-100 font-semibold">${b.hotelName}</span> (${b.boardBasis || 'HB'})</div>
-          <div><b>Przelot:</b> ${b.flightInfo || 'Czarter ITAKA'}</div>
-          <div><b>Transfer:</b> ${b.transferInfo || 'Autokar lotnisko ↔ hotel'}</div>
+          <div${b.hotelName ? '' : ' hidden'}><b>Hotel:</b> <span class="text-slate-100 font-semibold">${b.hotelName}</span>${b.boardBasis ? ` (${b.boardBasis})` : ''}</div>
+          ${b.flightInfo ? `<div style="white-space:pre-line"><b>Przelot:</b> ${b.flightInfo}</div>` : ''}
+          ${b.transferInfo ? `<div><b>Transfer:</b> ${b.transferInfo}</div>` : ''}
           ${b.repContact ? `<div class="text-3xs text-teal-300 bg-teal-500/10 border border-teal-500/30 p-1.5 rounded-lg mt-1">📞 ${b.repContact}</div>` : ''}
         </div>
       `;
     } else if (b.type === 'car_rental') {
       extraDetails = `
         <div class="text-xs text-slate-300 space-y-0.5">
-          <div><b>Model:</b> <span class="text-cyan-300">${b.carModel}</span></div>
-          <div><b>Odbiór:</b> ${b.pickup} (${b.pickupDate ? b.pickupDate.toLocaleString('pl-PL', {dateStyle:'short', timeStyle:'short'}) : ''})</div>
-          <div><b>Zwrot:</b> ${b.returnPlace} (${b.returnDate ? b.returnDate.toLocaleString('pl-PL', {dateStyle:'short', timeStyle:'short'}) : ''})</div>
+          <div${b.carModel ? '' : ' hidden'}><b>Model:</b> <span class="text-cyan-300">${b.carModel}</span></div>
+          <div><b>Odbiór:</b> ${[b.pickup, window.bookingParser.kiedy(b.pickupDate)].filter(Boolean).join(', ')}</div>
+          <div><b>Zwrot:</b> ${[b.returnPlace, window.bookingParser.kiedy(b.returnDate)].filter(Boolean).join(', ')}</div>
           ${b.included ? `<div class="text-3xs text-emerald-300 bg-emerald-950/80 border border-emerald-500/30 p-1.5 rounded-lg mt-1">${b.included}</div>` : ''}
         </div>
       `;
@@ -2545,7 +2522,7 @@ function renderBookingsSection(trip) {
       extraDetails = `
         <div class="text-xs text-slate-300 space-y-0.5">
           <div><b>Obiekt:</b> <span class="text-indigo-300">${b.hotelName}</span></div>
-          <div><b>Adres:</b> ${b.address}</div>
+          <div${b.address ? '' : ' hidden'}><b>Adres:</b> ${b.address}</div>
           <div><b>Pobyt:</b> ${b.checkInDate ? b.checkInDate.toLocaleDateString('pl-PL') : ''} – ${b.checkOutDate ? b.checkOutDate.toLocaleDateString('pl-PL') : ''}</div>
           ${b.roomType ? `<div class="text-3xs text-blue-300 bg-blue-950/80 border border-blue-500/30 p-1.5 rounded-lg mt-1">${b.roomType}</div>` : ''}
         </div>
@@ -2553,9 +2530,10 @@ function renderBookingsSection(trip) {
     } else if (b.type === 'flight') {
       extraDetails = `
         <div class="text-xs text-slate-300 space-y-0.5">
-          <div><b>Rejs:</b> <span class="text-sky-300">${b.flightNumber}</span> (${b.airline})</div>
-          <div><b>Trasa:</b> ${b.departureAirport} ➔ ${b.arrivalAirport}</div>
-          <div><b>Wylot:</b> ${b.departureDate ? b.departureDate.toLocaleString('pl-PL', {dateStyle:'short', timeStyle:'short'}) : ''}</div>
+          <div><b>Rejs:</b> <span class="text-sky-300">${b.flightNumber || ''}</span> ${b.airline || ''}</div>
+          ${b.departureAirport && b.arrivalAirport ? `<div><b>Trasa:</b> ${b.departureAirport} ➔ ${b.arrivalAirport}</div>` : ''}
+          ${b.departureDate ? `<div><b>Wylot:</b> ${window.bookingParser.kiedy(b.departureDate)}</div>` : ''}
+          ${b.arrivalDate ? `<div><b>Przylot:</b> ${window.bookingParser.kiedy(b.arrivalDate)}</div>` : ''}
           ${b.seat ? `<div><b>Miejsca:</b> ${b.seat}</div>` : ''}
         </div>
       `;
@@ -2563,7 +2541,7 @@ function renderBookingsSection(trip) {
       extraDetails = `
         <div class="text-xs text-slate-300 space-y-0.5">
           <div><b>Atrakcja:</b> <span class="text-emerald-300">${b.attractionName || b.title}</span></div>
-          <div><b>Termin:</b> ${b.visitDate ? b.visitDate.toLocaleString('pl-PL', {dateStyle:'short', timeStyle:'short'}) : ''}</div>
+          <div><b>Termin:</b> ${window.bookingParser.kiedy(b.visitDate)}</div>
           ${b.ticketCount ? `<div><b>Bilety:</b> ${b.ticketCount}</div>` : ''}
         </div>
       `;
@@ -2574,7 +2552,7 @@ function renderBookingsSection(trip) {
         <div class="flex items-center gap-2">
           <span class="text-2xl">${b.icon || '📌'}</span>
           <div>
-            <span class="text-3xs uppercase tracking-wider font-bold text-blue-300 bg-blue-950/80 px-2 py-0.5 rounded-md border border-blue-500/40">${b.categoryLabel || b.provider}</span>
+            <span class="text-3xs uppercase tracking-wider font-bold text-blue-300 bg-blue-950/80 px-2 py-0.5 rounded-md border border-blue-500/40">${b.categoryLabel || b.provider || 'Rezerwacja'}</span>
             <h5 class="text-xs font-bold text-slate-100 leading-tight mt-0.5">${b.title}</h5>
           </div>
         </div>
@@ -2583,7 +2561,7 @@ function renderBookingsSection(trip) {
         </div>
       </div>
       ${extraDetails}
-      <div class="flex items-center justify-between pt-1 border-t border-slate-800 text-3xs text-slate-400">
+      <div class="flex items-center justify-between pt-1 border-t border-slate-800 text-3xs text-slate-400"${b.bookingNumber ? '' : ' style="display:none"'}>
         <span>Nr: <code class="font-mono font-bold text-cyan-300 bg-slate-950 px-1.5 py-0.5 rounded border border-cyan-500/30">${b.bookingNumber}</code></span>
         <button class="text-cyan-400 hover:text-cyan-300 font-bold btn-copy-booking" data-booking="${b.bookingNumber}">Kopiuj nr</button>
       </div>
@@ -2813,7 +2791,7 @@ async function loadLibraryPhotosForTrip(trip, cicho = false) {
   const nazwaZ = (p) => String(p.filename || p.name || p.filePath || '').split(/[\\/]/).pop().toLowerCase(), wBibl = new Set(lista.map(nazwaZ));
   const reczne = (trip.photos || []).filter(p => !p.fromLibrary && !wBibl.has(nazwaZ(p)));
   const zbior = lista.map(p => {
-    const f = { ...p, timestamp: new Date(p.timestamp) };
+    const f = { ...p, timestamp: window.czas.data(p.timestamp) };
     if (window.photoMatcher && window.photoMatcher.matchPhotoToTrip) window.photoMatcher.matchPhotoToTrip(f, trip);
     const idx = (trip.days || []).findIndex(d => d.date === String(p.timestamp).slice(0, 10));   // dzień wg czasu lokalnego zdjęcia
     if (idx >= 0) f.dayNumber = idx + 1;
@@ -2849,7 +2827,7 @@ function loadUserPhotosFromIndexStare(trip) {
     if (photoList && photoList.length > 0) {
       trip.photos = photoList.map(p => ({
         ...p,
-        timestamp: p.timestamp instanceof Date ? p.timestamp : new Date(p.timestamp)
+        timestamp: window.czas.data(p.timestamp)
       }));
 
       window.photoMatcher.photos = trip.photos;
@@ -2885,7 +2863,7 @@ function loadUserPhotosFromIndexStare(trip) {
       if (Array.isArray(data) && data.length > 0) {
         trip.photos = data.map(p => ({
           ...p,
-          timestamp: p.timestamp ? new Date(p.timestamp) : new Date(),
+          timestamp: p.timestamp ? window.czas.data(p.timestamp) : new Date(),
           url: p.url || `api/photo?path=${encodeURIComponent(p.filePath)}`
         }));
         window.photoMatcher.photos = trip.photos;
@@ -3790,7 +3768,7 @@ function generateMarkdownForTrip(trip) {
   if (trip.bookings && trip.bookings.length > 0) {
     lines.push(`### 📬 Rezerwacje & Vouchery`);
     trip.bookings.forEach(b => {
-      lines.push(`- **${b.icon || '📌'} ${b.title}** (Nr rezerwacji: \`${b.bookingNumber}\`, Koszt: ${b.price || 'Opłacono'})`);
+      lines.push(`- **${b.icon || '📌'} ${b.title}**${b.bookingNumber || b.price ? ` (${[b.bookingNumber && `nr rezerwacji: ${b.bookingNumber}`, b.price && `koszt: ${b.price}`].filter(Boolean).join(', ')})` : ''}`);
       if (b.pickup) lines.push(`  - Odbiór / Zameldowanie: ${b.pickup || b.address}`);
       if (b.included) lines.push(`  - W cenie: ${b.included}`);
     });
@@ -3802,7 +3780,7 @@ function generateMarkdownForTrip(trip) {
     lines.push(`### ✈️ Podróż & Transfer lotniczy`);
     flights.forEach(f => {
       const durMin = f.end ? Math.round((f.end - f.start) / 60000) : 0;
-      lines.push(`- **Lot**: ${f.start.toLocaleDateString('pl-PL')} ${f.start.toLocaleTimeString('pl-PL', {hour:'2-digit', minute:'2-digit'})} (czas lotu: ok. ${Math.floor(durMin/60)}h ${durMin%60}m)`);
+      lines.push(`- **Lot**: ${window.czas.dzien(f)}, wylot ${window.czas.godz(f)}, przylot ${window.czas.godz(f, true)} (czas miejscowy, czas lotu: ok. ${Math.floor(durMin/60)}h ${durMin%60}m)`);
     });
     lines.push('');
   }
@@ -3817,7 +3795,7 @@ function generateMarkdownForTrip(trip) {
     const dayPhotos = (trip.photos || []).filter(p => p.dayNumber === dayNumber);
     const dayBookings = (trip.bookings || []).filter(b => {
       const bDate = b.pickupDate || b.checkInDate || b.departureDate || b.visitDate;
-      return bDate && bDate.toISOString().split('T')[0] === day.date;
+      return bDate && bDate.toLocaleDateString('sv') === day.date;
     });
 
     let startLocation = places[0] ? places[0].name : 'Początek trasy';
@@ -3875,7 +3853,7 @@ function generateMarkdownForTrip(trip) {
     lines.push(`## 📅 Dzień ${dayNumber}: ${dateStr}`);
     if (dayBookings.length > 0) {
       dayBookings.forEach(db => {
-        lines.push(`- **Rezerwacja dnia**: ${db.icon} ${db.title} (Nr: \`${db.bookingNumber}\`)`);
+        lines.push(`- **Rezerwacja dnia**: ${db.icon} ${db.title}${db.bookingNumber ? ` (nr: ${db.bookingNumber})` : ''}`);
       });
     }
     lines.push(`- **Start**: ${startLocation}`);
@@ -3887,15 +3865,15 @@ function generateMarkdownForTrip(trip) {
     }
     if (peaks.length > 0) {
       lines.push(`- **Zdobyte szczyty i punkty widokowe**:`);
-      peaks.forEach(pk => lines.push(`  - ⛰️ ${pk.name} (${pk.start ? pk.start.toLocaleTimeString('pl-PL', {hour:'2-digit', minute:'2-digit'}) : ''})`));
+      peaks.forEach(pk => lines.push(`  - ⛰️ ${pk.name} (${window.czas.godz(pk)})`));
     }
     if (attractions.length > 0) {
       lines.push(`- **Zwiedzanie i punkty**:`);
-      attractions.forEach(a => lines.push(`  - 📍 ${a.name} (${a.start ? a.start.toLocaleTimeString('pl-PL', {hour:'2-digit', minute:'2-digit'}) : ''})`));
+      attractions.forEach(a => lines.push(`  - 📍 ${a.name} (${window.czas.godz(a)})`));
     }
     if (food.length > 0) {
       lines.push(`- **Restauracje i gastronomia**:`);
-      food.forEach(f => lines.push(`  - 🍴 ${f.name} (${f.start.toLocaleTimeString('pl-PL', {hour:'2-digit', minute:'2-digit'})})`));
+      food.forEach(f => lines.push(`  - 🍴 ${f.name} (${window.czas.godz(f)})`));
     }
     if (dayPhotos.length > 0) {
       lines.push(`- **Zdjęcia (${dayPhotos.length})**: ${dayPhotos.map(p => p.matchedPlace || p.name).join(', ')}`);
@@ -3922,7 +3900,7 @@ function loadPreparsedTrips(tripsArray) {
       flightCount: trip.totalKmFlight > 0 ? 1 : 0
     };
     trip.highlights = trip.highlights || [];
-    trip.bookings = trip.bookings || [];
+    trip.bookings = (trip.bookings || []).map(b => { const c = window.bookingParser.bezZmyslonych({ ...b }); for (const k of ['pickupDate', 'returnDate', 'checkInDate', 'checkOutDate', 'departureDate', 'arrivalDate', 'visitDate']) if (c[k]) c[k] = new Date(c[k]); return c; });
     trip.photos = (trip.photos || []).map(p => typeof p === 'object' && p ? { ...p } : { url: String(p) });
     trip.photos.forEach(p => {   // dane ze starego importu: adres pliku podaje teraz program, a dzień wynika z daty
       const m = /[?&](?:path|file)=([^&]+)/.exec(p.url || ''), sc = p.filePath || (m && decodeURIComponent(m[1])) || (!/^(data:|blob:|https?:|api\/|thumbnails\/)/.test(p.url || '') && (p.url || p.filename)) || '';

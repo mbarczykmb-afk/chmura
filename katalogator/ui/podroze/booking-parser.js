@@ -114,36 +114,38 @@ class BookingParser {
     else if (lower.includes('coral')) provider = 'Coral Travel';
 
     // Booking / contract number
-    let bookingNumber = 'ITK-' + Math.floor(100000 + Math.random() * 900000);
-    const numMatch = combined.match(/(?:nr\s*(?:rezerwacji|umowy)|rezerwacj[ia]|voucher|kod\s*umowy)[:\s#]*([A-Z0-9\-\/]{4,20})/i);
+    let bookingNumber = '';
+    const numMatch = combined.match(/(?:n(?:umer|r)\.?\s*(?:rezerwacji(?:\s*\/\s*umowy)?|umowy)|rezerwacj[ia]|voucher|kod\s*umowy)[:\s#]*((?=[A-Z\-\/]*\d)[A-Z0-9\-\/]{4,20})/i);
     if (numMatch) {
       bookingNumber = numMatch[1].trim();
     }
 
     // Hotel
-    let hotelName = 'Hotel Vidamar Resort Madeira *****';
-    const hotelMatch = combined.match(/(?:hotel|obiekt|zakwaterowanie)[:\s]*([^\n\r,]+)/i);
+    let hotelName = '';
+    const hotelMatch = combined.match(/^[ \t]*(?:obiekt|hotel|zakwaterowanie)[ \t]*:[ \t]*([^\n\r,]+)/im) || combined.match(/\b(hotel[ \t]+[A-ZŻŹĆŚŁÓ][^\n\r,]+)/i);
     if (hotelMatch && hotelMatch[1].trim().length > 3) {
       hotelName = hotelMatch[1].trim();
     }
 
     // Flight
-    let flightInfo = 'Czarter ITAKA (Enter Air / Smartwings: WAW ↔ FNC)';
-    const flightMatch = combined.match(/(?:lot|czarter|przelot)[:\s]*([^\n\r]+)/i);
-    if (flightMatch && flightMatch[1].trim().length > 5) {
-      flightInfo = flightMatch[1].trim();
-    }
+    let flightInfo = '';
+    // pełne wiersze „Wylot: …” i „Powrót: …” z dokumentu, z godzinami biura podróży (czas miejscowy lotnisk)
+    const loty = [...combined.matchAll(/^[ \t]*(?:data\s+)?(wylot|powr[óo]t|przylot|lot powrotny)[ \t]*[:\-–][ \t]*([^\n\r]*\d[^\n\r]*)$/gim)].map(m => `${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()}: ${m[2].trim()}`);
+    const flightMatch = combined.match(/\b(?:lot|czarter|przelot)\b[ \t]*:[ \t]*([^\n\r]{6,})/i);
+    if (loty.length) flightInfo = loty.join('\n');
+    else if (flightMatch) flightInfo = flightMatch[1].trim();
 
     // Dates
     const dates = this.extractDatesFromText(combined);
-    const departureDate = dates.length > 0 ? dates[0] : new Date('2025-12-10T06:15:00Z');
-    const returnDate = dates.length > 1 ? dates[dates.length - 1] : new Date('2025-12-17T18:30:00Z');
+    const godzLotu = (re) => { const l = loty.find(x => re.test(x)); return l ? this.extractDatesFromText(l)[0] || null : null; };
+    const departureDate = godzLotu(/^wylot/i) || (dates.length > 0 ? dates[0] : null);
+    const returnDate = godzLotu(/powr/i) || (dates.length > 1 ? dates[dates.length - 1] : null);
 
     return {
       type: 'tour_package',
       categoryLabel: 'Wycieczka ' + provider.replace('Biuro Podróży ', ''),
       icon: '🌴',
-      title: `${provider}: Madera (${hotelName})`,
+      title: hotelName ? `${provider}: ${hotelName}` : provider,
       provider: provider,
       bookingNumber: bookingNumber,
       departureDate: departureDate,
@@ -151,11 +153,8 @@ class BookingParser {
       date: departureDate,
       hotelName: hotelName,
       flightInfo: flightInfo,
-      transferInfo: 'Transfer autokarowy z lotniska do hotelu i powrót z asystą rezydenta',
-      boardBasis: 'HB (Śniadania i obiadokolacje w formie bufetów)',
-      repContact: 'Polskojęzyczny rezydent na Maderze',
-      details: `Wycieczka zorganizowana z biurem podróży ${provider}. Przelot czarterowy, hotel ${hotelName}, transfer autokarowy oraz opieka rezydenta.`,
-      price: 'Opłacono pakiet wycieczkowy'
+      boardBasis: (combined.match(/wy[żz]ywienie[ \t]*:[ \t]*([^\n\r]+)/i) || [])[1]?.trim() || '',
+      price: ''
     };
   }
 
@@ -183,13 +182,13 @@ class BookingParser {
     else if (lower.includes('centauro')) provider = 'Centauro';
 
     // Booking / Voucher Number
-    const bookNumMatch = combined.match(/(?:numer\s*rezerwacji|nr\s*rezerwacji|kod\s*rezerwacji|rezerwacj[ia]|booking\s*(?:ref|number|no)|voucher|confirmation)[\s:#№\.\-]*([A-Z0-9\-_]{5,20})/i);
-    const bookingNumber = bookNumMatch ? bookNumMatch[1].trim() : 'SX-' + Math.floor(1000000 + Math.random() * 9000000);
+    const bookNumMatch = combined.match(/(?:numer\s*rezerwacji|nr\s*rezerwacji|kod\s*rezerwacji|rezerwacj[ia]|booking\s*(?:ref|number|no)|voucher|confirmation)[\s:#№\.\-]*((?=[A-Z\-_]*\d)[A-Z0-9\-_]{5,20})/i);
+    const bookingNumber = bookNumMatch ? bookNumMatch[1].trim() : '';
 
     // Car Model / Class
     const carModelMatch = combined.match(/(?:model|pojazd|samoch[óo]d|car|kategoria|grupa)[\s:]*([A-Za-z0-9\s\+]+?(?:Renault\s*Clio|VW\s*Golf|Volkswagen\s*Polo|Ford\s*Fiesta|Opel\s*Corsa|Fiat\s*500|Peugeot\s*208|Toyota\s*Yaris|Nissan\s*Qashqai|Dacia\s*Duster|Seat\s*Ibiza|Hyundai\s*i20|Skoda\s*Fabia|SUV|Compact|Economy)[A-Za-z0-9\s]*)/i)
       || combined.match(/(Renault\s*Clio|Volkswagen\s*Golf|VW\s*Polo|Ford\s*Fiesta|Fiat\s*500|Peugeot\s*208|Toyota\s*Yaris|Nissan\s*Qashqai|Dacia\s*Duster)/i);
-    const carModel = carModelMatch ? carModelMatch[1].trim() : 'Renault Clio (lub podobny)';
+    const carModel = carModelMatch ? carModelMatch[1].trim() : '';
 
     // Pickup & Return Info
     const pickupMatch = combined.match(/(?:odbi[óo]r|pick[\s-]?up|start)[\s:]*([^\n\r,]+(?:\d{1,2}[\.\/\-]\d{1,2}[\.\/\-]\d{2,4})?[^\n\r]*)/i);
@@ -199,7 +198,7 @@ class BookingParser {
     const priceMatch = combined.match(/(?:cena\s*(?:[łl][aą]czna)?|koszt|razem|total|op[łl]acono)[\s:]*([0-9\s]+(?:[\.,]\d{2})?)\s*(EUR|PLN|USD|GBP|€|\$)/i)
       || combined.match(/(\d+(?:[\s\.,]\d+)?(?:[\.,]\d{2})?)\s*(EUR|PLN|USD|GBP|€|\$)/i)
       || combined.match(/(EUR|PLN|USD|GBP|€|\$)\s*(\d+(?:[\s\.,]\d+)?(?:[\.,]\d{2})?)/i);
-    const price = priceMatch ? `${priceMatch[1] || priceMatch[2]} ${priceMatch[2] || priceMatch[1]}`.trim() : '145.00 EUR';
+    const price = priceMatch ? `${priceMatch[1] || priceMatch[2]} ${priceMatch[2] || priceMatch[1]}`.trim() : '';
 
     // Dates extraction
     const dates = this.extractDatesFromText(combined);
@@ -211,14 +210,13 @@ class BookingParser {
       categoryLabel: 'Wynajem samochodu',
       provider,
       bookingNumber,
-      title: `${provider}: ${carModel}`,
+      title: carModel ? `${provider}: ${carModel}` : provider,
       carModel,
-      pickup: pickupMatch ? pickupMatch[1].trim() : 'Lotnisko FNC (Madera)',
-      returnPlace: returnMatch ? returnMatch[1].trim() : 'Lotnisko FNC (Madera)',
+      pickup: pickupMatch ? pickupMatch[1].trim() : '',
+      returnPlace: returnMatch ? returnMatch[1].trim() : '',
       pickupDate: dates[0] || null,
       returnDate: dates[1] || dates[0] || null,
       price,
-      included: 'Pełne ubezpieczenie (Zero udziału własnego), Nielimitowany przebieg',
       rawText: text.substring(0, 300)
     };
   }
@@ -240,12 +238,13 @@ class BookingParser {
     else if (lower.includes('agoda')) provider = 'Agoda';
 
     // Booking number
-    const bookNumMatch = combined.match(/(?:rezerwacj[ia]|booking\s*number|confirmation|kod\s*rezerwacji|pin)[\s:#№\.\-]*([A-Z0-9\-_]{6,16})/i);
-    const bookingNumber = bookNumMatch ? bookNumMatch[1].trim() : 'BK-' + Math.floor(100000000 + Math.random() * 900000000);
+    const bookNumMatch = combined.match(/(?:rezerwacj[ia]|booking\s*number|confirmation|kod\s*rezerwacji|pin)[\s:#№\.\-]*((?=[A-Z\-_]*\d)[A-Z0-9\-_]{6,16})/i);
+    const bookingNumber = bookNumMatch ? bookNumMatch[1].trim() : '';
 
     // Hotel / Property Name
     let hotelName = 'Obiekt noclegowy';
-    const hotelMatch = combined.match(/(?:obiekt|hotel|apartament|apartment|miejsce\s*pobytu|property)[\s:]*([^\n\r]{3,60})/i)
+    const hotelMatch = combined.match(/^[ \t]*(?:obiekt|hotel|apartament|apartment|miejsce\s*pobytu|property)[ \t]*:[ \t]*([^\n\r]{3,60})/im)
+      || combined.match(/\b((?:hotel|apartament|apartment)[ \t]+[^\n\r,]{3,60})/i)
       || combined.match(/(?:twoja\s*rezerwacja\s*w|potwierdzenie\s*dla|rezerwacja\s*w)\s*([^\n\r,\.]+)/i);
     if (hotelMatch) {
       hotelName = hotelMatch[1].trim();
@@ -255,7 +254,7 @@ class BookingParser {
 
     // Address
     const addressMatch = combined.match(/(?:adres|address|lokalizacja)[\s:]*([^\n\r]{5,100})/i);
-    const address = addressMatch ? addressMatch[1].trim() : 'Estrada Monumental 282, Funchal, Madera';
+    const address = addressMatch ? addressMatch[1].trim() : '';
 
     // Dates
     const dates = this.extractDatesFromText(combined);
@@ -263,7 +262,7 @@ class BookingParser {
     // Price
     const priceMatch = combined.match(/(\d+[\.,]\d{2})\s*(EUR|PLN|USD|GBP|€|\$)/i)
       || combined.match(/(EUR|PLN|USD|GBP|€|\$)\s*(\d+[\.,]\d{2})/i);
-    const price = priceMatch ? `${priceMatch[1] || priceMatch[2]} ${priceMatch[2] || priceMatch[1]}` : '380.00 EUR';
+    const price = priceMatch ? `${priceMatch[1] || priceMatch[2]} ${priceMatch[2] || priceMatch[1]}` : '';
 
     return {
       id: 'book_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
@@ -278,7 +277,7 @@ class BookingParser {
       checkInDate: dates[0] || null,
       checkOutDate: dates[1] || null,
       price,
-      roomType: 'Pokój dwuosobowy z widokiem na ocean, śniadanie w cenie',
+      roomType: (combined.match(/typ\s*pokoju[ \t]*:[ \t]*([^\n\r]+)/i) || [])[1]?.trim() || '',
       rawText: text.substring(0, 300)
     };
   }
@@ -303,16 +302,16 @@ class BookingParser {
 
     // Flight number: e.g. W6 1501, LO 453, FR 2341, TP 1234
     const flightNumMatch = combined.match(/\b([A-Z0-9]{2})\s?(\d{3,4})\b/i);
-    const flightNumber = flightNumMatch ? `${flightNumMatch[1].toUpperCase()} ${flightNumMatch[2]}` : '—';
+    const flightNumber = flightNumMatch ? `${flightNumMatch[1].toUpperCase()} ${flightNumMatch[2]}` : '';
 
     // PNR / Booking Ref (usually 6 alphanumeric characters)
     const pnrMatch = combined.match(/(?:kod\s*rezerwacji|numer\s*rezerwacji|booking\s*(?:ref|reference)|pnr)[\s:#№\.\-]*\s*([A-Z0-9]{6})\b/i)
       || combined.match(/\b([A-Z0-9]{6})\b/);
-    const pnr = pnrMatch ? pnrMatch[1].toUpperCase() : 'WZ8KL2';
+    const pnr = pnrMatch ? pnrMatch[1].toUpperCase() : '';
 
     // Departure & Arrival Airports
-    let depAirport = 'WAW (Warszawa Okęcie)';
-    let arrAirport = 'FNC (Madera Funchal)';
+    let depAirport = '';
+    let arrAirport = '';
 
     if (lower.includes('chopin') || lower.includes('waw')) depAirport = 'WAW (Warszawa Chopin)';
     else if (lower.includes('fiumicino') || lower.includes('fco')) depAirport = 'FCO (Rzym Fiumicino)';
@@ -321,12 +320,16 @@ class BookingParser {
     if (lower.includes('funchal') || lower.includes('fnc') || lower.includes('mader')) arrAirport = 'FNC (Madera Funchal Cristiano Ronaldo)';
     else if (lower.includes('fco') || lower.includes('rzym')) arrAirport = 'FCO (Rzym Fiumicino)';
 
+    // trasa wprost z dokumentu, np. „Warszawa (WAW) ➔ Lizbona (LIS)”
+    const trasa = combined.match(/([^\n\r:()]{2,40})\(([A-Z]{3})\)[^\n\r()]*?(?:➔|→|->|–|-)\s*([^\n\r:()]{2,40})\(([A-Z]{3})\)/);
+    if (trasa) { depAirport = `${trasa[2]} (${trasa[1].trim()})`; arrAirport = `${trasa[4]} (${trasa[3].trim()})`; }
+
     const dates = this.extractDatesFromText(combined);
 
     // Price
     const priceMatch = combined.match(/(\d+(?:[\s\.,]\d+)?(?:[\.,]\d{2})?)\s*(EUR|PLN|USD|GBP|€|\$)/i)
       || combined.match(/(EUR|PLN|USD|GBP|€|\$)\s*(\d+(?:[\s\.,]\d+)?(?:[\.,]\d{2})?)/i);
-    const price = priceMatch ? `${priceMatch[1] || priceMatch[2]} ${priceMatch[2] || priceMatch[1]}`.trim() : '1 180 PLN';
+    const price = priceMatch ? `${priceMatch[1] || priceMatch[2]} ${priceMatch[2] || priceMatch[1]}`.trim() : '';
 
     return {
       id: 'book_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
@@ -335,15 +338,15 @@ class BookingParser {
       categoryLabel: 'Bilet lotniczy',
       provider: airline,
       bookingNumber: pnr,
-      title: `${airline}: Lot ${flightNumber} (${depAirport.split(' ')[0]} ➔ ${arrAirport.split(' ')[0]})`,
+      title: `${airline}: lot${flightNumber ? ' ' + flightNumber : ''}${depAirport && arrAirport ? ` (${depAirport.split(' ')[0]} ➔ ${arrAirport.split(' ')[0]})` : ''}`,
       airline,
       flightNumber,
       pnr,
       departureAirport: depAirport,
       arrivalAirport: arrAirport,
       departureDate: dates[0] || null,
-      arrivalDate: dates[1] || dates[0] || null,
-      seat: '14A, 14B',
+      arrivalDate: dates[1] || null,
+      seat: (combined.match(/(?:miejsc[ea]|seat)[ \t]*:[ \t]*(\d{1,2}[A-K](?:[ ,]+\d{1,2}[A-K])*)/i) || [])[1] || '',
       price,
       rawText: text.substring(0, 300)
     };
@@ -366,10 +369,11 @@ class BookingParser {
 
     const bookNumMatch = combined.match(/(?:kod\s*rezerwacji|numer\s*rezerwacji|voucher)[\s:#№\.\-]*\s*([A-Z0-9\-_]*\d[A-Z0-9\-_]*)/i)
       || combined.match(/(?:rezerwacja|booking|kod)[\s:#№\.\-]*\s*([A-Z0-9\-_]*\d[A-Z0-9\-_]*)/i);
-    const bookingNumber = bookNumMatch ? bookNumMatch[1].trim() : 'GYG-' + Math.floor(100000 + Math.random() * 900000);
+    const bookingNumber = bookNumMatch ? bookNumMatch[1].trim() : '';
 
-    let attractionName = 'Rejs katamaranem z obserwacją delfinów i wielorybów (Funchal)';
-    if (lower.includes('koloseum') || lower.includes('colosseo')) attractionName = 'Koloseum, Forum Romanum i Palatyn - Bilet wstępu';
+    let attractionName = (combined.match(/atrakcja[ \t]*:[ \t]*([^\n\r]+)/i) || [])[1]?.trim() || '';
+    if (attractionName) { /* nazwa z dokumentu */ }
+    else if (lower.includes('koloseum') || lower.includes('colosseo')) attractionName = 'Koloseum, Forum Romanum i Palatyn - Bilet wstępu';
     else if (lower.includes('kasprowy')) attractionName = 'Kolejka linowa Kasprowy Wierch - Bilet góra-dół';
 
     const dates = this.extractDatesFromText(combined);
@@ -377,7 +381,7 @@ class BookingParser {
     // Price
     const priceMatch = combined.match(/(\d+(?:[\s\.,]\d+)?(?:[\.,]\d{2})?)\s*(EUR|PLN|USD|GBP|€|\$)/i)
       || combined.match(/(EUR|PLN|USD|GBP|€|\$)\s*(\d+(?:[\s\.,]\d+)?(?:[\.,]\d{2})?)/i);
-    const price = priceMatch ? `${priceMatch[1] || priceMatch[2]} ${priceMatch[2] || priceMatch[1]}`.trim() : '75.00 EUR';
+    const price = priceMatch ? `${priceMatch[1] || priceMatch[2]} ${priceMatch[2] || priceMatch[1]}`.trim() : '';
 
     return {
       id: 'book_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
@@ -386,10 +390,10 @@ class BookingParser {
       categoryLabel: 'Bilet / Atrakcja',
       provider,
       bookingNumber,
-      title: `${provider}: ${attractionName}`,
+      title: attractionName ? `${provider}: ${attractionName}` : provider,
       attractionName,
       visitDate: dates[0] || null,
-      ticketCount: '2 osoby dorosłe',
+      ticketCount: (combined.match(/bilety[ \t]*:[ \t]*([^\n\r]+)/i) || [])[1]?.trim() || '',
       price,
       rawText: text.substring(0, 300)
     };
@@ -403,7 +407,7 @@ class BookingParser {
       icon: '📋',
       categoryLabel: 'Potwierdzenie rezerwacji',
       provider: 'Rezerwacja zewnętrzna',
-      bookingNumber: 'REF-' + Math.floor(100000 + Math.random() * 900000),
+      bookingNumber: '',
       title: subject || 'Potwierdzenie rezerwacji',
       details: text.substring(0, 150),
       date: dates[0] || null,
@@ -437,11 +441,32 @@ class BookingParser {
 
         const d = new Date(year, month, day, hour, minute);
         if (!isNaN(d.getTime())) {
+          d.bezGodziny = !match[7];   // dokument podaje sam dzień: godziny nie zmyślamy
           dates.push(d);
         }
       } catch (e) {}
     }
     return dates;
+  }
+
+  /** Dzień i godzina rezerwacji; sama data, gdy godziny nie było w dokumencie. */
+  kiedy(d) {
+    if (!(d instanceof Date) || isNaN(d)) return '';
+    return d.bezGodziny ? d.toLocaleDateString('pl-PL') : d.toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' });
+  }
+
+  /**
+   * Dawna wersja wpisywała zmyślone wartości, gdy czegoś nie znalazła w dokumencie. Tych pól nigdy nie czytała z tekstu,
+   * więc dokładnie takie wpisy usuwamy z zapisanych rezerwacji.
+   */
+  bezZmyslonych(b) {
+    const zmyslone = { seat: '14A, 14B', pnr: 'WZ8KL2', bookingNumber: 'WZ8KL2', flightInfo: 'Czarter ITAKA (Enter Air / Smartwings: WAW ↔ FNC)', transferInfo: 'Transfer autokarowy z lotniska do hotelu i powrót z asystą rezydenta',
+      boardBasis: 'HB (Śniadania i obiadokolacje w formie bufetów)', repContact: 'Polskojęzyczny rezydent na Maderze', included: 'Pełne ubezpieczenie (Zero udziału własnego), Nielimitowany przebieg',
+      roomType: 'Pokój dwuosobowy z widokiem na ocean, śniadanie w cenie', price: 'Opłacono pakiet wycieczkowy' };
+    for (const [k, v] of Object.entries(zmyslone)) if (b[k] === v) b[k] = '';
+    const chwila = { departureDate: Date.UTC(2025, 11, 10, 6, 15), date: Date.UTC(2025, 11, 10, 6, 15), returnDate: Date.UTC(2025, 11, 17, 18, 30) };
+    for (const [k, v] of Object.entries(chwila)) if (b[k] && +new Date(b[k]) === v) b[k] = null;
+    return b;
   }
 
   /**
@@ -455,7 +480,8 @@ class BookingParser {
     trip.bookings = trip.bookings || [];
 
     // Avoid duplicates by bookingNumber
-    if (!trip.bookings.some(b => b.bookingNumber === booking.bookingNumber)) {
+    const klucz = b => b.bookingNumber || `${b.type}|${b.title}|${+(b.pickupDate || b.checkInDate || b.departureDate || b.visitDate || b.date || 0)}`, ta = b => klucz(b) === klucz(booking);
+    if (!trip.bookings.some(ta)) {
       trip.bookings.push(booking);
     }
 
@@ -463,11 +489,11 @@ class BookingParser {
     if (trip.days && trip.days.length > 0) {
       const bDate = booking.pickupDate || booking.checkInDate || booking.departureDate || booking.visitDate || booking.date;
       if (bDate) {
-        const bDateStr = (bDate instanceof Date) ? bDate.toISOString().split('T')[0] : '';
+        const bDateStr = (bDate instanceof Date) ? bDate.toLocaleDateString('sv') : '';
         const day = trip.days.find(d => d.date === bDateStr);
         if (day) {
           day.bookings = day.bookings || [];
-          if (!day.bookings.some(b => b.bookingNumber === booking.bookingNumber)) {
+          if (!day.bookings.some(ta)) {
             day.bookings.push(booking);
           }
         }
