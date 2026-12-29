@@ -77,6 +77,13 @@ async function wczytajLata(tylkoLiczby = false) {
   const l = $("lata"); l.replaceChildren();
   if (!g.lata.length) {
     if (g.zrodlo.typ !== "os") return;
+    if (g.autor || g.pora || g.rodzaj || g.aparat !== undefined && g.aparat !== null) {   // pusto przez filtr, a nie dlatego, że nie ma dysków
+      const o = g.autor && typeof aut !== "undefined" && aut.kto(g.autor), d = document.createElement("div"); d.className = "pusto";
+      d.append(o ? `Żadne zdjęcie nie jest oznaczone jako: ${o.nazwa}.` : "Żadne zdjęcie nie pasuje do wybranych filtrów.", document.createElement("br"), document.createElement("br"),
+        przycisk("Pokaż wszystkie", () => { if (g.rodzaj) ustawRodzaj(""); $("filtry-wyczysc").click(); }, "", "akt"));
+      if (o && W_PROGRAMIE) d.append(" ", przycisk("Sprawdź, kto robił zdjęcia", () => aut.okno()));
+      $("siatka").replaceChildren(d); $("miesiace").replaceChildren(); return;
+    }
     $("siatka").innerHTML = `<div class="pusto">${g.obszar ? "Brak zdjęć z datą w tym obszarze." : W_PROGRAMIE && g.zakres === "biblioteka"
       ? "<img class=\"ik3d-pusto\" alt=\"\" src=\"/ui/ikony3d/biblioteka.webp\"><br>Biblioteka jest jeszcze pusta — uporządkuj pliki albo wybierz „Wszystko w projekcie”."
       : g.zakres === "przegladarka"

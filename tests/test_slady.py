@@ -206,3 +206,12 @@ def test_strava_odrzuca_klucz_i_laczy_sie_ponownie(tmp_path, monkeypatch):
     assert "już nie działa" in slady.odbierz_polaczenie(kat, {"state": q["state"], "code": "kod", "scope": q["scope"]})   # jednorazowo
     slady.zapisz_klucze(kat, {"strava_client_secret": ""})
     assert "blad" in slady.adres_polaczenia(kat, 5000)
+
+
+def test_odrzucony_klucz_stravy_widac_po_ponownym_uruchomieniu(tmp_path, monkeypatch):
+    monkeypatch.setitem(slady._stan, "koniec", 0.0)
+    monkeypatch.setitem(slady._stan, "problem", "")
+    monkeypatch.setitem(slady._stan, "trwa", False)
+    slady._zapisz_json(slady.folder_sladow(tmp_path) / "ostatnio.json", {"czas": 1, "wyprawy": 1, "problem": "strava", "komunikat": "Połączenie ze Stravą wygasło."})
+    p = slady.stan(tmp_path)["pobieranie"]
+    assert p["problem"] == "strava" and "wygasło" in p["komunikat"]

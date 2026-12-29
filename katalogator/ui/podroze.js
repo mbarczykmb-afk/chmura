@@ -124,6 +124,10 @@ async function pobierzSladyWypraw() {
       if (await oknoTak("Ślady pobieram ze Stravy albo Intervals.icu, ale na tym komputerze nie ma jeszcze zapisanych kluczy.\n\nOtworzyć ustawienia śladów?", {ok: "Otwórz"})) { pokazKonfiguracjePodrozy(); const h = [...document.querySelectorAll("#podroze-konfig h4")].find(x => /Ślady GPS/.test(x.textContent)); if (h) h.scrollIntoView(); }
       return;
     }
+    if (pod.d.slady.pobieranie.problem === "strava" && !pod.d.slady.pobieranie.trwa) {   // klucz odrzucony: bez zalogowania nic się nie pobierze
+      if (await oknoTak("Strava odrzuciła zapisany klucz, dlatego nie ma tras.\n\nZaloguj się w Stravie, a program zapisze nowy klucz i sam pobierze trasy.", {ok: "Połącz ze Stravą"})) polaczStrave();
+      return;
+    }
     if (!pod.d.slady.pobieranie.trwa) pod.d = await api("/api/podroze", {slady: {akcja: "pobierz"}});
     toast("Pobieram ślady GPS…");
     for (;;) {

@@ -2,8 +2,8 @@
 
 Dwa takie same telefony mają w EXIF ten sam model, więc o autorze decyduje przede wszystkim to, SKĄD plik przyszedł: dziennik
 porządkowania pamięta folder źródłowy każdego pliku (kopia telefonu tej, a nie innej osoby). Kolejność:
-1. oznaczenie ręczne; 2. folder pliku albo jego źródła; 3. telefon: model używany tylko przez jedną osobę, a przy takich
-samych modelach wersja oprogramowania i numer matrycy porównane ze zdjęciami znanych osób z tych samych dni;
+1. oznaczenie ręczne; 2. telefon: model przypisany jednej osobie; 3. przy takich samych modelach kopia telefonu, z której plik
+przyszedł, a bez niej wersja oprogramowania i numer matrycy porównane ze zdjęciami znanych osób z tych samych dni;
 4. osoba domyślna („reszta”). Gdy dwa jednakowe telefony są nie do odróżnienia, zdjęcie zostaje bez oznaczenia, a nie zgadnięte.
 """
 from __future__ import annotations
@@ -15,8 +15,9 @@ import sqlite3
 import threading
 import time
 import unicodedata
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from . import duplikaty, plik_json, skaner
@@ -30,6 +31,7 @@ CREATE TABLE IF NOT EXISTS g_sygnatury (sciezka TEXT PRIMARY KEY, sygnatura TEXT
 """
 OKNO_DNI, PROBEK, MAKS_ODCZYTOW = 21, 30, 6000   # odczyty EXIF na jedno przeliczenie; reszta przy następnym
 _KOPIA_TEL = re.compile(r"dcim|mobilebackup|camera", re.I)
+_DOMOWY = re.compile(r"\\?homes?\\[^\\]+\\?", re.I)      # sam katalog domowy, bez wskazania telefonu
 _HOMES = re.compile(r"[\\/]homes?[\\/]([^\\/]+)[\\/]", re.I)
 _stan = {"trwa": False, "komunikat": "", "blad": "", "wynik": None}
 _blok = threading.Lock()
@@ -77,7 +79,7 @@ def zapisz(katalog, dane: dict) -> dict:
         while id_ in zajete:
             id_ += "2"
         zajete.add(id_)
-        osoby.append({"id": id_, "nazwa": nazwa, "wzorce": [w for w in (" ".join(str(x).split())[:200] for x in o.get("wzorce") or []) if len(w) > 2][:20],
+        osoby.append({"id": id_, "nazwa": nazwa, "telefony": [str(x)[:80] for x in o.get("telefony") or [] if x][:20], "wzorce": [w for w in (" ".join(str(x).split())[:200] for x in o.get("wzorce") or []) if len(w) > 2][:20],
                       "domyslna": bool(o.get("domyslna"))})
     if not osoby:
         return {"blad": "Wpisz przynajmniej jedną osobę."}
@@ -138,17 +140,46 @@ def _norm(s: str) -> str:
     return str(s).replace("/", "\\").lower()
 
 
-def _z_folderu(sciezki, osoby: list[dict]) -> str:
-    """Autor z folderów, którymi plik szedł. Ten sam plik z kopii dwóch osób (przesłany): wygrywa kopia z telefonu, a nie album."""
-    glosy = Counter()
+def _z_folderu(sciezki, osoby: list[dict]) -> tuple[str, bool]:
+    """(osoba, czy to pewne) z folderów, którymi plik szedł. Pewna jest kopia telefonu albo folder wskazany dokładniej niż sam
+    katalog domowy: w „\\homes\\ala\\Photos\\PhotoLibrary” bywa wspólna biblioteka całej rodziny."""
+    pewne, slabe = Counter(), Counter()
     for s in sciezki:
         n = _norm(s)
         for o in osoby:
-            if any(_norm(w) in n for w in o["wzorce"]):
-                glosy[o["id"]] += 10 if _KOPIA_TEL.search(n) else 1
+            w = next((w for w in map(_norm, o["wzorce"]) if w in n), None)
+            if w is not None:
+                (pewne if not _DOMOWY.fullmatch(w) or _KOPIA_TEL.search(n) and "photolibrary" not in n else slabe)[o["id"]] += 1
                 break
-    l = glosy.most_common(2)
-    return l[0][0] if l and (len(l) == 1 or l[0][1] > l[1][1]) else ""
+    for glosy, pewny in ((pewne, True), (slabe, False)):
+        l = glosy.most_common(2)
+        if l:
+            return (l[0][0], pewny) if len(l) == 1 or l[0][1] > l[1][1] else ("", False)
+    return "", False
+
+
+def modele_osob(pliki: list[dict], foldery: dict, osoby: list[dict], domyslna: str) -> dict[str, set]:
+    """Czyj jest który telefon: z ustawień, a gdy ich nie ma, najnowszy telefon z kopii tej osoby z ostatniego roku.
+    Tylko jeden: w kopii bywają też zdjęcia dostane od innych, a starsze telefony wskazuje się w oknie."""
+    u_osoby: dict[str, dict] = defaultdict(lambda: defaultdict(list))
+    for p in pliki:
+        a, pewny = foldery[p["sciezka"]]
+        if pewny and p["aparat"] and p["rodzaj"] == "zdjecie" and (d := _dzien(p["data"])):
+            u_osoby[a][p["aparat"]].append(d)
+    wynik = {}
+    for o in osoby:
+        m = u_osoby[o["id"]]
+        wynik[o["id"]] = set(o.get("telefony") or ())
+        if wynik[o["id"]] or o["id"] == domyslna or not m:
+            continue
+        ostatni = sorted(d for l in m.values() for d in l)
+        od = ostatni[int(len(ostatni) * 0.999)] - 365      # pojedyncza data z przyszłości (zły zegar) nie przesuwa okna
+        rok = {x: sorted(d for d in l if d >= od) for x, l in m.items()}
+        razem = sum(map(len, rok.values()))
+        kand = [x for x, l in rok.items() if l and len(l) >= 0.1 * razem]
+        if kand:
+            wynik[o["id"]] = {max(kand, key=lambda x: (sorted(m[x])[len(m[x]) // 2], len(m[x])))}
+    return wynik
 
 
 def sygnatura(sciezka: str) -> str:
@@ -163,6 +194,13 @@ def sygnatura(sciezka: str) -> str:
         return ""
 
 
+def _chwila(d) -> float:
+    try:
+        return datetime.fromisoformat(str(d)[:19]).timestamp() if len(str(d)) >= 16 else 0
+    except (ValueError, OSError, OverflowError):
+        return 0
+
+
 def _dzien(d) -> int:
     try:
         return date.fromisoformat(str(d)[:10]).toordinal()
@@ -170,47 +208,71 @@ def _dzien(d) -> int:
         return 0
 
 
-def rozpoznaj(pliki: list[dict], osoby: list[dict], domyslna: str, skad, podpis) -> dict[str, tuple[str, str]]:
+def rozpoznaj(pliki: list[dict], osoby: list[dict], domyslna: str, skad, podpis, modele: dict | None = None) -> dict[str, tuple[str, str]]:
     """{ścieżka: (autor, z czego wiadomo)}. `skad(plik)` → foldery, którymi szedł; `podpis(ścieżka)` → sygnatura telefonu."""
     wynik: dict[str, tuple[str, str]] = {}
-    znane, reszta = defaultdict(lambda: defaultdict(list)), []
+    foldery = {p["sciezka"]: _z_folderu(skad(p), osoby) for p in pliki}
+    czyje = modele_osob(pliki, foldery, osoby, domyslna)
+    if modele is not None:
+        modele.update(czyje)
+    # kopia, w której są też cudze zdjęcia, nie mówi, czyj jest film albo obrazek bez modelu telefonu
+    swoje, cudze = Counter(), Counter()
     for p in pliki:
-        a = _z_folderu(skad(p), osoby)
-        if a:
+        a, pewny = foldery[p["sciezka"]]
+        if pewny and p["aparat"]:
+            (swoje if p["aparat"] in czyje[a] else cudze)[a] += 1
+    mieszane = {a for a in cudze if cudze[a] > 0.05 * (swoje[a] + cudze[a])}
+    bez_modelu: list[tuple] = []
+    znane, niejasne = defaultdict(lambda: defaultdict(list)), []
+    for p in pliki:
+        a, pewny = foldery[p["sciezka"]]
+        m = p["aparat"]
+        kto = [o["id"] for o in osoby if m and m in czyje[o["id"]]]
+        if len(kto) == 1:
+            wynik[p["sciezka"]] = (kto[0], "telefon")
+        elif kto:                                          # taki sam telefon u kilku osób
+            if a in kto and pewny:
+                wynik[p["sciezka"]] = (a, "folder")
+                if p["rodzaj"] == "zdjecie":
+                    znane[m][a].append((_dzien(p["data"]), p["sciezka"]))
+            else:
+                niejasne.append((p, a if a in kto else ""))
+        elif a and pewny and not m and a in mieszane:
+            bez_modelu.append((p, a))
+        elif a and pewny and not m:                        # zrzuty ekranu i filmy z kopii telefonu
             wynik[p["sciezka"]] = (a, "folder")
-            if p["aparat"]:
-                znane[p["aparat"]][a].append(p)
-        else:
-            reszta.append(p)
+        elif domyslna and (m or p["rodzaj"] == "film"):
+            wynik[p["sciezka"]] = (domyslna, "reszta")
+        elif a and m:
+            wynik[p["sciezka"]] = (a, "folder")
     dni: dict[tuple, dict] = {}                            # (model, dzień) → sygnatury zdjęć znanych osób z podobnych dni
-    for p in reszta:
-        kto = znane.get(p["aparat"]) if p["aparat"] else None
-        razem = sum(map(len, kto.values())) if kto else 0
-        glowny = max(kto, key=lambda a: len(kto[a])) if kto else ""
-        if razem >= 10 and len(kto[glowny]) >= 0.95 * razem:
-            wynik[p["sciezka"]] = (glowny, "telefon")
-            continue
-        if razem >= 10 and p["rodzaj"] == "zdjecie":      # ten sam model u kilku osób
-            d = _dzien(p["data"])
-            if not d:
-                continue
-            sygn = dni.get((p["aparat"], d))
+    for p, slaby in niejasne:
+        d, m = _dzien(p["data"]), p["aparat"]
+        if d and p["rodzaj"] == "zdjecie" and len(znane[m]) > 1:
+            sygn = dni.get((m, d))
             if sygn is None:
-                sygn = dni[(p["aparat"], d)] = defaultdict(set)
-                for a, l in kto.items():
-                    blisko = sorted((abs(_dzien(q["data"]) - d), q["sciezka"]) for q in l if q["rodzaj"] == "zdjecie")
-                    for ile, sc in blisko[:PROBEK]:
+                sygn = dni[(m, d)] = defaultdict(set)
+                for a, l in znane[m].items():
+                    for ile, sc in sorted((abs(x - d), sc) for x, sc in l)[:PROBEK]:
                         if ile <= OKNO_DNI:
                             sygn[podpis(sc)].add(a)
                 sygn.pop("", None)
             moja = podpis(p["sciezka"])
             autorzy = sygn.get(moja, set()) if moja.strip("|") else set()
-            porownane = set().union(*sygn.values()) if sygn else set()
-            if len(autorzy) == 1 and len(porownane) > 1:
+            if len(autorzy) == 1 and len(set().union(*sygn.values())) > 1:
                 wynik[p["sciezka"]] = (next(iter(autorzy)), "telefon")
-            continue                                       # nie do odróżnienia: lepiej bez oznaczenia niż zgadywać
-        if domyslna and (p["aparat"] or p["rodzaj"] == "film"):
-            wynik[p["sciezka"]] = (domyslna, "reszta")
+                continue
+        if slaby:
+            wynik[p["sciezka"]] = (slaby, "folder")
+        # inaczej: nie do odróżnienia, lepiej bez oznaczenia niż zgadywać
+    if bez_modelu:      # film z mieszanej kopii: rozstrzygają zdjęcia zrobione w ciągu 5 minut, jeśli wszystkie są jednej osoby
+        os_ = sorted((c, wynik[p["sciezka"]][0]) for p in pliki if p["rodzaj"] == "zdjecie" and p["aparat"] and p["sciezka"] in wynik and (c := _chwila(p["data"])))
+        czasy = [x[0] for x in os_]
+        for p, _a in bez_modelu:
+            c = _chwila(p["data"])
+            obok = {x[1] for x in os_[bisect_left(czasy, c - 300):bisect_right(czasy, c + 300)]} if c else set()
+            if len(obok) == 1 and p["rodzaj"] == "film":
+                wynik[p["sciezka"]] = (next(iter(obok)), "obok")
     return wynik
 
 
@@ -246,7 +308,8 @@ def przelicz(stan) -> dict:
                 if s not in pam:
                     pam[s] = nowe_s[s] = sygnatura(s)
                 return pam[s]
-            w = rozpoznaj(pliki, u["osoby"], u["domyslna"], skad, podpis)
+            modele: dict = {}
+            w = rozpoznaj(pliki, u["osoby"], u["domyslna"], skad, podpis, modele)
             klucze = {f"{_nazwa(p['sciezka'])}|{p['rozmiar']}": p["sciezka"] for p in pliki} if db.execute("SELECT 1 FROM g_autorzy WHERE zrodlo='reka' LIMIT 1").fetchone() else {}
             sa, ids = {p["sciezka"] for p in pliki}, {o["id"] for o in u["osoby"]}
             for s, a, k in db.execute("SELECT sciezka, autor, klucz FROM g_autorzy WHERE zrodlo='reka'").fetchall():
@@ -260,6 +323,9 @@ def przelicz(stan) -> dict:
                 db.executemany("INSERT OR REPLACE INTO g_sygnatury VALUES (?,?)", [(s, x) for s, x in nowe_s.items() if x])
             if baza == str(stan.przegladarka.baza):
                 licz = Counter(a for a, _ in w.values())
+                _stan["modele"] = {a: sorted(m) for a, m in modele.items()}
+                LOG.info("Autorzy zdjęć, skąd wiadomo: %s; telefony: %s", dict(Counter(f"{a}/{z}" for a, z in w.values())), _stan["modele"])
+                _stan["aparaty"] = Counter(p["aparat"] for p in pliki if p["aparat"]).most_common(80)
                 licz["bez"] = len(pliki) - len(w)
         finally:
             db.close()
@@ -309,8 +375,10 @@ def stan_dla(g, ustawienia: bool = False) -> dict:
         w_tle(STAN)
     w = g.liczba_autorow() if u["osoby"] else {}
     sk = skroty(u["osoby"])
-    d = {"osoby": [{"id": o["id"], "nazwa": o["nazwa"], "skrot": sk[o["id"]], "n": w.get(o["id"], 0), **({"wzorce": o["wzorce"], "domyslna": o["id"] == u["domyslna"]} if ustawienia else {})}
+    d = {"osoby": [{"id": o["id"], "nazwa": o["nazwa"], "skrot": sk[o["id"]], "n": w.get(o["id"], 0), **({"wzorce": o["wzorce"], "telefony": o.get("telefony") or (_stan.get("modele") or {}).get(o["id"], []), "domyslna": o["id"] == u["domyslna"]} if ustawienia else {})}
                    for o in u["osoby"]], "bez": w.get("", 0), "trwa": _stan["trwa"], "blad": _stan["blad"]}
+    if ustawienia:
+        d["aparaty"] = [[a, n] for a, n in _stan.get("aparaty") or g.aparaty()["aparaty"] if a][:80]
     if ustawienia and not u["osoby"]:
         d["propozycja"] = propozycja(STAN)["osoby"]
     return d
@@ -332,7 +400,7 @@ def oznacz(g, ids: list[int], autor: str) -> dict:
     return {"ok": True, "n": len(l)}
 
 
-SKAD = {"reka": "oznaczone ręcznie", "folder": "z folderu, z którego przyszło", "telefon": "po telefonie", "reszta": "osoba domyślna"}
+SKAD = {"reka": "oznaczone ręcznie", "folder": "z folderu, z którego przyszło", "telefon": "po telefonie", "obok": "po zdjęciach z tej samej chwili", "reszta": "osoba domyślna"}
 
 
 def opis(g, sciezka: str) -> dict:

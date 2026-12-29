@@ -9,7 +9,7 @@ const aut = {
   znaczek(id) {   // kółko z inicjałem na miniaturze
     const o = aut.kto(id); if (!o) return null;
     const s = dod.el("span", {className: "aut", textContent: o.skrot, title: "Zdjęcie: " + o.nazwa});
-    s.style.background = aut.kolor(id); s.dataset.aut = id; return s;
+    s.style.setProperty("--os", aut.kolor(id)); s.dataset.aut = id; return s;
   },
   oznaczSiatke() {   // po wczytaniu osób: dopisz kółka do już narysowanych miniatur
     document.querySelectorAll("#siatka .k").forEach(k => {
@@ -20,7 +20,7 @@ const aut = {
   },
   async wczytaj() {
     let r; try { r = await api("/api/g/autorzy", W_PROGRAMIE ? {ustawienia: 1} : {}); } catch (e) { return; }
-    aut.osoby = r.osoby || []; aut.bez = r.bez || 0; aut.propozycja = r.propozycja || []; aut.trwa = r.trwa; aut.blad = r.blad;
+    aut.osoby = r.osoby || []; aut.bez = r.bez || 0; aut.propozycja = r.propozycja || []; aut.aparaty = r.aparaty || []; aut.trwa = r.trwa; aut.blad = r.blad;
     if (g.autor && g.autor !== "~" && !aut.kto(g.autor)) g.autor = "";
     aut.rysuj(); aut.oznaczSiatke();
     clearTimeout(aut.zegar);
@@ -32,11 +32,13 @@ const aut = {
     w.hidden = !aut.osoby.length && !W_PROGRAMIE;
     if (!aut.osoby.length) {
       if (W_PROGRAMIE) w.append(dod.el("button", {className: "aut-start", title: "Oznacz zdjęcia inicjałami osób, które je robiły", onclick: aut.okno}, "Kto robił?"));
-    } else for (const o of aut.osoby) {
+    } else w.append(dod.el("button", {className: "aut-wsz" + (g.autor ? "" : " akt"), title: "Zdjęcia wszystkich osób", onclick: () => aut.pokaz("")}, "Wszyscy"));
+    for (const o of aut.osoby) {
       const akt = g.autor === o.id, b = dod.el("button", {className: "aut-b" + (akt ? " akt" : ""), title: akt ? "Pokaż znowu wszystkie zdjęcia" : `Tylko zdjęcia: ${o.nazwa} (${ile(o.n)})`, onclick: () => aut.pokaz(akt ? "" : o.id)});
-      const k = dod.el("i", {textContent: o.skrot}); k.style.background = aut.kolor(o.id);
+      const k = dod.el("i", {textContent: o.skrot}); k.style.setProperty("--os", aut.kolor(o.id));
       b.setAttribute("aria-pressed", String(akt)); b.setAttribute("aria-label", "Tylko zdjęcia: " + o.nazwa); b.append(k); if (akt) b.append(dod.el("span", {textContent: o.nazwa}), dod.el("em", {textContent: "✕"})); w.append(b);
     }
+    if (aut.osoby.length) w.firstChild.setAttribute("aria-pressed", String(!g.autor));
     const s = $("filtr-autor"); s.replaceChildren(new Option("wszyscy", ""), ...aut.osoby.map(o => new Option(`${o.nazwa} (${ile(o.n)})`, o.id)), new Option(`nieoznaczone (${ile(aut.bez)})`, "~")); s.value = g.autor || "";
     $("filtr-autor-w").hidden = !aut.osoby.length; $("autorzy-ust").hidden = !W_PROGRAMIE;
     odswiezZnakFiltrow();
@@ -48,17 +50,22 @@ const aut = {
       const n = dod.el("input", {value: o.nazwa || "", placeholder: "Imię", maxLength: 40, className: "aut-n"}), f = dod.el("textarea", {value: (o.wzorce || []).join("\n"), rows: Math.max(1, (o.wzorce || []).length), placeholder: "np. \\homes\\ala\\", spellcheck: false, className: "aut-f"});
       const r = dod.el("input", {type: "radio", name: "aut-dom", checked: !!o.domyslna, title: "Ta osoba dostaje zdjęcia, których nie da się przypisać do nikogo innego"});
       n.setAttribute("aria-label", "Imię"); f.setAttribute("aria-label", "Foldery tej osoby");
-      const w = dod.el("div", {className: "aut-w"}, n, f, dod.el("label", {className: "aut-d"}, r, "reszta"), przycisk("🗑", () => w.remove(), "Usuń osobę z listy (zdjęcia zostają)"));
-      w.dane = () => ({id: o.id || "", nazwa: n.value, wzorce: f.value.split("\n"), domyslna: r.checked}); lista.append(w); return n;
+      const tel = new Set(o.telefony || []), tl = dod.el("div", {className: "aut-tel"});
+      const rysujTel = () => { const s = dod.el("select", {}, new Option("＋ telefon / aparat", ""), ...aut.aparaty.filter(([a]) => !tel.has(a)).map(([a, i]) => new Option(`${a} (${i.toLocaleString("pl-PL")})`, a)));
+        s.setAttribute("aria-label", "Dodaj telefon tej osoby"); s.onchange = () => { if (s.value) { tel.add(s.value); rysujTel(); } };
+        tl.replaceChildren(...[...tel].map(a => { const b = dod.el("button", {type: "button", textContent: a + " ✕", title: "To nie jest telefon tej osoby", onclick: () => { tel.delete(a); rysujTel(); }}); return b; }), s); };
+      rysujTel();
+      const w = dod.el("div", {className: "aut-w"}, n, f, dod.el("label", {className: "aut-d"}, r, "reszta"), przycisk("🗑", () => w.remove(), "Usuń osobę z listy (zdjęcia zostają)"), tl);
+      w.dane = () => ({id: o.id || "", nazwa: n.value, wzorce: f.value.split("\n"), telefony: [...tel], domyslna: r.checked}); lista.append(w); return n;
     };
     zrodlo.forEach(wiersz); if (!zrodlo.length) wiersz();
     const zapisz = przycisk("Zapisz i oznacz zdjęcia", async () => {
       try { await post("/api/autorzy", {osoby: [...lista.children].map(w => w.dane())}); t.zamknij(); toastG("Oznaczam zdjęcia. Potrwa to od kilku sekund do kilku minut, możesz dalej oglądać."); aut.liczyl = true; setTimeout(aut.wczytaj, 600); } catch (e) { toastG(e.message); }
     }, "", "akt");
     const t = dod.okno("Kto robił zdjęcia", true,
-      dod.el("p", {textContent: "Program pamięta, z jakiego folderu przyszedł każdy plik, więc odróżnia nawet dwa takie same telefony. Przy każdej osobie wpisz fragment ścieżki jej kopii zdjęć (każdy w osobnej linii)."}),
+      dod.el("p", {textContent: "Wybierz telefony każdej osoby. Gdy dwie mają taki sam, program rozpoznaje je po folderze, z którego przyszło zdjęcie: wpisz fragment ścieżki kopii telefonu (każdy w osobnej linii)."}),
       lista, przycisk("＋ Dodaj osobę", () => wiersz().focus()),
-      dod.el("p", {className: "info", textContent: "„Reszta” to osoba, do której trafiają zdjęcia z aparatów i telefonów spoza tych folderów. Obrazki bez danych aparatu (np. z komunikatorów) i zdjęcia, których nie da się rozstrzygnąć, zostają bez inicjału. Pojedyncze poprawisz ręcznie: zaznacz je i kliknij 👤 Autor."}),
+      dod.el("p", {className: "info", textContent: "„Reszta” to osoba, do której trafiają zdjęcia ze wszystkich pozostałych aparatów i telefonów. Obrazki bez danych aparatu (np. z komunikatorów) i zdjęcia, których nie da się rozstrzygnąć, zostają bez inicjału. Pojedyncze poprawisz ręcznie: zaznacz je i kliknij 👤 Autor."}),
       dod.dol(przycisk("Anuluj", () => t.zamknij()), zapisz));
   },
   reczne() {
@@ -67,7 +74,7 @@ const aut = {
     const daj = async id => {
       try { await post("/api/g/autor", {ids: l.map(p => p.id), autor: id}); l.forEach(p => { p.autor = id || null; }); aut.oznaczSiatke(); t.zamknij(); toastG(`${liczbaZdjec(l.length)}: ${id ? aut.kto(id).nazwa : "bez oznaczenia"}`); aut.wczytaj(); } catch (e) { toastG(e.message); }
     };
-    const t = dod.okno("Kto zrobił zaznaczone zdjęcia?", false, dod.el("div", {className: "aut-wybor"}, ...aut.osoby.map(o => { const b = przycisk("", () => daj(o.id)), i = dod.el("i", {textContent: o.skrot}); i.style.background = aut.kolor(o.id); b.append(i, o.nazwa); return b; }), przycisk("Nikt z listy", () => daj(""))),
+    const t = dod.okno("Kto zrobił zaznaczone zdjęcia?", false, dod.el("div", {className: "aut-wybor"}, ...aut.osoby.map(o => { const b = przycisk("", () => daj(o.id)), i = dod.el("i", {textContent: o.skrot}); i.style.setProperty("--os", aut.kolor(o.id)); b.append(i, o.nazwa); return b; }), przycisk("Nikt z listy", () => daj(""))),
       dod.dol(przycisk("Anuluj", () => t.zamknij())));
   },
 };

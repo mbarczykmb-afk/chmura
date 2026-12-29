@@ -23,12 +23,12 @@ def test_folder_rozstrzyga_przy_takich_samych_telefonach():
     w = autorzy.rozpoznaj([_p(k) for k in "1234"] + [_p("5", aparat="")], OSOBY, "jan", lambda p: skad[p["sciezka"]], lambda s: "")
     assert w["1"] == ("ala", "folder") and w["2"] == ("ola", "folder")
     assert w["3"][0] == "ola"               # ten sam plik w albumie Ali i w telefonie Oli
-    assert w["4"] == ("jan", "reszta") and "5" not in w     # obrazek bez aparatu zostaje bez autora
+    assert "4" not in w and "5" not in w     # ten sam model bez śladu pochodzenia i obrazek bez aparatu: nie zgadujemy
 
 
 def test_ten_sam_model_rozroznia_sygnatura_albo_zostaje_bez_oznaczenia():
     pl = [_p(f"a{i}") for i in range(10)] + [_p(f"o{i}") for i in range(10)] + [_p("nowe-a"), _p("nowe-o"), _p("obce"), _p("dawne", data="2020-01-01T10:00:00")]
-    skad = lambda p: [{"a": "\\homes\\ala\\", "o": "\\homes\\ola\\"}.get(p["sciezka"][0], "") if p["sciezka"][1:].isdigit() else p["sciezka"]]  # noqa: E731
+    skad = lambda p: [{"a": "\\homes\\ala\\DCIM\\", "o": "\\homes\\ola\\DCIM\\"}.get(p["sciezka"][0], "") if p["sciezka"][1:].isdigit() else p["sciezka"]]  # noqa: E731
     w = autorzy.rozpoznaj(pl, OSOBY, "jan", skad, lambda s: {"a": "v1|A", "o": "v2|O"}.get(s[0] if s[1:].isdigit() else s[-1] if "-" in s else "", "v9|Z"))
     assert w["nowe-a"] == ("ala", "telefon") and w["nowe-o"] == ("ola", "telefon")
     assert "obce" not in w and "dawne" not in w
@@ -38,8 +38,38 @@ def test_ten_sam_model_rozroznia_sygnatura_albo_zostaje_bez_oznaczenia():
 
 def test_model_jednej_osoby_i_filmy():
     pl = [_p(f"a{i}", aparat="Tel A") for i in range(12)] + [_p("x", aparat="Tel A"), _p("f", aparat="", rodzaj="film")]
-    w = autorzy.rozpoznaj(pl, OSOBY, "jan", lambda p: ["\\homes\\ala\\"] if p["sciezka"][0] == "a" else [], lambda s: "")
+    w = autorzy.rozpoznaj(pl, OSOBY, "jan", lambda p: ["\\homes\\ala\\DCIM\\"] if p["sciezka"][0] == "a" else [], lambda s: "")
     assert w["x"] == ("ala", "telefon") and w["f"] == ("jan", "reszta")
+
+
+def _rodzina(telefony=False):
+    """Wspólna biblioteka leży w katalogu domowym Ali, a Ala i Ola mają taki sam telefon; reszta zdjęć jest Jana."""
+    dom, ola = "\\\\nas\\homes\\ala\\Photos\\", "\\\\nas\\homes\\ola\\Photos\\MobileBackup\\"
+    pl, skad = [], {}
+    for n, ile, ap, zr in (("jan", 400, "S23", dom + "PhotoLibrary\\DCIM\\"), ("stare", 300, "Aparat", dom + "PhotoLibrary\\"), ("przeslane", 90, "S23", dom + "MobileBackup\\"),
+                           ("ala", 80, "S25", dom + "MobileBackup\\"), ("ola", 60, "S25", ola), ("zrzut", 5, "", ola), ("mem", 5, "", dom + "PhotoLibrary\\"), ("nic", 9, "S25", "N:\\")):
+        for i in range(ile):
+            s = f"{n}{i}"
+            pl.append(_p(s, aparat=ap, data=f"20{21 + i % 6 if ap != 'S25' else 26}-12-20T10:00:00"))
+            skad[s] = ["U:\\B\\" + s, zr + s]
+    os_ = [{**o, "telefony": {"ala": ["S25"], "ola": ["S25"]}.get(o["id"], [])} for o in OSOBY] if telefony else OSOBY
+    w = autorzy.rozpoznaj(pl, os_, "jan", lambda p: skad[p["sciezka"]], lambda s: "")
+    return Counter((s.rstrip("0123456789"), a) for s, (a, _) in w.items())
+
+
+def test_wspolna_biblioteka_w_katalogu_jednej_osoby_nie_robi_z_niej_autora_wszystkiego():
+    ma = {("jan", "jan"): 400, ("stare", "jan"): 300, ("przeslane", "jan"): 90, ("ala", "ala"): 80, ("ola", "ola"): 60, ("zrzut", "ola"): 5}
+    assert _rodzina() == ma                    # telefony rozpoznane same
+    assert _rodzina(telefony=True) == ma       # telefony wskazane w oknie
+
+
+def test_film_z_mieszanej_kopii_po_zdjeciach_z_tej_samej_chwili():
+    pl = [_p(f"s23-{i}", aparat="S23", data=f"2026-12-26T10:2{i}:00") for i in range(5)] + [_p(f"s25-{i}", aparat="S25", data=f"2026-12-25T19:2{i}:00") for i in range(5)]
+    pl += [_p("f1", aparat="", rodzaj="film", data="2026-12-26T10:23:30"), _p("f2", aparat="", rodzaj="film", data="2026-12-25T19:25:17"), _p("f3", aparat="", rodzaj="film", data="2026-12-24T12:00:00")]
+    os_ = [{**OSOBY[0], "telefony": ["S25"]}, OSOBY[2]]
+    w = autorzy.rozpoznaj(pl, os_, "jan", lambda p: ["\\homes\\ala\\DCIM\\"], lambda s: "")
+    assert w["f1"] == ("jan", "obok") and w["f2"] == ("ala", "obok") and "f3" not in w
+    assert w["s23-0"][0] == "jan" and w["s25-0"][0] == "ala"
 
 
 def _baza(plik, wiersze, dziennik=()):

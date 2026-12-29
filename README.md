@@ -174,6 +174,8 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.71.1:** 👤 Kto robił zdjęcia: każdej osobie można wskazać jej telefony, a o autorze decyduje model zapisany w zdjęciu; folder rozróżnia tylko osoby z takim samym telefonem. Przycisk „Wszyscy” wyłącza filtr osoby. Wspólna biblioteka trzymana w katalogu domowym jednej osoby nie przypisuje jej już wszystkich zdjęć. Gdy filtr nic nie znajdzie, widać dlaczego i przycisk „Pokaż wszystkie”. ✈ Przycisk „Połącz ponownie ze Stravą” jest widoczny od razu po uruchomieniu programu.
+
 **1.71.0:** 👤 Przeglądarka: inicjały osoby, która zrobiła zdjęcie, i filtr jednej osoby. Program odróżnia nawet dwa takie same telefony, bo pamięta, z czyjej kopii przyszedł plik. Na start kliknij „Kto robił?” na pasku: osoby są już podpowiedziane z folderów. Pojedyncze zdjęcia poprawisz ręcznie (zaznacz → 👤 Autor). Działa też w aplikacji na telefonie. Zdjęcia innych osób nie tworzą już Twoich wypraw. Poprawka: menu filtrów nie ucieka poza lewą krawędź okna. ✈ Podróże: krótki, czytelny pasek (szczegóły w „Dane i zdjęcia” → Ostatnie sprawdzenie); zdjęcia na mapie i w dniach pokazują, że się wczytują, i korzystają z gotowych miniatur Przeglądarki. Gdy Strava odrzuci klucz, przycisk „Połącz ze Stravą” zapisuje nowy sam.
 
 **1.70.5:** ✈ Podróże: zamiast „Portugalia” przy każdym miejscu jest prawdziwa nazwa: miejscowość na całym świecie, a na Maderze i Majorce także punkt widokowy, zabytek albo szlak. Działa bez internetu i poprawia też zapisane już wyprawy.
@@ -337,7 +339,7 @@ grupa zaznaczona; odznaczasz prawdziwe zdjęcia i „✓ Zatwierdź grupę” (z
 - **📦 Eksport kopii** do wybranego folderu: rozmiar, jakość, usunięcie GPS i znak wodny.
 - **✎ Zmiana nazw hurtem** według wzoru ({data}, {czas}, {miejsce}, {aparat}, {folder}, {nazwa}, {nr}) z podglądem i „Cofnij”. Albumy, ulubione, osoby i pliki .xmp trafiają za zdjęciem.
 - **📷 Dane aparatu i histogram** we ℹ Właściwościach: przysłona, czas, ISO, ogniskowa, obiektyw i lampa oraz ostrzeżenie o prześwietleniu.
-- **Kto robił zdjęcia**: kółka z inicjałami na pasku pokazują zdjęcia jednej osoby; osoby i foldery ich kopii ustawisz w lejku → „Kto robił zdjęcia…”. O autorze decyduje kolejno: ręczne oznaczenie, folder źródłowy, telefon, osoba domyślna („reszta”).
+- **Kto robił zdjęcia**: kółka z inicjałami na pasku pokazują zdjęcia jednej osoby; osoby i foldery ich kopii ustawisz w lejku → „Kto robił zdjęcia…”. O autorze decyduje kolejno: ręczne oznaczenie, telefon, przy takich samych telefonach folder kopii, osoba domyślna („reszta”).
 - **Filtry** (lejek na pasku): kto robił, aparat albo telefon i pora dnia (rano, dzień, wieczór, noc).
 - **👤 Imię wpisujesz wprost pod twarzą** na liście Osób. To samo imię przy dwóch twarzach łączy je w jedną osobę.
 

@@ -501,6 +501,12 @@ def stan(katalog) -> dict:
     mb = _rozmiar(f) / 1048576
     with _blokada:
         s = dict(_stan)
+    if not s["koniec"] and not s["trwa"]:      # po ponownym uruchomieniu programu: odrzucony klucz jest nadal odrzucony
+        try:
+            o = json.loads((f / "ostatnio.json").read_text(encoding="utf-8"))
+            s.update(problem=o.get("problem") or "", komunikat=o.get("komunikat") or s["komunikat"])
+        except (OSError, ValueError, AttributeError):
+            pass
     return {"klucze": {"strava": all(k.get(n) for n in ("strava_client_id", "strava_client_secret", "strava_refresh_token")),
                        "intervals": all(k.get(n) for n in ("intervals_athlete_id", "intervals_api_key"))},
             "strava_aplikacja": bool(k.get("strava_client_id") and k.get("strava_client_secret")),
@@ -629,7 +635,8 @@ def _pobierz(katalog: Path, k: dict, ma_i: bool, ma_s: bool, dni: set | None = N
         LOG.info("Ślady GPS: %s na liście, %s do sprawdzenia, %s nowych. %s", len(kandydaci), len(wybrane), pobrane, " ".join(uwagi))
         txt = f"Gotowe — nowych śladów: {pobrane}, wypraw ze śladami: {n}."
         if not dni:
-            _zapisz_json(folder_sladow(katalog) / "ostatnio.json", {"czas": time.time() if not uwagi else time.time() - AUTO_CO_S + 1200, "wyprawy": len(wyprawy)})
+            _zapisz_json(folder_sladow(katalog) / "ostatnio.json", {"czas": time.time() if not uwagi else time.time() - AUTO_CO_S + 1200, "wyprawy": len(wyprawy),
+                                                                "problem": problem, "komunikat": " ".join(uwagi) if problem else ""})
         _ustaw(trwa=False, koniec=time.time(), problem=problem, zrobione=len(wybrane), komunikat=txt + (" " + " ".join(uwagi) if uwagi else ""))
     except BladSieci as e:
         if ind:
