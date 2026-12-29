@@ -103,7 +103,7 @@ fun EkranStrony(vm: AppVM, adres: AdresStrony, widoczna: Boolean, odswiez: Int, 
     LaunchedEffect(web, widoczna) { if (widoczna) web.onResume() else web.onPause() }
     BackHandler(widoczna) { if (etap == Etap.Gotowa) web.evaluateJavascript(wstecz) { if (it != "1") doStartu() } else doStartu() }
 
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+    WarstwaStrony(widoczna) {
         key(web) { AndroidView({ web }, Modifier.fillMaxSize(), update = { it.visibility = if (widoczna && etap == Etap.Gotowa) View.VISIBLE else View.INVISIBLE }) }
         if (widoczna) when (val e = etap) {
             Etap.Laduje -> LoadingIndicator(Modifier.align(Alignment.Center).size(64.dp))
@@ -112,6 +112,11 @@ fun EkranStrony(vm: AppVM, adres: AdresStrony, widoczna: Boolean, odswiez: Int, 
         }
     }
 }
+
+/** Obie strony leżą jedna na drugiej i zostają w pamięci. Ukryta nie może mieć tła: Podróże zasłaniały nim Przeglądarkę. */
+@Composable
+fun WarstwaStrony(widoczna: Boolean, tresc: @Composable BoxScope.() -> Unit) =
+    Box(Modifier.fillMaxSize().then(if (widoczna) Modifier.background(MaterialTheme.colorScheme.surface) else Modifier), content = tresc)
 
 @Composable
 fun BladStrony(adres: AdresStrony, kod: Int, tekst: String, ponow: () -> Unit, ustawienia: () -> Unit) {

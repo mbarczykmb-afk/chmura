@@ -29,6 +29,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import pl.katalogator.madera.WyspaActivity
@@ -81,7 +82,7 @@ fun Glowny(vm: AppVM, prosbaUstawien: Int = 0, strona: (@Composable (AdresStrony
                         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.tertiaryContainer).statusBarsPadding().padding(16.dp, 10.dp), color = MaterialTheme.colorScheme.onTertiaryContainer, style = MaterialTheme.typography.bodyMedium)
                     Box(Modifier.fillMaxSize()) {
                         for ((z, a) in listOf(Zakladka.PRZEGLADARKA to PRZEGLADARKA, Zakladka.PODROZE to PODROZE)) if (z in otwarte && st.polaczony) key(z) {
-                            Box(Modifier.fillMaxSize().then(if (z != zak) Modifier else if (z == Zakladka.PRZEGLADARKA && st.staryKomputer) Modifier.imePadding() else Modifier.statusBarsPadding().imePadding())) {
+                            Box(Modifier.zIndex(if (z == zak) 1f else 0f).fillMaxSize().then(if (z != zak) Modifier else if (z == Zakladka.PRZEGLADARKA && st.staryKomputer) Modifier.imePadding() else Modifier.statusBarsPadding().imePadding())) {
                                 if (strona != null) { if (z == zak) strona(a) }
                                 else EkranStrony(vm, a, z == zak && nad == Nad.NIC, if (a == PRZEGLADARKA) odswiezPrz else 0, { v, koniec -> film = if (v != null && koniec != null) v to koniec else null }, doStartu, ustawienia)
                             }
