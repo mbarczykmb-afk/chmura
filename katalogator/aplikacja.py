@@ -2130,13 +2130,22 @@ def _handler(stan: Stan, token: str, zamknij):
                 return self._wyslij(dane, "image/jpeg")
             self._wyslij({"blad": "nie ma"}, kod=HTTPStatus.NOT_FOUND)
 
+        def _doczytaj(self) -> None:
+            """Odpowiedź bez przeczytania treści zapytania: Windows zrywa wtedy czasem połączenie, zanim odpowiedź dojdzie."""
+            try:
+                self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 1 << 20))
+            except (ValueError, OSError):
+                pass
+
         def _post(self):
             u = urlparse(self.path)
             if u.path.startswith("/podroze/api/"):
+                self._doczytaj()
                 if not self._podroze_dostep(parse_qs(u.query)):
                     return self._wyslij({"blad": "brak dostępu"}, kod=HTTPStatus.FORBIDDEN)
                 return self._podroze_post(u)
             if not self._ok_token(parse_qs(u.query)):
+                self._doczytaj()
                 return self._wyslij({"blad": "brak dostępu"}, kod=HTTPStatus.FORBIDDEN)
             stan.ostatni_ping = time.time()
             if u.path == "/api/g/wyslij":  # 📤 z telefonu do biblioteki — treść to sam plik (strumieniowo)

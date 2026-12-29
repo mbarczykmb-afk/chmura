@@ -186,6 +186,9 @@ def test_post_i_panel_wymagaja_dostepu(program):
     g, t = program["get"], program["token"]
     assert g("/podroze/api/reindex", metoda="POST", dane=b"{}")[0] == 403
     assert g("/podroze/api/reindex", program["ciasteczko"](), "POST", b"{}")[0] == 200
+    c, duze = program["ciasteczko"](), b" " * 300_000          # nieprzeczytana treść zrywała połączenie przed odpowiedzią
+    assert [g("/podroze/api/reindex", c, "POST", duze)[0] for _ in range(20)] == [200] * 20
+    assert [g("/api/podroze", metoda="POST", dane=duze)[0] for _ in range(20)] == [403] * 20
     assert g("/api/podroze")[0] == 403                                                  # panel: zwykły token programu
     kod, tresc, _ = g(f"/api/podroze?t={t}")
     s = json.loads(tresc)
