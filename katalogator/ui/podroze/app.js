@@ -55,6 +55,7 @@ function initMap() {
     maxZoom: 19,
     subdomains: ['a', 'b', 'c'], className: 'kafle-osm'
   });
+  if (window.ResizeObserver) new ResizeObserver(() => map && map.invalidateSize({ pan: false })).observe(document.getElementById('map'));   // profil zwinięty lub rozwinięty zmienia wysokość mapy
 
   // 2. Esri World Imagery (HD Satellite Aerial View)
   const esriSatellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
