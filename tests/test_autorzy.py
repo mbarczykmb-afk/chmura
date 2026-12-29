@@ -1,9 +1,9 @@
 """👤 Kto zrobił zdjęcie: dwa takie same telefony, folder źródłowy, telefon, osoba domyślna i ręczne poprawki."""
 import re
+import time
 from collections import Counter
 
 from katalogator import autorzy, galeria, skaner, zdjecia_wypraw
-from test_slady import _czekaj, kat  # noqa: F401
 
 OSOBY = [{"id": "ala", "nazwa": "Ala", "wzorce": ["\\homes\\ala\\"]}, {"id": "ola", "nazwa": "Ola", "wzorce": ["/homes/ola/"]}, {"id": "jan", "nazwa": "Jan", "wzorce": []}]
 
@@ -96,5 +96,7 @@ def test_wyprawy_dopiero_po_oznaczeniu(monkeypatch):
     kolejnosc = []
     monkeypatch.setattr(autorzy, "przelicz", lambda s: kolejnosc.append("autorzy") or {})
     autorzy.w_tle(None, lambda: kolejnosc.append("wyprawy"))
-    _czekaj(lambda: len(kolejnosc) == 2)
+    t0 = time.time()
+    while len(kolejnosc) < 2 and time.time() - t0 < 10:
+        time.sleep(0.01)
     assert kolejnosc == ["autorzy", "wyprawy"] and not autorzy._stan["trwa"]
