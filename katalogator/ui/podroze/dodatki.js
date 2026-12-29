@@ -1,7 +1,7 @@
 // Dodatki do Podróży: porównanie wypraw, animacja trasy, album do druku (PDF), koszty z rozliczeniem, usuwanie wyprawy.
 "use strict";
 (function () {
-  const APKA = /KatalogatorApka/.test(navigator.userAgent), W_PROGRAMIE = window.parent !== window;
+  const APKA = /KatalogatorApka/.test(navigator.userAgent), W_PROGRAMIE = window.W_OKNIE_PROGRAMU;
   const el = (t, w = {}, ...d) => { const e = document.createElement(t); for (const [k, v] of Object.entries(w)) if (k === "style" || k.startsWith("aria-")) e.setAttribute(k, v); else e[k] = v; e.append(...d.flat().filter(x => x != null && x !== false)); return e; };
   const biezaca = () => detectedTrips[currentTripIndex], dzien = d => new Date(d).toLocaleDateString("sv"), pl = n => Number(n || 0).toLocaleString("pl-PL", {maximumFractionDigits: 1});
   const KL = "px-3 py-1.5 text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl border border-slate-700", POLE = "background:var(--kat-bg,#131416);color:inherit;border:1px solid var(--kat-lin,#333);border-radius:8px;padding:6px 9px;font:inherit";

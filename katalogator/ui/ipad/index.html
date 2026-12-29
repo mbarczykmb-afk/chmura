@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Katalogator</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Katalogator">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f3f6fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d1426" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" href="/ui/ipad/ikona-180.png">
+<link rel="icon" href="/ui/ikona-mala.png">
+<style>
+:root{--bg:#fff;--panel:#f3f6fb;--fg:#0f172a;--mut:#5b6b86;--lin:#e1e7f0;--akc:#2563eb;--akc-fg:#fff;--akc-miekki:#e0eaff;--blad:#dc2626}
+@media (prefers-color-scheme:dark){:root{--bg:#060a15;--panel:#0d1426;--fg:#e7ecf7;--mut:#93a0bc;--lin:#1c2742;--akc:#5b8cff;--akc-fg:#060a15;--akc-miekki:rgba(91,140,255,.18);--blad:#f87171}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none}
+body{display:flex;background:var(--panel);color:var(--fg);font:16px/1.45 system-ui,-apple-system,sans-serif;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+button,input{font:inherit;color:inherit}
+#pasek{flex:none;width:92px;display:flex;flex-direction:column;gap:6px;padding:14px 8px;border-right:1px solid var(--lin);-webkit-user-select:none;user-select:none}
+#pasek button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:64px;padding:8px 2px;border:0;border-radius:14px;background:none;color:var(--mut);font-size:12px;font-weight:600;cursor:pointer}
+#pasek button[aria-current=page]{background:var(--akc-miekki);color:var(--akc)}
+#pasek .na-dole{margin-top:auto}
+#pasek svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+button:focus-visible,input:focus-visible{outline:2px solid var(--akc);outline-offset:2px}
+#ekrany{position:relative;flex:1;min-width:0;min-height:0;background:var(--bg)}
+#ekrany iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg);visibility:hidden}
+#ekrany iframe.widoczny{visibility:visible}
+/* iPad pionowo i podzielony ekran: pasek na dole, cała szerokość dla zdjęć */
+@media (orientation:portrait),(max-width:760px){
+  body{flex-direction:column-reverse}
+  #pasek{width:auto;flex-direction:row;justify-content:center;padding:5px 8px;border-right:0;border-top:1px solid var(--lin);gap:4px}
+  #pasek button{flex:1;max-width:130px;min-height:52px;padding:5px 2px}#pasek .na-dole{margin-top:0}
+}
+.nakladka{position:fixed;inset:0;z-index:10;display:grid;place-items:center;padding:24px;background:var(--panel);overflow:auto}
+.nakladka>div,.nakladka>form{width:min(400px,100%);text-align:center}
+.nakladka img{width:88px;height:88px;border-radius:20px}
+h1{font-size:26px;line-height:1.2;margin:18px 0 8px}p{margin:0 0 18px;color:var(--mut)}
+#pin{width:100%;height:56px;text-align:center;font-size:26px;letter-spacing:.2em;border:1px solid var(--lin);border-radius:14px;background:var(--bg)}
+#pin::placeholder{letter-spacing:0;font-size:18px;color:var(--mut)}
+.gl{width:100%;height:52px;margin-top:12px;border:0;border-radius:14px;background:var(--akc);color:var(--akc-fg);font-weight:650;cursor:pointer}
+.bl{min-height:24px;margin-top:10px;color:var(--blad)}
+#ikona-rada{position:fixed;z-index:9;right:18px;bottom:calc(18px + env(safe-area-inset-bottom));width:min(380px,calc(100vw - 36px));padding:16px 18px;border:1px solid var(--lin);border-radius:18px;background:var(--panel);box-shadow:0 14px 40px rgba(0,0,0,.25)}
+#ikona-rada b{display:block;margin-bottom:4px}#ikona-rada p{margin:0 0 12px;font-size:15px}
+#ikona-rada button{min-height:44px;padding:0 18px;border:0;border-radius:12px;background:var(--akc-miekki);color:var(--akc);font-weight:650}
+@media (orientation:portrait){#ikona-rada{bottom:calc(80px + env(safe-area-inset-bottom))}}
+</style>
+</head>
+<body>
+<nav id="pasek" aria-label="Ekrany"></nav>
+<main id="ekrany"></main>
+
+<div class="nakladka" id="login" hidden><form id="login-form">
+  <img src="/ui/ipad/ikona-180.png" alt="">
+  <h1>Połącz z komputerem</h1>
+  <p>Wpisz PIN, który Katalogator pokazuje na komputerze pod przyciskiem „Na telefon”.</p>
+  <input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="PIN" aria-label="PIN">
+  <button class="gl">Połącz</button>
+  <div class="bl" id="login-blad" role="alert"></div>
+</form></div>
+
+<div class="nakladka" id="brak" hidden><div>
+  <img src="/ui/ipad/ikona-180.png" alt="">
+  <h1>Nie widzę komputera</h1>
+  <p>Włącz komputer i Katalogator. iPad musi być w tej samej sieci Wi‑Fi albo mieć włączony Tailscale.</p>
+  <button class="gl" id="ponow">Spróbuj ponownie</button>
+</div></div>
+
+<div id="ikona-rada" role="note" hidden>
+  <b>Dodaj ikonę Katalogatora</b>
+  <p>W Safari dotknij „Udostępnij”, a potem „Do ekranu początkowego”. Katalogator otworzy się wtedy na całym ekranie, bez paska adresu.</p>
+  <button id="ikona-ok">Rozumiem</button>
+</div>
+<script src="/ui/ikony.js"></script>
+<script src="/ui/ipad/ipad.js"></script>
+</body>
+</html>

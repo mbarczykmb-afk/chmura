@@ -155,10 +155,10 @@ def test_telefon_i_komputer_widza_to_samo(stan):  # noqa: F811
     try:
         t = {"X-Token": pyt("/api/g/zaloguj", {"pin": "1357"})[1]["t"]}
         adres, zmiana = "/api/g/madera/stan?wyspa=majorka", {"oznaczenia": {"maj-t1": {"v": True, "t": 5}}}
-        assert pyt(adres, zmiana)[0] == 401 and pyt(adres, zmiana, **t)[0] == 403                          # PIN, potem zgoda na komputerze
+        assert pyt(adres, zmiana)[0] == 401 and pyt(adres, zmiana, **t)[0] == 403 and pyt("/api/wyspa?w=majorka", **t)[0] == 403   # PIN, potem zgoda na komputerze
         stan.podroze_akcja({"madera_telefon": True})
         assert pyt(adres, zmiana, **t)[1]["oznaczenia"]["maj-t1"]["v"] is True
-        assert pyt("/api/g/madera/stan?wyspa=kreta", zmiana, **t)[0] == 404 and pyt("/api/wyspa?w=majorka", **t)[0] == 403
+        assert pyt("/api/g/madera/stan?wyspa=kreta", zmiana, **t)[0] == 404 and pyt("/api/wyspa?w=majorka", **t)[0] == 404   # iPad: ta sama zgoda, dane daje dopiero działający program
         d = wyspa.dane(stan, "majorka")
         assert next(x for x in d["pr"] if x["id"] == "maj-t1")["przejscie"]["dowod"] == "recznie"
         wyspa.oznacz(stan, "majorka", "maj-t1", None)                                                       # komputer → telefon

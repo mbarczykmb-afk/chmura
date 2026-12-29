@@ -174,6 +174,8 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.72.0:** 📱 **Katalogator na iPadzie**: Zdjęcia, Podróże, Moja Madera, Moja Majorka i stan komputera na jednym ekranie z zakładkami, z ikoną na ekranie początkowym. Na komputerze 📱 „Na telefon” → kod QR przy „iPad” → otwórz w Safari, podaj PIN, „Udostępnij” → „Do ekranu początkowego”. Podróże i wyspy pokazują się po tej samej zgodzie co na telefonie (✈ Podróże → Dane i zdjęcia). Filmy w starych formatach działają na iPadzie i iPhonie razem z przewijaniem.
+
 **1.71.9:** 👤 Kto robił zdjęcia: pliki, które przyszły z biblioteki Synology Photos danej osoby (`homes\\imię\\Photos\\PhotoLibrary`), są jej, także ze starszych telefonów. Wyjątek: zdjęcia z telefonu kogoś innego, przesłane do tej osoby.
 
 **1.71.8:** 🎬 Przewijanie filmów w starych formatach (WMV, AVI, MPG, 3GP, FLV): pasek zna długość filmu i odtwarza od wybranego miejsca, także na telefonie i w Porządkowaniu.

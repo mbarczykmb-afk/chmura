@@ -1,6 +1,9 @@
 // Pilot na telefon: co robi Katalogator na komputerze, kolejne kroki projektu, przeglądanie.
 "use strict";
 
+// iPad ma własny ekran z zakładkami (pilot jest w nim jedną z nich)
+if (window.top === window && !location.search && (/iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1))) location.replace("/ipad");
+
 const $ = id => document.getElementById(id);
 const KLUCZ = "katalogator_galeria_t";  // ten sam PIN-token co galeria na telefonie
 let TOKEN = (() => { try { return localStorage.getItem(KLUCZ) || ""; } catch (e) { return ""; } })();

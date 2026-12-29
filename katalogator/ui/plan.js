@@ -397,12 +397,12 @@ function odtworz(id, nazwa = "") {
   const natywny = FILM_NATYWNY.test(nazwa);
   const mp4 = `/film-mp4?t=${encodeURIComponent(TOKEN)}&id=${id}`;
   // kolejne źródła: oryginał (gdy przeglądarka zna format) → MP4 z ffmpeg → WebM z ffmpeg (system bez H.264)
-  const zrodla = [...(natywny ? [`/plik?t=${encodeURIComponent(TOKEN)}&id=${id}`] : []), mp4, mp4 + "&f=webm"];
+  const zrodla = [...(natywny ? [`/plik?t=${encodeURIComponent(TOKEN)}&id=${id}`] : []), ...(NA_IOS ? [`/api/g/film-hls?z=wszystko&t=${encodeURIComponent(TOKEN)}&id=${id}`] : []), mp4, mp4 + "&f=webm"];
   let nr = 0, przerabiany = !natywny;
   const napis = () => { opis.textContent = "\u200E" + (nazwa.split(/[\\/]/).pop() || "") +
     (przerabiany ? " · stary format, przerabiany w locie" : ""); };
   v.onerror = () => {
-    if (++nr < zrodla.length) { przerabiany = true; napis(); v.src = zrodla[nr]; v.play().catch(() => {}); filmPasek(v, zrodla[nr]); return; }
+    if (++nr < zrodla.length) { przerabiany = true; napis(); v.src = zrodla[nr]; v.play().catch(() => {}); if (/film-mp4/.test(zrodla[nr])) filmPasek(v, zrodla[nr]); return; }
     opis.textContent = stan.ffmpeg === false
       ? "Tego formatu nie da się odtworzyć — brak modułu ffmpeg (zainstaluj program z instalatora)."
       : "Nie udało się odtworzyć tego filmu (uszkodzony albo nietypowy plik).";
@@ -415,7 +415,7 @@ function odtworz(id, nazwa = "") {
   document.addEventListener("keydown", esc, true);
   n.onclick = e => { if (e.target === n) zamknij(); };
   document.body.append(n);
-  if (przerabiany) filmPasek(v, zrodla[0]);
+  if (/film-mp4/.test(zrodla[0])) filmPasek(v, zrodla[0]);
 }
 
 // ---------- operacje ----------

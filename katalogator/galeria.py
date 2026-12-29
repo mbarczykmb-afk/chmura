@@ -2074,6 +2074,15 @@ def obsluz_api(g: Galeria, sciezka: str, q: dict, okno: bool = False):
             return "zip", g.pliki_zip(album=i("album")), g.nazwa_albumu(i("album"))
         _, ids = _ZIPY.get(q.get("k", [""])[0], (0, []))
         return "zip", g.pliki_zip(ids), f"Zdjęcia ({len(ids)})"
+    if sciezka == "/api/g/film-hls":  # to samo dla iPada / iPhone'a: lista kawałków i kawałki
+        from urllib.parse import urlencode
+
+        from . import filmy
+        sc = g.sciezka(i("id"), "film")
+        if "nr" in q:
+            return filmy.hls_kawalek(sc, i("nr")), "video/mp2t"
+        stale = {k: q[k][0] for k in ("id", "z", "t") if q.get(k)}
+        return filmy.hls_lista(sc, lambda n: "film-hls?" + urlencode({**stale, "nr": n})), "application/vnd.apple.mpegurl"
     if sciezka == "/api/g/film-mp4":  # format, którego przeglądarka nie zna — przerabiany w locie (ffmpeg)
         if q.get("czas"):    # długość dla paska odtwarzania: strumień przerabiany w locie sam jej nie zna
             from . import filmy
@@ -2420,16 +2429,41 @@ class SerwerGalerii:
             def _pelny(self):
                 return s.pilot.pelny() if s.pilot is not None else None
 
-            def _przekaz(self, sciezka_glowna: str | None = None) -> None:
+            def _wyspa_ipad(self, q) -> None:
+                """🌴 Moja Madera / Moja Majorka na iPadzie: ta sama zakładka co w programie. Zgoda ta sama co dla aplikacji
+                na telefonie (to zdjęcia i historia lokalizacji), nigdy przez most."""
+                if self._z_mostu():
+                    return self._wyslij({"blad": "Te dane nie są dostępne przez most — połącz się przez dom albo Tailscale."},
+                                        kod=HTTPStatus.FORBIDDEN)
+                if not self._ok(q):
+                    return self._wyslij({"blad": "Podaj PIN"}, kod=HTTPStatus.UNAUTHORIZED)
+                stan = getattr(s.pilot, "stan", None)
+                if stan is None:
+                    return self._wyslij(None)
+                if not stan.podroze_ust().get("madera_telefon"):
+                    return self._wyslij({"blad": "Włącz na komputerze: ✈ Podróże → Dane i zdjęcia → 🌴 Aplikacje Moja Madera i Moja Majorka → "
+                                                 "„Udostępnij dane Madery i Majorki”."}, kod=HTTPStatus.FORBIDDEN)
+                glowny = getattr(stan, "glowny", None)
+                return self._przekaz(cel=glowny) if glowny else self._wyslij(None)
+
+            def _ipad(self) -> dict:
+                """Co pokazać na ekranie iPada (/ipad): które zakładki są włączone na komputerze."""
+                stan = None if self._z_mostu() else getattr(s.pilot, "stan", None)
+                ust = stan.podroze_ust() if stan is not None else {}
+                return {"program": stan is not None, "podroze": bool(ust.get("podroze_telefon")), "wyspy": bool(ust.get("madera_telefon")),
+                        "sterowanie": bool(s.pilot is not None and s.pilot.sterowanie)}
+
+            def _przekaz(self, sciezka_glowna: str | None = None, cel=None) -> None:
                 import http.client
                 from urllib.parse import urlencode
-                cel = self._pelny()
+                wyspa_ok = cel is not None   # zgoda sprawdzona w _wyspa_ipad
+                cel = cel or self._pelny()
                 if not cel:
                     return self._wyslij({"blad": "Pełny program z telefonu jest wyłączony — na komputerze: 📱 → "
                                                  "„Pozwól sterować z telefonu”."}, kod=HTTPStatus.FORBIDDEN)
                 port, token = cel
                 u = urlparse(self.path)
-                if any(u.path == z or u.path.startswith(z + "/") for z in self.ZABRONIONE):
+                if not wyspa_ok and any(u.path == z or u.path.startswith(z + "/") for z in self.ZABRONIONE):
                     return self._wyslij({"blad": "Tego nie da się zrobić z telefonu."}, kod=HTTPStatus.FORBIDDEN)
                 q = parse_qs(u.query, keep_blank_values=True)
                 q["t"] = [token]
@@ -2600,6 +2634,12 @@ class SerwerGalerii:
                     return self._wyslij((UI / "galeria.html").read_bytes(), "text/html; charset=utf-8")
                 if u.path.startswith("/a/"):
                     return self._album(u, q)
+                if u.path == "/ipad":   # 📱 iPad: Przeglądarka, Podróże i wyspy jako jedna aplikacja z ikoną (Safari → Do ekranu początkowego)
+                    return self._wyslij((UI / "ipad" / "index.html").read_bytes(), "text/html; charset=utf-8")
+                if u.path == "/api/ipad":
+                    return self._wyslij(self._ipad()) if self._ok(q) else self._wyslij({"blad": "Podaj PIN"}, kod=HTTPStatus.UNAUTHORIZED)
+                if u.path == "/api/wyspa" or u.path.startswith("/api/wyspa/"):
+                    return self._wyspa_ipad(q)
                 if u.path == "/program":  # 🖥 pełny program (duplikaty, dokumenty, drzewo…) — po PIN-ie
                     t = q.get("s", [""])[0]
                     if self._znany(t):
@@ -2652,6 +2692,8 @@ class SerwerGalerii:
                 if u.path.startswith("/podroze/"):
                     self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 10000))
                     return self._podroze(u, parse_qs(u.query))
+                if u.path == "/api/wyspa":
+                    return self._wyspa_ipad(parse_qs(u.query))
                 if u.path.startswith("/api/pilot/") and s.pilot is not None:
                     if not self._ok(parse_qs(u.query)):
                         return self._wyslij({"blad": "Podaj PIN"}, kod=HTTPStatus.UNAUTHORIZED)

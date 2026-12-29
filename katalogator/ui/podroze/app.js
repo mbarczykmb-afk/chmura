@@ -300,7 +300,7 @@ function setupEventListeners() {
   // Odśwież dane podróży (przycisk)
   // 🧩 brakujące wyprawy: okno wyszukiwania otwiera program (na telefonie strona nie jest w ramce i przycisku nie ma)
   const btnBrak = document.getElementById('nowe-brakujace');
-  if (btnBrak && window.parent !== window) { btnBrak.hidden = false; btnBrak.addEventListener('click', () => window.parent.postMessage({ typ: 'podroze-brakujace' }, location.origin)); }
+  if (btnBrak && window.W_OKNIE_PROGRAMU) { btnBrak.hidden = false; btnBrak.addEventListener('click', () => window.parent.postMessage({ typ: 'podroze-brakujace' }, location.origin)); }
 
   const btnReindexAll = document.getElementById('btn-reindex-all');
   if (btnReindexAll) {
@@ -905,7 +905,7 @@ function saveTripTitleEdit() {
   const newTitle = inputEditTitle.value.trim();
   if (newTitle) {
     trip.title = newTitle;
-    if (window.parent !== window) window.parent.postMessage({ typ: 'podroze-nazwa', id: trip.id, tytul: newTitle }, location.origin);   // zapis w danych programu
+    if (window.W_OKNIE_PROGRAMU) window.parent.postMessage({ typ: 'podroze-nazwa', id: trip.id, tytul: newTitle }, location.origin);   // zapis w danych programu
     document.getElementById('detail-title').textContent = newTitle;
     document.getElementById('breadcrumb-title').textContent = newTitle;
     formEditTitle.classList.add('hidden');
@@ -917,7 +917,7 @@ function saveTripTitleEdit() {
 async function handleFileSelect(e) {
   const files = e.target.files;
   if (!files || files.length === 0) return;
-  if (window.parent !== window) {   // w Katalogatorze: plik zapisuje program i dopisuje z niego nowe wyprawy (samo wczytanie znikało po zamknięciu)
+  if (window.W_OKNIE_PROGRAMU) {   // w Katalogatorze: plik zapisuje program i dopisuje z niego nowe wyprawy (samo wczytanie znikało po zamknięciu)
     for (const f of files) window.parent.postMessage({ typ: 'podroze-plik', plik: f }, location.origin);
     e.target.value = '';
     const okno = document.getElementById('nowe-plik-modal'); if (okno) okno.classList.add('hidden'), okno.hidden = true;
@@ -1980,7 +1980,7 @@ function updateGlobalStats() {
   const elHeaderBadge = document.getElementById('header-trips-count-badge');
   if (elHeaderBadge) {
     elHeaderBadge.textContent = `${totalTrips} ${totalTrips === 1 ? 'wyprawa' : totalTrips % 10 >= 2 && totalTrips % 10 <= 4 && (totalTrips % 100 < 12 || totalTrips % 100 > 14) ? 'wyprawy' : 'wypraw'}`;
-    if (window.parent !== window) window.parent.postMessage({ typ: 'podroze-liczba', n: totalTrips }, location.origin);
+    if (window.W_OKNIE_PROGRAMU) window.parent.postMessage({ typ: 'podroze-liczba', n: totalTrips }, location.origin);
   }
 
   renderCatalogMap();
@@ -3248,7 +3248,7 @@ function renderGpsTracksOnMap(trip, latlngs) {
 
   if (toggleBtn && toggleText) {
     if (tracks.length === 0) {
-      const pobierz = window.parent !== window && !saSlady(trip);
+      const pobierz = window.W_OKNIE_PROGRAMU && !saSlady(trip);
       toggleBtn.className = 'text-2xs font-bold px-2.5 py-1 rounded-lg border transition flex items-center gap-1.5 bg-slate-900/60 border-slate-800 ' + (pobierz ? 'text-emerald-300' : 'text-slate-500 cursor-not-allowed');
       toggleText.textContent = pobierz ? 'Pobierz ślady GPS' : 'Ślad GPS: brak w tym dniu';
       toggleBtn.title = pobierz ? 'Pobiera ślady tej i innych wypraw ze Stravy i Intervals.icu' : 'Brak śladów GPS dla wybranego dnia';
@@ -3403,7 +3403,7 @@ function clearElevationChartCursor() {
 }
 
 function toggleGpsTracks() {
-  if (window.parent !== window && !saSlady(detectedTrips[currentTripIndex])) { window.parent.postMessage({ typ: 'podroze-slady' }, location.origin); return; }
+  if (window.W_OKNIE_PROGRAMU && !saSlady(detectedTrips[currentTripIndex])) { window.parent.postMessage({ typ: 'podroze-slady' }, location.origin); return; }
   showGpsTracks = !showGpsTracks;
   const trip = detectedTrips[currentTripIndex];
   if (trip) {

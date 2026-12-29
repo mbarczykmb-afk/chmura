@@ -5,6 +5,7 @@ const $ = id => document.getElementById(id);
 const P = new URLSearchParams(location.search);
 const W_PROGRAMIE = P.get("app") === "1";
 const KLUCZ = "katalogator_galeria_t";
+if (P.get("ipad")) document.documentElement.dataset.ipad = "";
 let TOKEN = P.get("t") || (() => { try { return localStorage.getItem(KLUCZ) || ""; } catch (e) { return ""; } })();
 const MIESIACE = ["styczeń", "luty", "marzec", "kwiecień", "maj", "czerwiec", "lipiec", "sierpień", "wrzesień",
                   "październik", "listopad", "grudzień"];
@@ -458,10 +459,10 @@ async function pokazPelny(lista, poz) {
   $("pelny").hidden = false; zoomReset();
   const p = lista[poz], t = $("pelny-tresc"); t.replaceChildren();
   if (p.rodzaj === "film") {
-    const v = document.createElement("video"); v.controls = true; v.autoplay = true;
+    const v = document.createElement("video"); v.controls = true; v.autoplay = true; v.playsInline = true;
     // MP4/MOV/WebM — oryginał; stare formaty (AVI, MPG, 3GP, WMV…) albo błąd (HEVC) — MP4 przerabiany w locie (ffmpeg)
     const natywny = /\.(mp4|m4v|mov|webm)$/i.test(p.nazwa || "");
-    const zrodla = [...(natywny ? [url("/api/g/film", {id: p.id})] : []), url("/api/g/film-mp4", {id: p.id}),
+    const zrodla = [...(natywny ? [url("/api/g/film", {id: p.id})] : []), ...(NA_IOS ? [url("/api/g/film-hls", {id: p.id})] : []), url("/api/g/film-mp4", {id: p.id}),
                     url("/api/g/film-mp4", {id: p.id, f: "webm"})];
     let nr = 0; const pasek = () => { if (/film-mp4/.test(zrodla[nr])) filmPasek(v, zrodla[nr]); };
     const info = document.createElement("div"); info.className = "film-info";
@@ -930,6 +931,7 @@ if (W_PROGRAMIE) {
 if (!W_PROGRAMIE && P.get("pilot")) {  // telefon: powrót do pilota (stan komputera, kolejne kroki)
   $("zamknij").hidden = false; $("zamknij").textContent = "←"; $("zamknij").title = "Wróć do pilota";
   $("zamknij").onclick = () => { location.href = "/"; };
+  if (P.get("ipad")) $("zamknij").hidden = true;   // na iPadzie między ekranami przełącza pasek z boku
   tytul(...({przegladarka: ["🔭", "Przeglądarka"], wszystko: ["🗂", "Projekt"]}[g.zakres] || ["📚", "Biblioteka"]));
 }
 function telSterowanie() {
@@ -962,9 +964,20 @@ async function telefon(wlacz, pin) {
       kosz, jak na komputerze (gdy zaznaczone niżej „Pozwól sterować”).</li>
       <li><b>Spoza domu</b>: włącz w telefonie VPN do domu (WireGuard na domowym serwerze albo Tailscale) i otwórz ten sam adres.
       Programu nie wystawiamy wprost do internetu.</li></ul>
+      <div class="qr" id="tel-ipad"><div id="tel-ipad-qr"></div><div><b>iPad</b>
+        <div>Otwórz w Safari: <code id="tel-ipad-adr"></code></div>
+        <div>Podaj PIN, dotknij „Udostępnij”, potem „Do ekranu początkowego”. Powstanie ikona Katalogatora.</div>
+        <select id="tel-ipad-wybor" aria-label="Gdzie używasz iPada"></select></div></div>
       <label class="tel-ster"><input type="checkbox" id="tel-ster"> Pozwól sterować z telefonu (uruchamianie kroków, przerywanie)</label>
       <label class="tel-ster" id="tel-auto-w"><input type="checkbox" id="tel-auto"> Uruchamiaj Katalogator razem z Windows (w tle, bez okna) —
       telefon działa od razu po restarcie komputera</label>`;
+    // ikona na iPadzie pamięta jeden adres, więc wybór jest tutaj: dom albo Tailscale (działa wszędzie)
+    const wyb = $("tel-ipad-wybor"), rysujIpad = () => {
+      const a = wyb.value + "ipad", q = qrcode(0, "M"); q.addData(a); q.make();
+      $("tel-ipad-qr").innerHTML = q.createSvgTag({cellSize: 3, margin: 2}); $("tel-ipad-adr").textContent = a;
+    };
+    for (const a of j.adresy) wyb.append(new Option(/^http:\/\/100\./.test(a) ? "W domu i poza domem (Tailscale na iPadzie)" : "Tylko w domowym Wi‑Fi", a));
+    wyb.hidden = j.adresy.length < 2; wyb.onchange = rysujIpad; $("tel-ipad").hidden = !j.adresy.length; if (j.adresy.length) rysujIpad();
     $("tel-auto-w").hidden = !j.autostart_mozliwy;
     $("tel-auto").checked = !!j.autostart;
     $("tel-auto").onchange = async () => {

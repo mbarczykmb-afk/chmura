@@ -1,3 +1,3 @@
 """Katalogator — porządkowanie zdjęć, filmów, muzyki i plików (etap 1: skaner + raport)."""
 
-__version__ = "1.71.9"
+__version__ = "1.72.0"

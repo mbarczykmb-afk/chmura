@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 from .logi import LOG
@@ -145,6 +146,47 @@ def polecenie_mp4(sciezka: str, od: float = 0, webm: bool = False) -> list[str] 
     return wejscie + ["-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-g", "48",
                       "-c:a", "aac", "-b:a", "128k", "-ac", "2",
                       "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"]
+
+
+HLS_S = 8   # długość kawałka filmu w sekundach
+_hls = threading.BoundedSemaphore(3)   # iPad prosi o kilka kawałków naraz; więcej procesów ffmpeg tylko by się dławiło
+
+
+def hls_lista(sciezka: str | None, adres) -> bytes | None:
+    """Lista odtwarzania HLS dla iPada i iPhone'a: Safari nie odtwarza strumienia MP4 bez długości, a HLS zna z góry
+    czas filmu i pozwala przewijać. `adres(nr)` podaje adres kawałka; kawałki przerabia `hls_kawalek` dopiero na prośbę."""
+    czas = informacje(sciezka).get("czas", 0) if sciezka and os.path.isfile(sciezka) else 0
+    if not czas:
+        return None
+    w = ["#EXTM3U", "#EXT-X-VERSION:3", f"#EXT-X-TARGETDURATION:{HLS_S}", "#EXT-X-MEDIA-SEQUENCE:0", "#EXT-X-PLAYLIST-TYPE:VOD"]
+    nr = 0
+    while nr == 0 or czas - nr * HLS_S > 0.1:   # ogonek krótszy niż parę klatek nie ma własnego kawałka
+        w += [f"#EXTINF:{min(HLS_S, czas - nr * HLS_S):.3f},", adres(nr)]
+        nr += 1
+    return "\n".join([*w, "#EXT-X-ENDLIST", ""]).encode()
+
+
+def hls_kawalek(sciezka: str | None, nr: int) -> bytes | None:
+    """Jeden kawałek filmu (MPEG-TS, H.264 + AAC) ze znacznikami czasu od początku całego filmu."""
+    f = ffmpeg()
+    if not f or nr < 0 or not sciezka or not os.path.isfile(sciezka):
+        return None
+    od = nr * HLS_S
+    pol = [f, "-hide_banner", "-loglevel", "error", *(["-ss", str(od)] if od else []), "-i", sciezka, "-t", str(HLS_S),
+           "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn", "-vf", "yadif=deint=interlaced,scale='min(1280,iw)':-2,format=yuv420p",
+           "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-g", "48", "-bf", "0",
+           "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-ar", "48000", "-mpegts_flags", "+initial_discontinuity",
+           "-output_ts_offset", str(od), "-muxdelay", "0", "-muxpreload", "0", "-f", "mpegts", "pipe:1"]
+    with _hls:
+        try:
+            w = subprocess.run(pol, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120,
+                               creationflags=_BEZ_OKNA)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            LOG.info("Film na iPada %s: %s", sciezka, e)
+            return None
+    if not w.stdout:
+        LOG.info("Film na iPada %s: %s", sciezka, w.stderr.decode(errors="replace")[-300:])
+    return w.stdout or None
 
 
 def wyslij_mp4(handler, sciezka: str | None, od: float = 0, webm: bool = False) -> None:

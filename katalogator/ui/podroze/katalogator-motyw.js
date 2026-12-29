@@ -3,6 +3,8 @@
    dostaje je przy każdej zmianie motywu. Przyjmuje wiadomości tylko od okna nadrzędnego i tylko zmienne --kat-*. */
 (function () {
   "use strict";
+  // ramka w wersji na iPada (/ipad) to nie okno programu na komputerze: Podróże i wyspy zachowują się tam jak na telefonie
+  window.W_OKNIE_PROGRAMU = window.parent !== window && !/[?&]ipad=1/.test(location.search);
   var w = window, doc = document.documentElement, DOZWOLONE = /^--kat-[a-z-]+$/;
   function zastosuj(d) {
     if (!d || d.typ !== "katalogator-motyw") return;
@@ -13,7 +15,7 @@
     });
   }
   w.addEventListener("message", function (e) { if (e.source === w.parent) zastosuj(e.data); });
-  if (w.parent !== w) w.parent.postMessage({typ: "katalogator-gotowe"}, "*");
+  if (w.W_OKNIE_PROGRAMU) w.parent.postMessage({typ: "katalogator-gotowe"}, "*");
   else {   // samodzielnie (aplikacja na telefonie): motyw systemu
     doc.setAttribute("data-samodzielnie", "");
     var m = w.matchMedia("(prefers-color-scheme: dark)"), ustaw = function () { doc.setAttribute("data-katalogator-motyw", m.matches ? "dark" : "light"); };

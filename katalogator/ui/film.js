@@ -1,6 +1,8 @@
 // 🎬 Pasek odtwarzania filmów w starych formatach (WMV, AVI, MPG, 3GP, FLV…). Przerabia je w locie ffmpeg, więc <video> nie zna
 // długości i nie umie przewijać. Pasek bierze długość z programu, a po przewinięciu prosi o strumień od wybranej sekundy.
 "use strict";
+// iPad przedstawia się jako Mac, zdradza go ekran dotykowy
+const NA_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 async function filmPasek(v, zrodlo) {   // zrodlo: adres strumienia bez „od”; pasek pojawia się w rodzicu <video>
   if (v._pasek) { v._pasek.zrodlo = zrodlo; v._pasek.od = 0; return; }
   const s = v._pasek = {zrodlo, od: 0, czas: 0, ciagnie: false, zegar: 0};
@@ -33,7 +35,7 @@ async function filmPasek(v, zrodlo) {   // zrodlo: adres strumienia bez „od”
   suwak.oninput = () => { s.ciagnie = true; rysuj(); };
   suwak.onchange = () => { s.ciagnie = false; skocz(+suwak.value); };
   cisza.onclick = () => { v.muted = !v.muted; }; glos.oninput = () => { v.volume = +glos.value; v.muted = false; };
-  pelny.onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else ramka.requestFullscreen().catch(() => {}); };
+  pelny.onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else (ramka.requestFullscreen ? ramka.requestFullscreen().catch(() => {}) : v.webkitEnterFullscreen && v.webkitEnterFullscreen()); };
   for (const z of ["timeupdate", "play", "pause", "ended", "volumechange", "seeked", "loadeddata"]) v.addEventListener(z, rysuj);
   for (const z of ["loadeddata", "error", "seeked"]) v.addEventListener(z, () => ramka.classList.remove("czeka"));
   pasek.onclick = pasek.ondblclick = e => e.stopPropagation();    // klik w pasek nie zamyka podglądu
