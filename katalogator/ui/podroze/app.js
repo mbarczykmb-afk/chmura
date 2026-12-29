@@ -135,8 +135,10 @@ function initVersionWatcher() {
         if (tripsRes.ok) {
           const tripsData = await tripsRes.json();
           const trips = tripsData.trips || tripsData;
+          const wid = document.getElementById('detail-view'), otwarta = wid && !wid.classList.contains('hidden') && detectedTrips[currentTripIndex];
           loadPreparsedTrips(trips);
-          showToast(`✨ Zaktualizowano! Załadowano ${trips.length} podróży z aktualnymi zdjęciami.`);
+          if (otwarta) { const i = detectedTrips.findIndex(t => t.id === otwarta.id); if (i >= 0) showDetailView(i); }   // nie wyrzucamy z otwartej wyprawy
+          showToast(`Wczytano nowe dane: ${trips.length} wypraw.`);
         }
       } else if (!lastKnownVersion && data.version) {
         lastKnownVersion = data.version;
@@ -144,7 +146,7 @@ function initVersionWatcher() {
     } catch (e) {
       // Offline / sandboxed mode
     }
-  }, 8000);
+  }, 5000);
 }
 
 function showToast(msg) {
@@ -1688,7 +1690,7 @@ function buildTripFromCluster(clusterEvents) {
 }
 
 function attachPreloadedSampleData() {
-  const madeiraTrip = detectedTrips.find(t => t.title.toLowerCase().includes('mader'));
+  const madeiraTrip = detectedTrips.find(t => t.title.toLowerCase().includes('mader') && t.startDate instanceof Date && t.startDate.getFullYear() === 2025 && t.startDate.getMonth() === 11);   // vouchery i zdjęcia importu są z tego jednego wyjazdu
   if (madeiraTrip) {
     // Attach sample bookings
     if (window._preloadedSampleBookings && Array.isArray(window._preloadedSampleBookings)) {
@@ -2645,7 +2647,7 @@ function renderPhotoGalleryStrip(trip) {
   }
 
   if (allPhotos.length === 0) {
-    const isMadeira = trip.title && (trip.title.includes('Madera') || trip.title.includes('ITAKA'));
+    const isMadeira = trip.title && /Madera|ITAKA/.test(trip.title) && String(trip.startDate.getFullYear()) === '2025';
     const loadHint = isMadeira
       ? 'Kliknij <b>„Wczytaj zdjęcia z biblioteki”</b> powyżej, aby dodać zdjęcia z tego wyjazdu.'
       : 'Kliknij <b>„Wybierz folder ze zdjęciami”</b> lub <b>„Dodaj pliki”</b>, aby przypisać zdjęcia do tego wyjazdu.';
@@ -3958,38 +3960,17 @@ function loadPreparsedTrips(tripsArray) {
 
 // Load Demo Dataset
 async function loadDemoData() {
-  if (window.sampleTripsData && Array.isArray(window.sampleTripsData) && window.sampleTripsData.length > 0) {
-    loadPreparsedTrips(window.sampleTripsData);
-    return;
-  }
-
-  try {
-    const res = await fetch('sample-trips.json');
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    if (data && data.trips && Array.isArray(data.trips)) {
-      loadPreparsedTrips(data.trips);
-      return;
-    }
-    allParsedEvents = [];
-    ingestTimelineData(data);
-    clusterAndDisplayTrips();
-  } catch (err) {
-    console.warn('Błąd pobierania sample-trips.json przez fetch, aktywacja wbudowanych danych demo:', err);
-    if (window.sampleTripsData) {
-      loadPreparsedTrips(window.sampleTripsData);
-      return;
-    }
+  // Zawsze żywy plik wypraw. Stary import zostawił obok jego dawną kopię (sample-data.js) i to ona zasłaniała nowe wyprawy i nazwy.
+  for (let proba = 0; proba < 3; proba++) {
     try {
-      const res2 = await fetch('sample-madera.json');
-      if (res2.ok) {
-        const data2 = await res2.json();
-        allParsedEvents = [];
-        ingestTimelineData(data2);
-        clusterAndDisplayTrips();
-      }
-    } catch (e2) {
-      console.warn('Wszystkie metody ładowania danych demo zawiodły:', e2);
-    }
+      // wersja sprzed wczytania: zmiana zrobiona w trakcie zostanie zauważona przy pierwszym sprawdzeniu
+      const w = await fetch('api/version').then(r => r.ok ? r.json() : null).catch(() => null);
+      if (w && w.version) lastKnownVersion = w.version;
+      const res = await fetch('sample-trips.json?t=' + Date.now(), { cache: 'no-store' });
+      if (res.status === 404) break;
+      if (res.ok) { const d = await res.json(); return loadPreparsedTrips(d.trips || d); }
+    } catch (e) { /* plik bywa właśnie zapisywany */ }
+    await new Promise(r => setTimeout(r, 800));
   }
+  if (window.sampleTripsData) loadPreparsedTrips(window.sampleTripsData.trips || window.sampleTripsData);
 }

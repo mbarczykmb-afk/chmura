@@ -107,7 +107,11 @@ class Projekty:
         if stare_ust.exists():
             stare_ust.rename(self.katalog / "ustawienia.json.przeniesione")
 
-    def lista(self) -> list[dict]:
+    def skrot(self) -> list[dict]:
+        """Ustawienia projektów bez liczenia plików: statystyki dużej biblioteki trwają sekundy."""
+        return self.lista(statystyki=False)
+
+    def lista(self, statystyki: bool = True) -> list[dict]:
         wynik = []
         for p in self.folder.iterdir():
             plik = p / "projekt.json"
@@ -117,7 +121,8 @@ class Projekty:
                 d = {**DOMYSLNE, **_czytaj_json(plik), "id": p.name}
             except (OSError, ValueError):
                 continue
-            d["statystyki"] = self._statystyki(p / "katalog.db")
+            if statystyki:
+                d["statystyki"] = self._statystyki(p / "katalog.db")
             wynik.append(d)
         wynik.sort(key=lambda d: -(d.get("ostatnio") or 0))
         return wynik

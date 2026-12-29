@@ -209,7 +209,7 @@ def test_podroze_zdjecia_z_biblioteki(biblioteka):
     """Podróże biorą zdjęcia wyprawy z bazy Przeglądarki (data, GPS, miniatura) — bez skanowania dysków."""
     from types import SimpleNamespace
     from katalogator import aplikacja
-    ja = SimpleNamespace(przegladarka=SimpleNamespace(galeria=biblioteka, baza=biblioteka.baza), projekty=SimpleNamespace(lista=list), katalog=biblioteka.baza, podroze_korzenie=list)
+    ja = SimpleNamespace(przegladarka=SimpleNamespace(galeria=biblioteka, baza=biblioteka.baza), projekty=SimpleNamespace(skrot=list), katalog=biblioteka.baza, podroze_korzenie=list)
     lista = aplikacja.Stan.podroze_zdjecia(ja, "2025-08-01", "2025-08-02")
     nazwy = [p["name"] for p in lista]
     assert "nic.jpg" not in nazwy and {"z_gps.jpg", "obok.jpg", "szlak1.jpg"} <= set(nazwy)
@@ -228,7 +228,7 @@ def test_podroze_miniatura_bez_zapisu_do_bazy(biblioteka, tmp_path):
     import sqlite3
     from types import SimpleNamespace
     from katalogator import aplikacja
-    ja = SimpleNamespace(przegladarka=SimpleNamespace(galeria=biblioteka, baza=biblioteka.baza), projekty=SimpleNamespace(lista=list), podroze_korzenie=list, katalog=str(tmp_path / "kat"),
+    ja = SimpleNamespace(przegladarka=SimpleNamespace(galeria=biblioteka, baza=biblioteka.baza), projekty=SimpleNamespace(skrot=list), podroze_korzenie=list, katalog=str(tmp_path / "kat"),
                          baza=str(tmp_path / "k.db"), miniatury={})
     ja.db = lambda: (_ for _ in ()).throw(sqlite3.OperationalError("database is locked"))
     ja._wiersz_zdjecia = lambda i: aplikacja.Stan._wiersz_zdjecia(ja, i)

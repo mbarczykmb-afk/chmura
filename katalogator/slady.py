@@ -552,6 +552,7 @@ def _pobierz(katalog: Path, k: dict, ma_i: bool, ma_s: bool, dni: set | None = N
                 _zapisz_json(folder_sladow(katalog) / "indeks.json", ind)
         _zapisz_json(folder_sladow(katalog) / "indeks.json", ind)
         n = zloz(katalog)
+        LOG.info("Ślady GPS: %s na liście, %s do sprawdzenia, %s nowych. %s", len(kandydaci), len(wybrane), pobrane, " ".join(uwagi))
         txt = f"Gotowe — nowych śladów: {pobrane}, wypraw ze śladami: {n}."
         if not dni:
             _zapisz_json(folder_sladow(katalog) / "ostatnio.json", {"czas": time.time() if not uwagi else time.time() - AUTO_CO_S + 1200, "wyprawy": len(wyprawy)})
@@ -564,6 +565,7 @@ def _pobierz(katalog: Path, k: dict, ma_i: bool, ma_s: bool, dni: set | None = N
             msg = "Strava ograniczyła liczbę zapytań. Poczekaj ok. 15 minut i wciśnij „Pobierz” ponownie — pobrane ślady są zapamiętane."
         else:
             msg = f"Pobieranie przerwane: {_opis_bledu(e)}"
+        LOG.warning("Ślady GPS: %s", msg)
         _ustaw(trwa=False, blad=msg, komunikat="", koniec=time.time())
     except Exception as e:  # noqa: BLE001 — wątek tła: błąd ma trafić do panelu, nie zginąć
         LOG.exception("Podróże: błąd pobierania śladów")

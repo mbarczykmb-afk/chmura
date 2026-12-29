@@ -33,7 +33,7 @@ def bazy(stan) -> list[tuple[str, str]]:
     """(oznaczenie, plik bazy): najpierw Przeglądarka, potem projekty."""
     wynik = [("", str(stan.przegladarka.baza))]
     try:
-        wynik += [(str(p["id"]), str(stan.projekty.baza(p["id"]))) for p in stan.projekty.lista()]
+        wynik += [(str(p["id"]), str(stan.projekty.baza(p["id"]))) for p in stan.projekty.skrot()]
     except OSError:
         pass
     return [(k, b) for k, b in wynik if os.path.isfile(b)]
@@ -128,14 +128,14 @@ def _przy_trasie(z: tuple, kratki: frozenset) -> bool:
     return not c or not kratki or any((c[0] + a, c[1] + b) in kratki for a in (-1, 0, 1) for b in (-1, 0, 1))
 
 
-def z_dni(stan, od: str, do: str, kratki: frozenset = frozenset()) -> list[tuple]:
+def z_dni(stan, od: str, do: str, kratki: frozenset = frozenset(), w: list | None = None) -> list[tuple]:
     try:
         d0, d1 = dt.date.fromisoformat((od or "")[:10]), dt.date.fromisoformat((do or "")[:10])
     except ValueError:
         return []
     if d1 < d0 or (d1 - d0).days > 120:
         return []
-    w = wszystkie(stan)
+    w = wszystkie(stan) if w is None else w
     a, b = (bisect_left(w, x, key=lambda z: z[0]) for x in (d0.isoformat(), (d1 + dt.timedelta(days=1)).isoformat()))
     return [z for z in w[a:b] if _przy_trasie(z, kratki)]
 
@@ -159,9 +159,9 @@ def lista(stan, od: str, do: str, wyprawa: str = "") -> list[dict]:
 
 def liczniki(stan, ukryte=()) -> dict:
     """Dla każdej wyprawy: ile ma zdjęć, okładka i kilka miniatur na listę — jednym zapytaniem dla wszystkich."""
-    wynik = {}
+    wynik, w = {}, wszystkie(stan)   # raz na całość, nie raz na wyprawę
     for id_, (od, do, kratki) in trasy(stan.katalog).items():
-        l = [z for z in z_dni(stan, od, do, kratki) if z[1] not in ukryte]
+        l = [z for z in z_dni(stan, od, do, kratki, w) if z[1] not in ukryte]
         if l:
             z_gps = [z for z in l if z[2] is not None] or l   # aparat, a nie zrzut ekranu czy obrazek z komunikatora
             wynik[id_] = {"n": len(l), "okladka": adres_mini(z_gps[len(z_gps) // 2]), "mini": [adres_mini(z_gps[i * len(z_gps) // 5]) for i in range(min(5, len(z_gps)))]}

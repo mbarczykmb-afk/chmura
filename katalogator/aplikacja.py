@@ -98,7 +98,7 @@ class Stan:
         foldery Przeglądarki i dodatkowe z ustawień. Nic spoza nich."""
         korz: list[str] = []
         try:
-            for p in self.projekty.lista():   # biblioteka i źródła: zdjęcia przed porządkowaniem też są Twoje
+            for p in self.projekty.skrot():   # biblioteka i źródła: zdjęcia przed porządkowaniem też są Twoje
                 korz += [p.get("cel") or ""] + [z["sciezka"] for z in dyski.normalizuj_wybor(p.get("zrodla") or [])]
         except OSError:
             pass
@@ -131,7 +131,7 @@ class Stan:
 
     def _po_dodatkach(self, usuniete: list[str]) -> None:
         """🎬 / 🗜 Nowy albo zmniejszony film: pozostałe bazy i widoki."""
-        for b in [self.projekty.baza(p["id"]) for p in self.projekty.lista()] + [self.przegladarka.baza] if usuniete else []:
+        for b in [self.projekty.baza(p["id"]) for p in self.projekty.skrot()] + [self.przegladarka.baza] if usuniete else []:
             if os.path.exists(b):
                 lokalizacja.rozeslij_usuniecie(b, usuniete)
         with self.blokada:
@@ -175,6 +175,7 @@ class Stan:
                     r["dopisano"] = krok("dopisywanie wypraw", lambda: wyprawy.dodaj_samo(self.katalog, z, plik)) or 0
                     r["zauwazone"] = [x for x in wyprawy.DIAGNOZA if x[-10:] >= (datetime.date.today() - datetime.timedelta(days=60)).isoformat()][:5]
                     self._samo_znak = znak if not r["bledy"] else None
+                    (Path(self.katalog) / "podroze").mkdir(parents=True, exist_ok=True)
                     plik_json.zapisz(Path(self.katalog) / "podroze" / "samo.json", r)
                 krok("ślady GPS", lambda: slady.pobierz_samo(self.katalog))
             finally:
@@ -535,7 +536,7 @@ class Stan:
 
     def rozeslij_lokalizacje(self, zakres: str, w: dict) -> None:
         """📍 Zmiana lokalizacji widoczna od razu wszędzie: w pozostałych projektach i w Przeglądarce."""
-        bazy = [self.projekty.baza(p["id"]) for p in self.projekty.lista()] + [self.przegladarka.baza]
+        bazy = [self.projekty.baza(p["id"]) for p in self.projekty.skrot()] + [self.przegladarka.baza]
         zrodlo = self.przegladarka.baza if zakres == "przegladarka" else self.baza
         for b in bazy:
             if os.path.abspath(str(b)) != os.path.abspath(str(zrodlo)) and os.path.exists(b):
@@ -544,7 +545,7 @@ class Stan:
 
     def rozeslij_usuniecie(self, zakres: str, w: dict) -> None:
         """🗑 Plik odłożony w Przeglądarce / projekcie znika z pozostałych baz (plan nie sięgnie po niego)."""
-        bazy = [self.projekty.baza(p["id"]) for p in self.projekty.lista()] + [self.przegladarka.baza]
+        bazy = [self.projekty.baza(p["id"]) for p in self.projekty.skrot()] + [self.przegladarka.baza]
         zrodlo = self.przegladarka.baza if zakres == "przegladarka" else self.baza
         for b in bazy:
             if os.path.abspath(str(b)) != os.path.abspath(str(zrodlo)) and os.path.exists(b):
@@ -554,7 +555,7 @@ class Stan:
 
     def rozeslij_daty(self, zakres: str, w: dict) -> None:
         """📅 Zmiana daty widoczna od razu w pozostałych projektach i w Przeglądarce."""
-        bazy = [self.projekty.baza(p["id"]) for p in self.projekty.lista()] + [self.przegladarka.baza]
+        bazy = [self.projekty.baza(p["id"]) for p in self.projekty.skrot()] + [self.przegladarka.baza]
         zrodlo = self.przegladarka.baza if zakres == "przegladarka" else self.baza
         for b in bazy:
             if os.path.abspath(str(b)) != os.path.abspath(str(zrodlo)) and os.path.exists(b):
@@ -802,7 +803,7 @@ class Stan:
             return "Nieznany tryb."
         if self.projekt.get("typ", "porzadkowanie") == tryb:
             return None
-        pid = next((p["id"] for p in self.projekty.lista() if p.get("typ", "porzadkowanie") == tryb), None)
+        pid = next((p["id"] for p in self.projekty.skrot() if p.get("typ", "porzadkowanie") == tryb), None)
         if pid is None:
             pid = self.projekty.nowy("Sprzątanie dysku" if tryb == "sprzatanie" else "Mój projekt", {"typ": tryb})
         blad = self.otworz_projekt(pid)
@@ -889,7 +890,7 @@ class Stan:
         if pid == self.pid:
             if self.zajety():
                 return "Poczekaj, aż skończy się bieżące zadanie."
-            inne = [p["id"] for p in self.projekty.lista() if p["id"] != pid]
+            inne = [p["id"] for p in self.projekty.skrot() if p["id"] != pid]
             self._otworz(inne[0] if inne else self.projekty.nowy("Mój projekt"))
         try:
             self.projekty.usun(pid)

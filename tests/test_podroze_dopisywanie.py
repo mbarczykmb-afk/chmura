@@ -125,7 +125,7 @@ def test_liczniki_zdjec_wszystkich_wypraw(tmp_path):
     baza("projekt.db", [("/bib/paryz1.jpg", "2026-10-05T10:00:00", 48.86, 2.34), ("/bib/paryz2.jpg", "2026-10-07T10:00:00", 48.8, 2.1),
                         ("/obce/paryz3.jpg", "2026-10-07T11:00:00", 48.8, 2.1)])
     s = SimpleNamespace(katalog=tmp_path, przegladarka=SimpleNamespace(baza=str(tmp_path / "p.db")), podroze_korzenie=lambda: ["/bib"],
-                        projekty=SimpleNamespace(lista=lambda: [{"id": "p1"}], baza=lambda i: tmp_path / "projekt.db"))
+                        projekty=SimpleNamespace(skrot=lambda: [{"id": "p1"}], baza=lambda i: tmp_path / "projekt.db"))
     w = zdjecia_wypraw.liczniki(s)
     assert set(w) == {"fr"} and w["fr"]["n"] == 3                       # bez zdjęcia z domu, kosza, powtórki i obcego folderu
     assert {z["name"] for z in zdjecia_wypraw.lista(s, "2026-10-04", "2026-10-08", "fr")} == {"paryz1.jpg", "bezgps.jpg", "paryz2.jpg"}
@@ -249,3 +249,14 @@ def test_miniatura_z_importu_jako_zapas(tmp_path):
     assert podroze.odpowiedz_get(tmp_path, "api/photo", q, [], None, s) == ("zabronione",)
     assert podroze.odpowiedz_get(tmp_path, "api/photo", {**q, "zapas": ["ab12.jpg"]}, [], None, s)[0] == "bajty"
     assert podroze.odpowiedz_get(tmp_path, "api/photo", {**q, "zapas": ["../../x.jpg"]}, [], None, s) == ("zabronione",)
+
+
+def test_liczniki_czytaja_bazy_raz(tmp_path, monkeypatch):
+    """Zgłoszenie: 5 minut na liczenie zdjęć, bo każda wyprawa od nowa pytała o projekty i ich statystyki."""
+    d = podroze.folder_danych(tmp_path)
+    d.mkdir(parents=True)
+    (d / "sample-trips.json").write_text(json.dumps({"trips": [{"id": str(i), "title": "x", "startDate": "2025-01-01", "endDate": "2025-01-02", "days": []} for i in range(150)]}), encoding="utf-8")
+    skaner.otworz_baze(tmp_path / "p.db").close()
+    ile = []
+    s = SimpleNamespace(katalog=tmp_path, przegladarka=SimpleNamespace(baza=str(tmp_path / "p.db")), podroze_korzenie=list, projekty=SimpleNamespace(skrot=lambda: ile.append(1) or []))
+    assert zdjecia_wypraw.liczniki(s) == {} and len(ile) == 1

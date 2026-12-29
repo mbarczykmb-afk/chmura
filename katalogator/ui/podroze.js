@@ -44,10 +44,13 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", wyslijMoty
 const adresPodrozy = () => `/podroze/?t=${encodeURIComponent(TOKEN)}`;
 
 // co program ostatnio sprawdził: żeby było widać, dlaczego jakiejś wyprawy nie ma
+const opisSladow = sl => { const p = sl.pobieranie || {}, k = sl.klucze || {};
+  if (!k.strava && !k.intervals) return "brak kluczy do Stravy i Intervals.icu";
+  return p.trwa ? `pobieram ślady GPS (${p.zrobione} z ${p.wszystkie})` : `śladów GPS: ${sl.ze_sladem || 0}` + (p.blad ? ` (${p.blad})` : k.strava ? "" : " (jest tylko klucz Intervals.icu, a on nie oddaje aktywności ze Stravy)"); };
 function opisSamo(d) {
   const s = d.samo || {}; if (s.trwa) return "szukam nowych wypraw…"; if (!s.czas) return `dane z ${dataCzas(d.zaimportowano)}`;
   if (s.bledy && s.bledy.length) return "nie udało się: " + s.bledy[0];
-  return `sprawdzono ${dataCzas(s.czas)}` + (s.dopisano ? `, dopisano: ${s.dopisano}` : ", nic nowego") + (s.zauwazone && s.zauwazone.length && !s.dopisano ? `. Ostatnie wyjazdy: ${s.zauwazone.join(", ")}` : "") + `. Zdjęcia z położeniem do ${s.ostatnie_zdjecie || "—"}, ${s.plik ? "oś czasu Google jest" : "brak pliku osi czasu"}, ${s.klucze ? `śladów GPS: ${s.sladow}` : "brak kluczy do Stravy"}`;
+  return `sprawdzono ${dataCzas(s.czas)}` + (s.dopisano ? `, dopisano: ${s.dopisano}` : ", nic nowego") + (s.zauwazone && s.zauwazone.length && !s.dopisano ? `. Ostatnie wyjazdy: ${s.zauwazone.join(", ")}` : "") + `. Zdjęcia z położeniem do ${s.ostatnie_zdjecie || "—"}, ${s.plik ? "oś czasu Google jest" : "brak pliku osi czasu"}, ${opisSladow(d.slady || {})}`;
 }
 function pokazRamkePodrozy() {
   const r = $("podroze-ramka");
