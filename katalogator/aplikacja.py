@@ -173,6 +173,7 @@ class Stan:
                 if znak != self._samo_znak:
                     krok("nazwy wypraw", lambda: wyprawy.popraw_tytuly(self.katalog))
                     r["dopisano"] = krok("dopisywanie wypraw", lambda: wyprawy.dodaj_samo(self.katalog, z, plik)) or 0
+                    r["zauwazone"] = [x for x in wyprawy.DIAGNOZA if x[-10:] >= (datetime.date.today() - datetime.timedelta(days=60)).isoformat()][:5]
                     self._samo_znak = znak if not r["bledy"] else None
                     plik_json.zapisz(Path(self.katalog) / "podroze" / "samo.json", r)
                 krok("ślady GPS", lambda: slady.pobierz_samo(self.katalog))

@@ -113,7 +113,9 @@ function initCatalogMap() {
 
 // Zdjęcie bez pliku (odłączony dysk, skasowane): spokojny znak zamiast ikony błędu
 document.addEventListener('error', (e) => {
-  const i = e.target; if (!(i instanceof HTMLImageElement) || i.dataset.brak || !i.closest('#days-container, #trip-photos-thumbnails, #trip-photos-grid, #lightbox-thumbs-strip')) return;
+  const i = e.target; if (!(i instanceof HTMLImageElement) || i.dataset.brak || !i.closest('.leaflet-marker-icon, #days-container, #trip-photos-thumbnails, #trip-photos-grid, #lightbox-thumbs-strip')) return;
+  if (i.closest('.leaflet-marker-icon')) { i.remove(); return; }
+  const w = i.closest('#days-container .dz-foto button'); if (w) { const f = w.parentElement; w.remove(); if (!f.children.length) f.remove(); return; }
   i.dataset.brak = '1'; i.title = 'Brak pliku. Podłącz dysk ze zdjęciami.'; i.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M9 28l7-9 5 6 4-4 6 7z' fill='%2394a3b8'/%3E%3Ccircle cx='27' cy='14' r='3' fill='%2394a3b8'/%3E%3C/svg%3E";
 }, true);
 
@@ -1869,6 +1871,9 @@ async function polaczSlady(trip) {
   }
   return true;
 }
+window.addEventListener('message', (e) => {   // co program sprawdził: widać to pod tytułem
+  if (e.origin === location.origin && e.data && e.data.typ === 'podroze-stan') { const o = document.getElementById('stan-podrozy'); if (o) { o.textContent = e.data.tekst; o.title = e.data.tekst; } }
+});
 window.addEventListener('message', (e) => {   // program skończył pobierać ślady
   if (e.origin !== location.origin || !e.data || e.data.typ !== 'podroze-slady-gotowe') return;
   detectedTrips.forEach(t => { delete t._slady; }); if (window.trasaPodrozy) window.trasaPodrozy.zapomnij();
@@ -1938,7 +1943,7 @@ const zdjecSlownie = window.zdjecSlownie = (n) => `${n} ${n === 1 ? 'zdjęcie' :
 async function policzZdjecia() {
   try {
     const r = await fetch('api/library-counts'), w = r.ok ? await r.json() : null; if (!w || w.error) return;
-    detectedTrips.forEach(t => { const x = w[String(t.id)]; if (x) { t._ile = x.n; t._okladka = x.okladka; t._mini = x.mini; } });
+    detectedTrips.forEach(t => { const x = w[String(t.id)]; if (x) { if (x.n) { t._ile = x.n; t._okladka = x.okladka; t._mini = x.mini; } if (x.tytul) t.title = x.tytul; } });
     updateGlobalStats(); renderCatalogGrid();
   } catch (e) { /* bez biblioteki zostają zdjęcia zapisane w wyprawach */ }
 }
@@ -3913,7 +3918,11 @@ function loadPreparsedTrips(tripsArray) {
     trip.photos = (trip.photos || []).map(p => typeof p === 'object' && p ? { ...p } : { url: String(p) });
     trip.photos.forEach(p => {   // dane ze starego importu: adres pliku podaje teraz program, a dzień wynika z daty
       const m = /[?&](?:path|file)=([^&]+)/.exec(p.url || ''), sc = p.filePath || (m && decodeURIComponent(m[1])) || (!/^(data:|blob:|https?:|api\/|thumbnails\/)/.test(p.url || '') && (p.url || p.filename)) || '';
-      if (sc) { p.fullUrl = `api/photo?path=${encodeURIComponent(sc)}`; p.url = p.thumbnailUrl = p.fullUrl + '&mini=1'; }
+      const stara = [p.thumbnailUrl, p.url].map(u => /thumbnails\/([^/?#]+)/.exec(u || '')).find(Boolean), wbudowana = [p.thumbnailUrl, p.url].find(u => /^data:/.test(u || ''));
+      if (sc || stara) {
+        const zapas = stara ? '&zapas=' + encodeURIComponent(decodeURIComponent(stara[1])) : '';
+        p.fullUrl = `api/photo?path=${encodeURIComponent(sc || decodeURIComponent(stara[1]))}${zapas}`; p.url = p.thumbnailUrl = wbudowana || p.fullUrl + '&mini=1';
+      }
       if (!p.dayNumber) { const d = p.timestamp instanceof Date ? p.timestamp.toISOString() : String(p.timestamp || ''), i = (trip.days || []).findIndex(x => x.date && x.date === d.slice(0, 10)); if (i >= 0) p.dayNumber = i + 1; }
     });
 

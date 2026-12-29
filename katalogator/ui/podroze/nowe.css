@@ -146,3 +146,4 @@ html[data-samodzielnie] .np-menu{display:none}
 .os-foto .wyp-mapka small{display:none}
 .np-legenda-kraje::before{content:"Wypraw:";font-weight:600}
 .np-mapa-pole{isolation:isolate}
+.wyp-hero-foto img{object-position:50% 28%}

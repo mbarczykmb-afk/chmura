@@ -199,3 +199,53 @@ def test_mini_i_prostowanie(tmp_path, monkeypatch):
             return 1, [[0] * 14 + [0.95 if self.r[1] > self.r[0] else 0.1]]
     monkeypatch.setitem(sys.modules, "cv2", types.SimpleNamespace(FaceDetectorYN=types.SimpleNamespace(create=lambda *a: Det())))
     assert zdjecia_wypraw.wyprostuj(im).size == (300, 400)
+
+
+def _w(id_, tytul, miejsca_, **k):
+    ev = [{"type": "place", "category": "attraction", "name": n, "lat": la, "lon": lo, "startTime": f"2026-09-05T{8 + i:02}:00:00", "endTime": f"2026-09-05T{8 + i:02}:50:00"}
+          for i, (n, la, lo) in enumerate(miejsca_)]
+    return {"id": id_, "title": tytul, "startDate": "2026-09-05", "endDate": "2026-09-06", "days": [{"date": "2026-09-05", "events": ev}], **k}
+
+
+def test_nazwy_z_miejscowosci(tmp_path):
+    n = wyprawy.nazwa_z_miejsc
+    wal = [("A4, Jankowice Wielkie", 50.8, 17.5), ("Biały Kamień, Wałbrzych", 50.77, 16.26), ('Centrum "Aqua Zdrój" (Wałbrzych)', 50.78, 16.27)]
+    assert n(_w("a", "Czechy i Praga (Wrzesień 2026)", wal)) == "Wałbrzych (Wrzesień 2026)"
+    assert n(_w("b", "Niemcy (Październik 2026)", [("Beckbuschstraße, Düsseldorf", 51.27, 6.74), ("Messe Düsseldorf (Düsseldorf)", 51.26, 6.74)])).startswith("Düsseldorf")
+    assert n(_w("c", "Czechy i Praga", [("Most Karola, Praga", 50.086, 14.411)])) == "" and n(_w("d", "Tatry i Zakopane", wal)) == ""
+    assert n(_w("e", "Czechy i Praga", wal, wlasnyTytul="x")) == "" and n(_w("f", "Madera • Wycieczka ITAKA", wal)) == ""
+
+
+def test_stary_plik_lista_i_polowki_emoji(tmp_path):
+    d = podroze.folder_danych(tmp_path)
+    d.mkdir(parents=True)
+    t = _w("", "Czechy i Praga (Wrzesień 2026)", [("Biały Kamień, Wałbrzych", 50.77, 16.26)], icon="\ud83c")   # sama połówka flagi
+    (d / "sample-trips.json").write_text(json.dumps([t]), encoding="utf-8")
+    assert wyprawy.popraw_tytuly(tmp_path) == 1
+    assert wyprawy.recznie(tmp_path, [], "2026-12-19", "2026-12-26", "Madera")["dodano"] == 1
+    assert [x["title"] for x in _trips(tmp_path)] == ["Madera", "Wałbrzych (Wrzesień 2026)"]
+
+
+def test_zapis_gdy_plik_jest_otwarty(tmp_path, monkeypatch):
+    from katalogator import plik_json
+    p = tmp_path / "a.json"
+    p.write_text("{}", encoding="utf-8")
+
+    def zajety(*a):
+        raise PermissionError("plik otwarty")
+    monkeypatch.setattr(plik_json.os, "replace", zajety)
+    monkeypatch.setattr(plik_json.time, "sleep", lambda s: None)
+    plik_json.zapisz(p, {"trips": [1]})
+    assert json.loads(p.read_text(encoding="utf-8")) == {"trips": [1]} and not list(tmp_path.glob("*.tmp"))
+
+
+def test_miniatura_z_importu_jako_zapas(tmp_path):
+    from PIL import Image
+    m = podroze.folder_danych(tmp_path) / "thumbnails" / "ab12.jpg"
+    m.parent.mkdir(parents=True)
+    Image.new("RGB", (80, 60)).save(m)
+    s = SimpleNamespace(podroze_mini=lambda p, prostuj: zdjecia_wypraw.mini_pliku(SimpleNamespace(katalog=tmp_path), p, prostuj))
+    q = {"path": ["D:\\Stare\\foto.jpg"], "mini": ["1"]}
+    assert podroze.odpowiedz_get(tmp_path, "api/photo", q, [], None, s) == ("zabronione",)
+    assert podroze.odpowiedz_get(tmp_path, "api/photo", {**q, "zapas": ["ab12.jpg"]}, [], None, s)[0] == "bajty"
+    assert podroze.odpowiedz_get(tmp_path, "api/photo", {**q, "zapas": ["../../x.jpg"]}, [], None, s) == ("zabronione",)

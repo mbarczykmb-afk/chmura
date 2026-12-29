@@ -287,6 +287,9 @@ def odpowiedz_get(katalog, rel: str, q: dict, korzenie: list[str], szukaj=None, 
     if rel == "api/photo":
         zadanie = (q.get("path") or q.get("file") or [""])[0]
         p, kod = rozwiaz_zdjecie(zadanie, korzenie, katalog, szukaj)
+        if p is None and q.get("zapas"):   # miniatura z dawnego importu, zapisana pod inną nazwą niż zdjęcie
+            p = plik_danych(katalog, "thumbnails/" + q["zapas"][0])
+            kod = "ok" if p else kod
         if kod == "zabronione":
             return ("zabronione",)
         if p is None or ukryte and str(p) in {str(Path(u).resolve()) for u in ukryte}:

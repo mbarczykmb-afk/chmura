@@ -34,8 +34,9 @@ window.addEventListener("message", e => {
   const r = ramkiWysp().find(x => x.contentWindow === e.source); if (r) r.contentWindow.postMessage(motywPodrozy(), location.origin);
 });
 window.addEventListener("message", e => {   // aplikacja prosi o motyw po załadowaniu
-  if (e.origin === location.origin && e.source === $("podroze-ramka").contentWindow && e.data && e.data.typ === "katalogator-gotowe")
-    wyslijMotywPodrozy();
+  if (e.origin === location.origin && e.source === $("podroze-ramka").contentWindow && e.data && e.data.typ === "katalogator-gotowe") {
+    wyslijMotywPodrozy(); if (pod.d) e.source.postMessage({typ: "podroze-stan", tekst: opisSamo(pod.d)}, location.origin);
+  }
 });
 new MutationObserver(wyslijMotywPodrozy).observe(document.documentElement, {attributes: true, attributeFilter: ["data-theme", "style"]});
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", wyslijMotywPodrozy);
@@ -46,7 +47,7 @@ const adresPodrozy = () => `/podroze/?t=${encodeURIComponent(TOKEN)}`;
 function opisSamo(d) {
   const s = d.samo || {}; if (s.trwa) return "szukam nowych wypraw…"; if (!s.czas) return `dane z ${dataCzas(d.zaimportowano)}`;
   if (s.bledy && s.bledy.length) return "nie udało się: " + s.bledy[0];
-  return `sprawdzono ${dataCzas(s.czas)}` + (s.dopisano ? `, dopisano: ${s.dopisano}` : ", nic nowego") + `. Zdjęcia z położeniem do ${s.ostatnie_zdjecie || "—"}, ${s.plik ? "oś czasu Google jest" : "brak pliku osi czasu"}, ${s.klucze ? `śladów GPS: ${s.sladow}` : "brak kluczy do Stravy"}`;
+  return `sprawdzono ${dataCzas(s.czas)}` + (s.dopisano ? `, dopisano: ${s.dopisano}` : ", nic nowego") + (s.zauwazone && s.zauwazone.length && !s.dopisano ? `. Ostatnie wyjazdy: ${s.zauwazone.join(", ")}` : "") + `. Zdjęcia z położeniem do ${s.ostatnie_zdjecie || "—"}, ${s.plik ? "oś czasu Google jest" : "brak pliku osi czasu"}, ${s.klucze ? `śladów GPS: ${s.sladow}` : "brak kluczy do Stravy"}`;
 }
 function pokazRamkePodrozy() {
   const r = $("podroze-ramka");
@@ -54,7 +55,8 @@ function pokazRamkePodrozy() {
   if (!pod.zaladowana) { r.src = adresPodrozy(); pod.zaladowana = true; }   // aplikacja zostaje załadowana między zakładkami
   const d = pod.d;
   $("podroze-opis").textContent = d && d.wyprawy ? `${d.wyprawy} wypraw · ${opisSamo(d)}` : "";
-  if (d && d.samo && d.samo.trwa) setTimeout(() => { if (!$("podroze-nakladka").hidden) odswiezPodroze().then(() => { $("podroze-opis").textContent = `${pod.d.wyprawy} wypraw · ${opisSamo(pod.d)}`; if (pod.d.samo.trwa) pokazRamkePodrozy(); }).catch(() => {}); }, 4000);
+  if (d) r.contentWindow.postMessage({typ: "podroze-stan", tekst: opisSamo(d)}, location.origin);
+  if (d && d.samo && d.samo.trwa) setTimeout(() => { if (!$("podroze-nakladka").hidden) odswiezPodroze().then(() => { pokazRamkePodrozy(); }).catch(() => {}); }, 4000);
 }
 function pokazKonfiguracjePodrozy() {
   $("podroze-ramka").hidden = true; $("podroze-konfig").hidden = false;

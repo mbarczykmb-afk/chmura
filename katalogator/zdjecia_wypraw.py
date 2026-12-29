@@ -99,7 +99,8 @@ def trasy(katalog) -> dict[str, tuple[str, str, frozenset]]:
     lista = d.get("trips") if isinstance(d, dict) else d
     dom = d.get("dom") if isinstance(d, dict) else None
     dom_k = _kratka(dom.get("lat"), dom.get("lon")) if isinstance(dom, dict) else None
-    wynik = {}
+    wynik, tytuly = {}, {}
+    from .wyprawy import nazwa_z_miejsc
     for i, t in enumerate(lista or []):
         if not isinstance(t, dict) or not t.get("startDate"):
             continue
@@ -112,9 +113,13 @@ def trasy(katalog) -> dict[str, tuple[str, str, frozenset]]:
                 k.add(_kratka(p[0], p[1]) if isinstance(p, (list, tuple)) and len(p) > 1 else None)
         k.discard(None)
         daleko = {c for c in k if not dom_k or max(abs(c[0] - dom_k[0]), abs(c[1] - dom_k[1])) > 1}
+        try:
+            tytuly[str(t.get("id") or f"trip-{i}")] = nazwa_z_miejsc(t)
+        except Exception:  # noqa: BLE001 — nazwa jest dodatkiem
+            pass
         wynik[str(t.get("id") or f"trip-{i}")] = (str(t["startDate"])[:10], str(t.get("endDate") or t["startDate"])[:10], frozenset(daleko or k))
     with _blok:
-        _trasy.update(znak=znak, dane=wynik)
+        _trasy.update(znak=znak, dane=wynik, tytuly=tytuly)
     return wynik
 
 
@@ -160,6 +165,9 @@ def liczniki(stan, ukryte=()) -> dict:
         if l:
             z_gps = [z for z in l if z[2] is not None] or l   # aparat, a nie zrzut ekranu czy obrazek z komunikatora
             wynik[id_] = {"n": len(l), "okladka": adres_mini(z_gps[len(z_gps) // 2]), "mini": [adres_mini(z_gps[i * len(z_gps) // 5]) for i in range(min(5, len(z_gps)))]}
+    for id_, tytul in _trasy.get("tytuly", {}).items():
+        if tytul:
+            wynik.setdefault(id_, {"n": 0})["tytul"] = tytul
     return wynik
 
 

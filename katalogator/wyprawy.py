@@ -521,6 +521,7 @@ def dom_ze_zdjec(zd: list[dict]):
 
 
 _znalezione: dict[str, dict] = {}
+DIAGNOZA: list[str] = []   # wyjazdy zauważone przy ostatnim szukaniu, także te już znane
 
 
 def _dni(t: dict) -> tuple[str, str]:
@@ -546,6 +547,8 @@ def szukaj(katalog, zdjecia, plik: str = "") -> tuple[list[dict], list[str], lis
     dom = (dm["lat"], dm["lon"]) if dm else None
     nowe: list[dict] = []
     uwagi: list[str] = []
+    diag = DIAGNOZA
+    diag.clear()
     w_domu = ""   # ostatni ślad pobytu w okolicy domu: wyprawa sprzed niego na pewno się skończyła
 
     def rozpatrz(g: list[dict], zrodlo: str, warunek) -> None:
@@ -554,6 +557,7 @@ def szukaj(katalog, zdjecia, plik: str = "") -> tuple[list[dict], list[str], lis
             return
         n = sum(e.get("zdjec", 0) for e in g)
         t = {**zbuduj([g], dom, cache)[0], "zrodlo": zrodlo, "zdjec": n, "ostatnie": max(e["startTime"] for e in g)[:19]}
+        diag.append(f"{t['title']} {t['startDate']}–{t['endDate']}")
         kolizje = [s for s in lista + nowe if _nachodzi(t, s) and not (zrodlo == "os-czasu" and s.get("zrodlo") == "zdjecia")]
         if not kolizje:
             nowe.append(t)
@@ -701,47 +705,79 @@ def kraj_punktu(lat: float, lon: float) -> str:
     return miejsca.najblizsze(lat, lon)[0]
 
 
-def popraw_tytuly(katalog) -> int:
-    """Dawny generator nazywał wyprawy po prostokącie na mapie, więc wyjazd pod Wałbrzych dostał tytuł „Czechy i Praga”.
-    Poprawiamy tylko takie, w których do nazwanego państwa nie trafiło nawet co ósme miejsce. Własnych nazw nie ruszamy.
-    Przy okazji wyprawy bez identyfikatora dostają stały: bez niego nie działały ślady, liczniki zdjęć ani usuwanie."""
-    d = podroze.folder_danych(katalog)
-    dane = plik_json.czytaj(d / "sample-trips.json") or {}
-    n = zmiana = 0
-    for i, t in enumerate((dane.get("trips") if isinstance(dane, dict) else None) or []):
-        if not isinstance(t, dict):
-            continue
-        if t.get("id") in (None, ""):
-            t["id"], zmiana = f"trip-{str(t.get('startDate') or '')[:10]}-s{i}", 1
-        tytul = str(t.get("title") or "").lower()
-        kody = {k for s, k in NAZWY_KRAJOW.items() if re.search(r"\b" + s, tytul)}
-        if not kody or t.get("wlasnyTytul"):
-            continue
-        kraje, miasta = Counter(), Counter()
-        for x in t.get("days") or []:
-            for e in x.get("events") or []:
-                try:
-                    lat, lon = float(e.get("lat")), float(e.get("lon"))
-                except (TypeError, ValueError):
-                    continue
-                if e.get("type") != "place" or e.get("category") in ("home", "airport") or not (lat or lon):
-                    continue
-                kraje[kraj_punktu(lat, lon)] += 1
+_nazwy_miast: dict = {}
+
+
+def nazwa_z_miejsc(t: dict) -> str:
+    """Właściwa nazwa wyprawy, jeśli obecna jest wymyślona przez dawny generator; "" = zostaje. Dawny generator nazywał po
+    prostokącie na mapie („Czechy i Praga” dla Wałbrzycha) albo samym państwem („Francja”). Nazwa bierze się z miejscowości,
+    w której wyjazd trwał najdłużej, a gdy druga jest niemal równa, z obu. Własnych nazw i wycieczek z biura nie ruszamy."""
+    tytul = str(t.get("title") or "")
+    goly = re.sub(r"\s*\([^()]*\d{4}\)\s*$", "", tytul).strip().lower()
+    kody = {k for s, k in NAZWY_KRAJOW.items() if re.search(r"\b" + s, goly)}
+    if not kody or t.get("wlasnyTytul") or t.get("itakaDetails") or "itaka" in goly or "mader" in goly:
+        return ""
+    kraje, miasta = Counter(), Counter()
+    for x in t.get("days") or []:
+        for e in (x or {}).get("events") or []:
+            try:
+                lat, lon = float(e.get("lat")), float(e.get("lon"))
+            except (TypeError, ValueError, AttributeError):
+                continue
+            if e.get("type") != "place" or e.get("category") in ("home", "airport") or str(e.get("name") or "") == "Dom" or not (lat or lon):
+                continue
+            klucz = (round(lat, 3), round(lon, 3))
+            if klucz not in _nazwy_miast:
                 et = miejsca.etykieta(lat, lon)
-                m = str(e.get("city") or "") or ("" if et.startswith("@") else et)
-                if m:
-                    miasta[m] += 1
-        if not miasta or sum(kraje[k] for k in kody) >= 0.12 * sum(kraje.values()):
-            continue
-        miasto, d0 = miasta.most_common(1)[0][0], str(t.get("startDate") or "")[:10]
-        t["staryTytul"], t["destination"], t["badge"] = t["title"], miasto, f"{miasto} • wyjazd"
-        t["title"] = f"{miasto} ({MIESIACE[int(d0[5:7]) - 1].capitalize()} {d0[:4]})"
-        n += 1
-    if n or zmiana:
-        with podroze._blokada:
+                _nazwy_miast[klucz] = (kraj_punktu(lat, lon), "" if et.startswith("@") else et)
+            kraj, etyk = _nazwy_miast[klucz]
+            h = min(14.0, max(0.2, _godz(str(e.get("startTime") or e.get("start") or ""), str(e.get("endTime") or e.get("end") or ""))))
+            kraje[kraj] += h
+            nazwa = str(e.get("name") or "")
+            m = str(e.get("city") or "").strip() or (nazwa.rsplit(",", 1)[-1].strip() if "," in nazwa and not re.search(r"\d", nazwa.rsplit(",", 1)[-1]) else "") or etyk
+            naw = re.search(r"\(([^()\d]{3,40})\)\s*$", nazwa)
+            miasta[naw.group(1).strip() if naw else m] += h
+    miasta.pop("", None)
+    if not miasta:
+        return ""
+    if sum(kraje[k] for k in kody) >= 0.12 * sum(kraje.values()):
+        stare = "prag" in goly and not any("prag" in m.lower() for m in miasta) or not re.search(r"\bi\b|,", goly) and len(goly.split()) == 1
+        if not stare:
+            return ""   # państwo się zgadza, a nazwa mówi coś więcej niż samo państwo
+    top = miasta.most_common(2)
+    cel = top[0][0] + (f" i {top[1][0]}" if len(top) > 1 and top[1][1] >= 0.6 * top[0][1] else "")
+    d0 = str(t.get("startDate") or "")[:10]
+    try:
+        return f"{cel} ({MIESIACE[int(d0[5:7]) - 1].capitalize()} {d0[:4]})"
+    except (ValueError, IndexError):
+        return cel
+
+
+def popraw_tytuly(katalog) -> int:
+    """Zapisuje poprawione nazwy, a wyprawom bez identyfikatora nadaje stały (bez niego nie działały ślady i usuwanie)."""
+    d = podroze.folder_danych(katalog)
+    with podroze._blokada:
+        dane = plik_json.czytaj(d / "sample-trips.json") or {}
+        n = zmiana = 0
+        for i, t in enumerate((dane.get("trips") if isinstance(dane, dict) else dane) or []):
+            if not isinstance(t, dict):
+                continue
+            if t.get("id") in (None, ""):
+                t["id"], zmiana = f"trip-{str(t.get('startDate') or '')[:10]}-s{i}", 1
+            try:
+                nowa = nazwa_z_miejsc(t)
+            except Exception:  # noqa: BLE001 — jedna dziwna wyprawa nie może zatrzymać pozostałych
+                LOG.exception("Wyprawy: nazwa")
+                continue
+            if nowa and nowa != t.get("title"):
+                cel = re.sub(r"\s*\([^()]*\)$", "", nowa)
+                t["staryTytul"], t["title"], t["destination"], t["badge"] = t["title"], nowa, cel, f"{cel} • wyjazd"
+                n += 1
+        if n or zmiana:
             shutil.copyfile(d / "sample-trips.json", d / "sample-trips.json.poprzedni")
             plik_json.zapisz(d / "sample-trips.json", dane, 1)
-        LOG.info("Wyprawy: poprawiono błędne nazwy: %s", n)
+            LOG.info("Wyprawy: poprawiono nazwy: %s", n)
+    if n or zmiana:
         from . import slady
         slady.zloz(katalog)
     return n

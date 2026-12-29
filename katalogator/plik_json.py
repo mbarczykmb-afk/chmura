@@ -62,23 +62,33 @@ def zapisz(plik: Path, dane, wciecie: int | None = 2) -> None:
 
 
 def _zapisz_plik(plik: Path, tekst: str) -> None:
+    try:
+        tekst.encode("utf-8")
+    except UnicodeEncodeError:   # połówka emoji w starych danych: json ją czyta, ale zwykły zapis się na niej wywracał
+        tekst = json.dumps(json.loads(tekst), ensure_ascii=True)
     with BLOKADA:
         tmp = plik.with_name(f"{plik.name}.{threading.get_ident()}.tmp")
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(tekst)
             f.flush()
             os.fsync(f.fileno())
-        for i in range(6):   # Windows: podmiana pliku otwartego przez czytelnika chwilowo się nie udaje
+        for i in range(8):   # Windows: podmiana pliku otwartego przez czytelnika chwilowo się nie udaje
             try:
                 os.replace(tmp, plik)
                 break
             except PermissionError:
-                if i == 5:
+                if i == 7:   # czytelnik trzyma plik dłużej (duży plik wypraw otwarty w oknie): zapis w miejscu jest wtedy dozwolony
                     try:
-                        os.remove(tmp)
-                    except OSError:
-                        pass
-                    raise
+                        with open(plik, "w", encoding="utf-8") as f:
+                            f.write(tekst)
+                            f.flush()
+                            os.fsync(f.fileno())
+                    finally:
+                        try:
+                            os.remove(tmp)
+                        except OSError:
+                            pass
+                    break
                 time.sleep(0.05 * (i + 1))
         try:
             plik.with_name(plik.name + ".bak").write_text(tekst, encoding="utf-8")
