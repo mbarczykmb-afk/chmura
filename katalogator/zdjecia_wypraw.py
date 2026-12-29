@@ -6,7 +6,6 @@ kto w tym czasie był gdzie indziej. Zdjęcie bez GPS zostaje, bo nie da się te
 from __future__ import annotations
 
 import datetime as dt
-import json
 import logging
 import os
 import re

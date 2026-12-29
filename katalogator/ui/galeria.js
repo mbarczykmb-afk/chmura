@@ -1249,6 +1249,11 @@ async function rysujKolekcje() {
 
 // ---------- 👤 osoby: twarze z dysków, grupowane w osoby (wykrywanie w tle, na tym komputerze) ----------
 const osoby = {wyb: new Set(), dane: null, zegar: null, wszystkie: false, uzywane: false};
+function zostaloTwarzy(st) {   // przegląd całej biblioteki trwa godzinami: mówimy, ile jeszcze, żeby nie wyglądał na zawieszony
+  if (!st.liczy_od || st.zrobione < 30) return "";
+  const min = (Date.now() / 1000 - st.liczy_od) / st.zrobione * (st.wszystkie - st.zrobione) / 60;
+  return min < 1 ? "" : ` · jeszcze ok. ${min < 90 ? Math.ceil(min) + " min" : Math.round(min / 60) + " godz."}, możesz normalnie pracować`;
+}
 function filtrOsob(f, inf) {
   const t = document.createElement("span"); t.className = "tyt"; t.textContent = "👤 Osoby"; f.append(t);
   const d = osoby.dane;
@@ -1257,7 +1262,7 @@ function filtrOsob(f, inf) {
   if (st.trwa) {
     const pr = st.wszystkie ? st.zrobione / st.wszystkie : 0;
     const p = document.createElement("span"); p.className = "twarze-pasek"; p.innerHTML = "<i></i>"; p.firstChild.style.width = Math.round(pr * 100) + "%";
-    f.append(inf(st.wszystkie && !/^Łączę/.test(st.komunikat || "") ? `Szukam twarzy: ${st.zrobione.toLocaleString("pl-PL")} z ${st.wszystkie.toLocaleString("pl-PL")} zdjęć · twarzy: ${st.twarzy}` : st.komunikat || "…"), p);
+    f.append(inf(st.wszystkie && !/^Łączę/.test(st.komunikat || "") ? `Szukam twarzy: ${st.zrobione.toLocaleString("pl-PL")} z ${st.wszystkie.toLocaleString("pl-PL")} zdjęć${zostaloTwarzy(st)}` : st.komunikat || "…"), p);
     if (W_PROGRAMIE) f.append(przycisk("Przerwij", async () => { await post("/api/g/twarze/przerwij", {}); rysujOsoby(); }));
   } else {
     f.append(inf(st.blad ? "⚠ " + st.blad : `${liczbaOsob(d.osoby.length)} · przejrzane zdjęcia: ${d.przejrzane.toLocaleString("pl-PL")} z ${d.zdjec.toLocaleString("pl-PL")}`));
@@ -1333,9 +1338,15 @@ async function rysujOsoby() {
   if (g.widok !== "osoby") return;
   osoby.dane = d; osoby.uzywane = d.przejrzane > 0;
   clearTimeout(osoby.zegar);
-  const odswiez = () => {  // w trakcie szukania twarzy lista się odświeża — ale nie wtedy, gdy wpisujesz imię
-    if (g.widok !== "osoby") return;
-    if (document.querySelector(".imie-pole")) osoby.zegar = setTimeout(odswiez, 1500); else rysujOsoby();
+  const narysowane = Date.now();
+  const odswiez = async () => {  // w trakcie szukania sam postęp; tysiące kafelków od nowa dopiero na końcu (albo dopóki nikogo nie ma)
+    if (g.widok !== "osoby" || osoby.dane !== d) return;
+    let n; try { n = await api("/api/g/osoby", {stan: 1}); } catch (e) { osoby.zegar = setTimeout(odswiez, 5000); return; }
+    if (g.widok !== "osoby" || osoby.dane !== d) return;
+    const pisze = document.querySelector(".imie-pole"), skonczone = !(n.stan && n.stan.trwa);
+    if (!pisze && !osoby.wyb.size && (skonczone || !d.osoby.length && Date.now() - narysowane > 8000)) { rysujOsoby(); return; }
+    Object.assign(d, n); if (!pisze) rysujFiltr();
+    osoby.zegar = setTimeout(odswiez, 2500);
   };
   if (d.stan && d.stan.trwa) osoby.zegar = setTimeout(odswiez, 2500);
   rysujFiltr();

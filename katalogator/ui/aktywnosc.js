@@ -67,7 +67,7 @@
   }
   setInterval(() => {
     let czeka = 0;
-    for (const im of document.images) if (!im.complete && MINIATURA.test(im.src || "") && blisko(im)) czeka++;
+    for (const im of document.images) if ((!im.complete || im.classList.contains("czeka-na-plik")) && MINIATURA.test(im.src || "") && blisko(im)) czeka++;
     if (czeka) window.aktywnosc.ustaw("miniatury", {tytul: "Wczytuję miniatury", zrobione: zaladowane, wszystkie: zaladowane + czeka});
     else { zaladowane = 0; window.aktywnosc.usun("miniatury"); }
   }, 400);

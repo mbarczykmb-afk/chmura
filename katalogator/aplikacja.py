@@ -25,11 +25,11 @@ import http.cookies
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, quote, unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from . import (__version__, aktualizacje, analiza, duplikaty, dyski, filmy, galeria, indeks, kopia, logi, lokalizacja, most, naprawa, odzyskiwanie, pilot, planista, projekty, przegladarka,
                przychodzace, raport, kategorie, skaner, sprzatanie, stabilnosc, twarze, usuwanie, wykonawca, wysylanie)
-from . import autorzy, bez_gps, dodatki, madera, odzyskane, plik_json, podroze, reguly, serwis, slady, tresc, wyprawy, wyspa, zdjecia_wypraw
+from . import autorzy, bez_czekania, bez_gps, dodatki, madera, odzyskane, plik_json, podroze, reguly, serwis, slady, tresc, wyprawy, wyspa, zdjecia_wypraw
 from .logi import LOG
 
 UI = Path(__file__).parent / "ui"
@@ -1774,8 +1774,7 @@ def _handler(stan: Stan, token: str, zamknij):
             self.send_response(kod)
             self.send_header("Content-Type", typ)
             self.send_header("Content-Length", str(len(dane)))
-            self.send_header("Cache-Control", "no-store")
-            for n, v in (dodatkowe or {}).items():
+            for n, v in {"Cache-Control": "no-store", **(dodatkowe or {})}.items():
                 self.send_header(n, v)
             self.end_headers()
             self.wfile.write(dane)
@@ -1805,9 +1804,11 @@ def _handler(stan: Stan, token: str, zamknij):
             rel = unquote(u.path[len("/podroze/"):])
             if rel in ("", "index.html"):
                 ciastko = {"Set-Cookie": f"kat_podroze={token_podroze}; Path=/podroze; HttpOnly; SameSite=Strict"}
-                return self._wyslij((podroze.UI_PODROZE / "index.html").read_bytes(), "text/html; charset=utf-8",
+                return self._wyslij(galeria.z_wersja((podroze.UI_PODROZE / "index.html").read_bytes()), "text/html; charset=utf-8",
                                     dodatkowe=ciastko)
-            w = podroze.odpowiedz_get(stan.katalog, rel, q, stan.podroze_korzenie(), stan.podroze_szukaj, stan)
+            w = bez_czekania.odpowiedz(self, lambda: podroze.odpowiedz_get(stan.katalog, rel, q, stan.podroze_korzenie(), stan.podroze_szukaj, stan))
+            if w[0] == bez_czekania.PUSTY:
+                return self._wyslij(*w)
             if w[0] == "plik":
                 return podroze.wyslij_plik(self, w[1], w[2], w[3])
             if w[0] == "bajty":
@@ -1924,7 +1925,7 @@ def _handler(stan: Stan, token: str, zamknij):
                 motyw = aktualizacje._ustawienia(stan.katalog).get("motyw", "dark")
                 if motyw in ("dark", "light"):  # od razu właściwy motyw — bez mignięcia przy starcie
                     html = html.replace(b'<html lang="pl">', f'<html lang="pl" data-theme="{motyw}">'.encode(), 1)
-                return self._wyslij(html, "text/html; charset=utf-8")
+                return self._wyslij(galeria.z_wersja(html), "text/html; charset=utf-8")
             if u.path == "/strava-powrot":   # powrót ze strony Stravy: zamiast tokenu okna jednorazowy znak z adresu
                 return self._wyslij(slady.odbierz_polaczenie(stan.katalog, {k: v[0] for k, v in q.items()}), "text/html; charset=utf-8")
             if u.path == "/podroze" or u.path.startswith("/podroze/"):
@@ -1941,12 +1942,15 @@ def _handler(stan: Stan, token: str, zamknij):
                 return self._wyslij(stan.raport_html(), "text/html; charset=utf-8")
             if u.path.startswith("/ui/"):
                 p = galeria.plik_ui(u.path)  # także podfoldery (mapa/leaflet.js) — nigdy spoza katalogu ui
-                return self._wyslij(*p) if p else self._wyslij(b"", "text/plain", HTTPStatus.NOT_FOUND)
+                if p and p[1].startswith("text/html"):
+                    p = galeria.z_wersja(p[0]), p[1]
+                return self._wyslij(*p, dodatkowe={"Cache-Control": galeria.NA_STALE} if q.get("w") == [__version__] else None) if p else \
+                    self._wyslij(b"", "text/plain", HTTPStatus.NOT_FOUND)
             if u.path == "/galeria":
-                return self._wyslij((UI / "galeria.html").read_bytes(), "text/html; charset=utf-8")
+                return self._wyslij(galeria.z_wersja((UI / "galeria.html").read_bytes()), "text/html; charset=utf-8")
             if u.path.startswith("/api/g/"):
-                w = galeria.obsluz_api(stan.galeria(q.get("z", ["biblioteka"])[0]), u.path, q,
-                                       okno=not self.headers.get("X-Z-Telefonu"))
+                w = bez_czekania.odpowiedz(self, lambda: galeria.obsluz_api(stan.galeria(q.get("z", ["biblioteka"])[0]), u.path, q,
+                                                                            okno=not self.headers.get("X-Z-Telefonu")))
                 if w is None:
                     return self._wyslij(b"", "text/plain", HTTPStatus.NOT_FOUND)
                 if w[0] == "film":
@@ -2143,17 +2147,17 @@ def _handler(stan: Stan, token: str, zamknij):
                 return filmy.wyslij_mp4(self, stan.sciezka_filmu(_int(q, "id", 0)), max(0, _int(q, "od", 0)),
                                         q.get("f", [""])[0] == "webm")
             if u.path == "/miniatura-filmu":
-                jpeg = stan.miniatura_filmu(_int(q, "id", 0))
-                return self._wyslij(jpeg, "image/jpeg") if jpeg else self._wyslij(b"", "text/plain", HTTPStatus.NOT_FOUND)
+                jpeg, typ = bez_czekania.odpowiedz(self, lambda: (stan.miniatura_filmu(_int(q, "id", 0)), "image/jpeg"))
+                return self._wyslij(jpeg, typ) if jpeg else self._wyslij(b"", "text/plain", HTTPStatus.NOT_FOUND)
             if u.path == "/miniatura":
                 try:
                     id_ = int(q.get("id", ["0"])[0])
-                    dane = stan.podglad(id_) if q.get("duza") else stan.miniatura(id_, bool(q.get("srednia")))
+                    dane, typ = bez_czekania.odpowiedz(self, lambda: (stan.podglad(id_) if q.get("duza") else stan.miniatura(id_, bool(q.get("srednia"))), "image/jpeg"))
                 except ValueError:
                     dane = None
                 if dane is None:
                     return self._wyslij(b"", "image/jpeg", HTTPStatus.NOT_FOUND)
-                return self._wyslij(dane, "image/jpeg")
+                return self._wyslij(dane, typ)
             self._wyslij({"blad": "nie ma"}, kod=HTTPStatus.NOT_FOUND)
 
         def _doczytaj(self) -> None:

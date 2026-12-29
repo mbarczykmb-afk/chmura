@@ -1,4 +1,8 @@
 [
+  {"wersja": "1.1.2", "data": "2026-12-30", "zmiany": [
+    "Menu ma swój odcień, subtelnie oddzielony od zdjęć, tak samo jak na komputerze",
+    "Osoby i kolekcje mają podpisy także na telefonie (z Katalogatorem 1.75.0 na komputerze)"
+  ]},
   {"wersja": "1.1.1", "data": "2026-12-29", "zmiany": [
     "Przełączenie z Podróży na Przeglądarkę nie pokazuje już pustego ekranu"
   ]},

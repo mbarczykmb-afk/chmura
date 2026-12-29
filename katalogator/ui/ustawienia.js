@@ -28,12 +28,18 @@ async function otworzUstawienia(czesc) {
   if (!$("galeria-nakladka").hidden) { zamknijGalerie(); trybGalerii = false; }
   zamknijPodroze(); zamknijWyspe();
   $("strona-ust").hidden = false; trybUst = true; oznaczTryby();
+  scrollTo(0, 0);   // telefon: przewinięta strona zostawiałaby nad ustawieniami kroki i zakładki
   await rysujStroneUstawien();
   if (czesc) $(czesc).scrollIntoView();
 }
 const ustOtwarte = () => !$("strona-ust").hidden;
 async function rysujStroneUstawien() {
   rysujUstProjekt(); rysujUstZakl();
+  if (!TOKEN) {   // telefon i iPad: serwer nie wpuszcza do ustawień programu, więc zamiast odmów — jedno zdanie
+    $("ust-na-pc").hidden = false;
+    for (const c of ["dziala", "program", "podroze"]) { document.getElementById("ust-g-" + c)?.remove(); document.querySelector(`.ust-spis a[href="#ust-g-${c}"]`)?.remove(); }
+    await rysujUstPrzeg(); szukajUstawien(); return;
+  }
   rysujKontrole(false);
   await Promise.all([rysujUstawienia(), rysujUstPrzeg(), rysujUstPodroze()]);
   szukajUstawien();
@@ -362,6 +368,7 @@ async function rysujUstPrzeg() {
 // 👤 silnik rozpoznawania twarzy (widok Osoby)
 async function sekcjaTwarzy() {
   const s = sekcja("👤 Osoby — rozpoznawanie twarzy");
+  if (!TOKEN) { s.append(el("div", {className: "info", textContent: "Silnik wybierzesz na komputerze."})); return s; }
   let d;
   try { d = await api("/api/twarze/silnik"); } catch (e) { s.append(el("div", {className: "zle", textContent: e.message})); return s; }
   const opisy = {

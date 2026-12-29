@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Katalogator</title>
 <link rel="icon" type="image/png" href="/ui/ikona-mala.png">
+<script src="/ui/obrazki.js"></script>
 <style>
 :root{
   --bg:#f3f6fb; --panel:#ffffff; --fg:#0f172a; --mut:#5b6b86; --lin:#e1e7f0;
@@ -178,7 +179,7 @@ details.reczne summary{cursor:pointer;margin-bottom:6px}
 .ust .seg button:last-child{border-right:0}
 .ust .seg button.akt{background:var(--akc);color:#fff}
 /* ⚙ zakładka Ustawienia: cała strona pod nagłówkiem, spis części po lewej */
-#strona-ust{position:fixed;inset:0;top:var(--nag,0px);z-index:1500;background:var(--bg);overflow-y:auto;
+#strona-ust{position:fixed;inset:0;top:var(--nag,0px);z-index:1500;background:var(--bg);overflow-y:auto;overscroll-behavior:contain;
   display:grid;grid-template-columns:220px minmax(0,820px);gap:28px;padding:20px 28px 60px;justify-content:center}
 #strona-ust[hidden]{display:none}
 #podroze-nakladka{position:fixed;inset:0;top:var(--nag,0px);z-index:1500;background:var(--bg);display:flex;flex-direction:column}
@@ -729,6 +730,7 @@ body.zdalnie #zamknij,body.zdalnie #telefon-btn{display:none}
     <a href="#ust-g-zakl">Porządkowanie i Sprzątanie</a><a href="#ust-g-podroze">Podróże</a>
   </nav>
   <div class="ust-kol">
+    <p class="opis" id="ust-na-pc" hidden>Ustawienia programu, telefonu, kopii i kluczy Podróży zmienisz na komputerze. Tutaj są te, które działają też z telefonu i iPada.</p>
     <div id="ust-brak" class="pusto" hidden>Nie ma takiego ustawienia.</div>
     <section class="ust-grupa" id="ust-g-dziala"><h2>Czy wszystko działa</h2><div class="ust" id="ust-dziala"></div></section>
     <section class="ust-grupa" id="ust-g-program"><h2>Program</h2>
@@ -1257,7 +1259,11 @@ function rysuj() {
   for (const f of naStan) { try { f(); } catch (e) { console.error(e); } }
 }
 
-function pokazRaport() {
+let raportStary = false;
+function pokazRaport(teraz) {   // liczenie raportu dużej biblioteki trwa kilkanaście sekund: tylko gdy go widać
+  if (!teraz) raportStary = true;
+  if (!raportStary || zakladka !== "raport" || document.body.classList.contains("galeria-otwarta")) return;
+  raportStary = !stan.ma_wyniki;
   if (stan.ma_wyniki) $("ramka").src = "/raport?t=" + encodeURIComponent(TOKEN) + "&_=" + Date.now();
 }
 
@@ -1330,6 +1336,7 @@ function zamknijGalerie() {
   $("galeria-nakladka").hidden = true; $("galeria-ramka").src = "about:blank"; $("zdalna-pasek").hidden = true;
   $("zdalna-btn").classList.remove("akt");
   document.body.classList.remove("galeria-otwarta"); $("biblioteka-btn").classList.remove("akt"); wysokoscNaglowka();
+  pokazRaport(true);
 }
 function otworzGalerie(z) {
   if (typeof zamknijUstawienia === "function") zamknijUstawienia();
@@ -1356,7 +1363,7 @@ function otworzZdalna(link = zdalnaLink) {
   $("biblioteka-btn").classList.remove("akt"); $("zdalna-btn").classList.add("akt");
 }
 function ustawZdalna(link) { zdalnaLink = link || ""; $("zdalna-btn").hidden = !zdalnaLink; }
-api("/api/zdalna").then(d => ustawZdalna(d.zdalna)).catch(() => {});
+if (TOKEN) api("/api/zdalna").then(d => ustawZdalna(d.zdalna)).catch(() => {});
 $("zdalna-btn").onclick = () => otworzZdalna();
 $("zdalna-zamknij").onclick = zamknijGalerie;
 $("zdalna-odswiez").onclick = () => otworzZdalna();
@@ -1576,7 +1583,7 @@ $("skanuj-szybko").onclick = async () => {   // ⚡ tylko foldery ze zmienioną 
   catch (e) { $("komunikat").className = "komunikat blad"; $("komunikat").textContent = e.message; }
 };
 $("przerwij").onclick = () => przerwijZadanie();
-$("odswiez").onclick = pokazRaport;
+$("odswiez").onclick = () => pokazRaport();
 $("zamknij").onclick = async () => {
   if (stan.skan && stan.skan.trwa && !await oknoTak("Skan trwa. Przerwać i zamknąć? Postęp zostanie zapisany.")) return;
   try { await api("/api/zamknij", {}); } catch (e) {}
@@ -1611,6 +1618,7 @@ function pokazZakladke(z) {
   }
   $("odswiez").hidden = z !== "raport" || !stan.ma_wyniki;
   if (z === "dup" && !dupGrupy.length) wczytajGrupy(true);
+  if (z === "raport") pokazRaport(true);
   if (przyPokazaniu[z]) przyPokazaniu[z]();
 }
 // „1 plik”, „2 pliki”, „5 plików”
@@ -1925,5 +1933,14 @@ function rysujDup() {
 <script src="/ui/ustawienia-serwis.js"></script>
 <script src="/ui/podroze.js"></script>
 <script src="/ui/odzysk.js"></script>
+<script>
+// Wygląd i skrypty Przeglądarki pobrane z wyprzedzeniem: zakładka otwiera się od razu, nawet gdy dysk ze zdjęciami jest zajęty
+setTimeout(async () => {
+  try {
+    const t = await (await fetch("/galeria?t=" + encodeURIComponent(TOKEN))).text();
+    for (const [, a] of t.matchAll(/(?:src|href)="(\/ui\/[^"]+\?w=[^"]+)"/g)) await fetch(a);
+  } catch (e) { /* pobierze je sama zakładka */ }
+}, 300);
+</script>
 </body>
 </html>

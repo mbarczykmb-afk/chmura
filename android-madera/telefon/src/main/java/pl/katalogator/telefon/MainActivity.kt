@@ -73,7 +73,7 @@ fun Glowny(vm: AppVM, prosbaUstawien: Int = 0, strona: (@Composable (AdresStrony
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         val szeroko = maxWidth >= 600.dp; val pasek = zak != Zakladka.START
         Row(Modifier.fillMaxSize()) {
-            if (szeroko && pasek) WideNavigationRail(Modifier.fillMaxHeight()) { Zakladka.entries.forEach { z -> WideNavigationRailItem(railExpanded = false, selected = z == zak, onClick = { przejdz(z) }, icon = { Icon(z.ikona, null) }, label = { Text(z.nazwa) }) } }
+            if (szeroko && pasek) WideNavigationRail(Modifier.fillMaxHeight(), colors = WideNavigationRailDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) { Zakladka.entries.forEach { z -> WideNavigationRailItem(railExpanded = false, selected = z == zak, onClick = { przejdz(z) }, icon = { Icon(z.ikona, null) }, label = { Text(z.nazwa) }) } }
             Scaffold(Modifier.weight(1f), snackbarHost = { SnackbarHost(dymek, if (pasek) Modifier else Modifier.navigationBarsPadding()) }, contentWindowInsets = WindowInsets(0),
                 topBar = { if (zak == Zakladka.DOGRAJ) TopAppBar({ Text("Dograj", Modifier.semantics { heading() }) }, actions = { IconButton(ustawienia) { Icon(Icons.Default.Settings, "Połączenie i ustawienia") } }) },
                 bottomBar = { if (!szeroko && pasek) ShortNavigationBar { Zakladka.entries.forEach { z -> ShortNavigationBarItem(selected = z == zak, onClick = { przejdz(z) }, icon = { Icon(z.ikona, null) }, label = { Text(z.nazwa, maxLines = 1, softWrap = false) }) } } }) { m ->
@@ -82,7 +82,7 @@ fun Glowny(vm: AppVM, prosbaUstawien: Int = 0, strona: (@Composable (AdresStrony
                         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.tertiaryContainer).statusBarsPadding().padding(16.dp, 10.dp), color = MaterialTheme.colorScheme.onTertiaryContainer, style = MaterialTheme.typography.bodyMedium)
                     Box(Modifier.fillMaxSize()) {
                         for ((z, a) in listOf(Zakladka.PRZEGLADARKA to PRZEGLADARKA, Zakladka.PODROZE to PODROZE)) if (z in otwarte && st.polaczony) key(z) {
-                            Box(Modifier.zIndex(if (z == zak) 1f else 0f).fillMaxSize().then(if (z != zak) Modifier else if (z == Zakladka.PRZEGLADARKA && st.staryKomputer) Modifier.imePadding() else Modifier.statusBarsPadding().imePadding())) {
+                            Box(Modifier.zIndex(if (z == zak) 1f else 0f).fillMaxSize().then(if (z != zak) Modifier else if (z == Zakladka.PRZEGLADARKA && st.staryKomputer) Modifier.imePadding() else Modifier.background(MaterialTheme.colorScheme.surfaceContainer).statusBarsPadding().imePadding())) {
                                 if (strona != null) { if (z == zak) strona(a) }
                                 else EkranStrony(vm, a, z == zak && nad == Nad.NIC, if (a == PRZEGLADARKA) odswiezPrz else 0, { v, koniec -> film = if (v != null && koniec != null) v to koniec else null }, doStartu, ustawienia)
                             }

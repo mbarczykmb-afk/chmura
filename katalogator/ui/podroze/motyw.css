@@ -17,3 +17,9 @@ html[data-podroze] ::-webkit-scrollbar{width:10px;height:10px}
 html[data-podroze] ::-webkit-scrollbar-thumb{background:var(--kat-lin);border-radius:8px}
 html[data-podroze] ::-webkit-scrollbar-thumb:hover{background:var(--kat-akc)}
 html[data-podroze] ::-webkit-scrollbar-track{background:transparent}
+
+/* górny pasek w tym samym odcieniu co menu Katalogatora (szata.css: --menu), treść zostaje neutralna */
+html[data-podroze]{--menu:#211f2b;--menu-lin:#322f3f}html[data-podroze][data-katalogator-motyw="light"]{--menu:#e9e8f0;--menu-lin:#d7d5e1}
+@media (prefers-color-scheme:light){html[data-podroze]:not([data-katalogator-motyw]){--menu:#e9e8f0;--menu-lin:#d7d5e1}}
+html[data-podroze] body>header,html[data-podroze] header.sticky{background:var(--menu)!important;border-bottom-color:var(--menu-lin)!important}
+html[data-podroze] header.sticky::after{display:none}

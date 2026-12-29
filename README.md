@@ -174,6 +174,8 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.75.0:** Okno nie zawiesza się na wolnym dysku: miniatury, które się nie wczytały od razu, nie blokują już reszty programu, a wygląd i skrypty pobierane są raz na wersję. Menu ma własny, subtelny odcień, oddzielony od pulpitu (komputer, telefon, iPad). Osoby pokazują, ile jeszcze potrwa szukanie twarzy. Na telefonie są imiona osób i nazwy kolekcji. Ustawienia z telefonu nie pokazują odmów. Poprawione pola w ciemnym motywie i kolory raportu.
+
 **1.74.1:** Podróże działają szybko także wtedy, gdy program przegląda twarze: lista zdjęć nie jest już budowana od nowa po każdym zapisie w bazie. Raport pokazuje postęp rozpoznawania osób.
 
 **1.74.0:** 👤 Osoby od nowa: dokładniejszy model twarzy (AdaFace IR-101) i łączenie, które scala tę samą osobę rozbitą na kilka grup. Ludzi stale widocznych razem na zdjęciach nie łączy. Gdy nie jest pewien (dziecko i ono samo kilka lat później), pyta „Czy to ta sama osoba?”. Imiona zostają. Twarze już znalezione łączy od razu, a zdjęcia przegląda ponownie w tle.

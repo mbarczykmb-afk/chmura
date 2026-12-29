@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import autorzy, analiza, duplikaty, indeks, miejsca, skaner
+from . import __version__, bez_czekania, autorzy, analiza, duplikaty, indeks, miejsca, skaner
 from .logi import LOG
 
 UI = Path(__file__).parent / "ui"
@@ -40,6 +40,14 @@ def plik_ui(sciezka_url: str) -> tuple[bytes, str] | None:
     if not wzgl or UI.resolve() not in p.parents or p.suffix not in _TYPY or not p.is_file():
         return None
     return p.read_bytes(), _TYPY[p.suffix]
+
+
+NA_STALE = "private, max-age=31536000, immutable"
+
+
+def z_wersja(html: bytes) -> bytes:
+    """Skrypty i style z numerem wersji w adresie: okno pobiera je raz, a po aktualizacji programu od razu nowe."""
+    return re.sub(rb'((?:src|href)="/ui/[^"?]+\.(?:js|css))"', rb'\1?w=' + __version__.encode() + b'"', html)
 
 
 # Ulubione, albumy i miniatury filmów — w bazie oglądanej galerii (projektu albo Przeglądarki); klucz = ścieżka pliku
@@ -291,7 +299,7 @@ class Galeria:
         if p in _PORY:
             od, do = _PORY[p]
             godz = "CAST(substr(data, 12, 2) AS INTEGER)"
-            sql += f" AND length(data) >= 13 AND " + (f"({godz} >= {od} OR {godz} < {do})" if od > do
+            sql += " AND length(data) >= 13 AND " + (f"({godz} >= {od} OR {godz} < {do})" if od > do
                                                       else f"{godz} >= {od} AND {godz} < {do}")
         return sql, arg
 
@@ -2047,6 +2055,8 @@ def obsluz_api(g: Galeria, sciezka: str, q: dict, okno: bool = False):
         return g.folder(q.get("f", [""])[0], bool(i("pod")), i("od"), min(i("ile", 200), 500)), None
     if sciezka in ("/api/g/osoby", "/api/g/twarz", "/api/g/twarze-pliku", "/api/g/osoba"):
         from . import twarze
+        if sciezka == "/api/g/osoby" and q.get("stan"):
+            return twarze.postep(g), None
         if sciezka == "/api/g/osoby":
             return {**twarze.osoby(g, bool(q.get("wszystkie"))), "pary": twarze.propozycje(g)}, None
         if sciezka == "/api/g/twarz":
@@ -2358,7 +2368,7 @@ class SerwerGalerii:
                 self.send_header("Content-Length", str(len(dane)))
                 # strony programu zawsze świeże: inaczej po aktualizacji telefon jeszcze godzinę pokazywał stare przyciski
                 strona = typ.startswith(("text/html", "text/javascript", "text/css"))
-                self.send_header("Cache-Control", "no-store" if typ.startswith("application/json") else
+                self.send_header("Cache-Control", "no-store" if typ.startswith("application/json") or dane == bez_czekania.PUSTY else
                                  "no-cache" if strona else "max-age=3600")
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.end_headers()
@@ -2610,10 +2620,13 @@ class SerwerGalerii:
                     stan.podroze_samo()   # nowe wyprawy i nazwy także po otwarciu z telefonu
                     return self._wyslij((podroze.UI_PODROZE / "index.html").read_bytes(), "text/html; charset=utf-8")
                 try:
-                    w = podroze.odpowiedz_get(stan.katalog, rel, q, stan.podroze_korzenie(), stan.podroze_szukaj, stan,
-                                              ukryte=stan.podroze_ukryte() if rel in ("api/library-photos", "api/library-counts", "api/photo") else ())
+                    w = bez_czekania.odpowiedz(self, lambda: podroze.odpowiedz_get(
+                        stan.katalog, rel, q, stan.podroze_korzenie(), stan.podroze_szukaj, stan,
+                        ukryte=stan.podroze_ukryte() if rel in ("api/library-photos", "api/library-counts", "api/photo") else ()))
                 except Exception as e:  # noqa: BLE001 — nie wywracamy serwera
                     return self._wyslij({"blad": str(e)}, kod=HTTPStatus.INTERNAL_SERVER_ERROR)
+                if w[0] == bez_czekania.PUSTY:
+                    return self._wyslij(*w)
                 if w[0] == "plik":
                     return podroze.wyslij_plik(self, w[1], w[2], w[3])
                 if w[0] == "bajty":
@@ -2672,7 +2685,7 @@ class SerwerGalerii:
                 if u.path.startswith("/api/g/madera/"):
                     return self._madera(g, u, q)
                 try:
-                    w = obsluz_api(g, u.path, q)
+                    w = bez_czekania.odpowiedz(self, lambda: obsluz_api(g, u.path, q))
                 except Exception as e:  # pragma: no cover - nie wywracamy serwera
                     return self._wyslij({"blad": str(e)}, kod=HTTPStatus.INTERNAL_SERVER_ERROR)
                 if w is None:

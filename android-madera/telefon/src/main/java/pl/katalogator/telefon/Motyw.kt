@@ -31,13 +31,13 @@ private val Typografia = Typography().let { b ->
 val TextStyle.liczby get() = copy(fontFeatureSettings = "tnum")
 private val Ksztalty = Shapes(extraSmall = RoundedCornerShape(8.dp), small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(24.dp), extraLarge = RoundedCornerShape(32.dp))
 
-/** Grafit i fiolet jak w Katalogatorze: strony w zakładkach i natywna rama mają to samo tło. */
+/** Grafit i fiolet jak w Katalogatorze. surfaceContainer to odcień menu (szata.css: --menu): dolny pasek i pasek stanu nad stronami. */
 @Composable
 fun Motyw(ciemny: Boolean = isSystemInDarkTheme(), tresc: @Composable () -> Unit) {
     val ctx = LocalContext.current
     val kontrast = remember(ctx) { if (Build.VERSION.SDK_INT >= 34) ctx.getSystemService(UiModeManager::class.java)?.contrast?.toDouble() ?: 0.0 else 0.0 }
     val b = rememberDynamicColorScheme(seedColor = Color(0xFF6D28D9), isDark = ciemny, style = PaletteStyle.TonalSpot, contrastLevel = kontrast)
-    val barwy = if (ciemny) b.copy(background = Color(0xFF131416), surface = Color(0xFF131416), surfaceContainerLow = Color(0xFF1B1C1F), surfaceContainer = Color(0xFF1B1C1F), surfaceContainerHigh = Color(0xFF26282C), surfaceContainerHighest = Color(0xFF2F3136))
-        else b.copy(primary = Color(0xFF6D28D9), onPrimary = Color.White, background = Color(0xFFF4F4F6), surface = Color(0xFFF4F4F6), surfaceContainerLow = Color.White, surfaceContainer = Color.White, surfaceContainerHigh = Color(0xFFE9E9EE), surfaceContainerHighest = Color(0xFFE1E1E8))
+    val barwy = if (ciemny) b.copy(background = Color(0xFF131416), surface = Color(0xFF131416), surfaceContainerLow = Color(0xFF1B1C1F), surfaceContainer = Color(0xFF211F2B), surfaceContainerHigh = Color(0xFF26282C), surfaceContainerHighest = Color(0xFF2F3136))
+        else b.copy(primary = Color(0xFF6D28D9), onPrimary = Color.White, background = Color(0xFFF4F4F6), surface = Color(0xFFF4F4F6), surfaceContainerLow = Color.White, surfaceContainer = Color(0xFFE9E8F0), surfaceContainerHigh = Color(0xFFE9E9EE), surfaceContainerHighest = Color(0xFFE1E1E8))
     MaterialExpressiveTheme(colorScheme = barwy, motionScheme = MotionScheme.expressive(), typography = Typografia, shapes = Ksztalty, content = tresc)
 }

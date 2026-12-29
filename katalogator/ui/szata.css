@@ -14,6 +14,7 @@
 /* ── kolory ─────────────────────────────────────────────────────────────────────────────────────────────── */
 :root{
   --bg:#f4f4f6; --panel:#ffffff; --fg:#18181b; --mut:#5a5d66; --lin:#e3e4e8;
+  --menu:#e9e8f0; --menu-lin:#d7d5e1; --menu-mut:#54525f; --menu-pod:rgba(58,46,104,.07); --menu-akt:#ffffff; --menu-akt-cien:0 1px 2px rgba(38,28,74,.10),0 3px 10px rgba(38,28,74,.08);
   --akc:#6d28d9; --akc-fg:#fff; --akc-miekki:#f1ebfd; --hover:#f3f0fd; --karta:#ffffff;
   --szklo:rgba(255,255,255,.82); --tlo:none; --tytul:linear-gradient(90deg,#18181b,#3f3f46);
   --cien:0 1px 2px rgba(24,24,27,.05),0 6px 20px rgba(24,24,27,.06);
@@ -24,6 +25,7 @@
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
   --bg:#131416; --panel:#1b1c1f; --fg:#ececee; --mut:#a2a5ad; --lin:#2c2e33;
+  --menu:#211f2b; --menu-lin:#322f3f; --menu-mut:#aaa7b8; --menu-pod:rgba(214,205,255,.07); --menu-akt:#37324d; --menu-akt-cien:none;
   --akc:#7354f0; --akc-fg:#fff; --akc-miekki:rgba(115,84,240,.18); --hover:rgba(255,255,255,.05); --karta:#1b1c1f;
   --szklo:rgba(19,20,22,.8); --tlo:none; --tytul:linear-gradient(90deg,#fff,#d4d4d8);
   --cien:0 1px 0 rgba(255,255,255,.03) inset,0 12px 32px rgba(0,0,0,.4);
@@ -31,6 +33,7 @@
   --pod:rgba(255,255,255,.06); --slupek:#3a3c42}}
 :root[data-theme="dark"]{
   --bg:#131416; --panel:#1b1c1f; --fg:#ececee; --mut:#a2a5ad; --lin:#2c2e33;
+  --menu:#211f2b; --menu-lin:#322f3f; --menu-mut:#aaa7b8; --menu-pod:rgba(214,205,255,.07); --menu-akt:#37324d; --menu-akt-cien:none;
   --akc:#7354f0; --akc-fg:#fff; --akc-miekki:rgba(115,84,240,.18); --hover:rgba(255,255,255,.05); --karta:#1b1c1f;
   --szklo:rgba(19,20,22,.8); --tlo:none; --tytul:linear-gradient(90deg,#fff,#d4d4d8);
   --cien:0 1px 0 rgba(255,255,255,.03) inset,0 12px 32px rgba(0,0,0,.4);
@@ -108,3 +111,12 @@ html #podp .reszta{color:#c4c6cc!important}
 /* nagłówek programu: bez ramek przyciski potrzebują mniej miejsca — nazwa projektu się mieści */
 body>header{gap:6px}
 body>header>button:not(.akt):not(.glowny):not(#zamknij){padding-inline:10px}
+
+/* pola i listy bez własnego stylu (np. folder GPX, „zaznaczone →”) dostają kolory motywu — :where nie nadpisuje niczego, co ma swój styl */
+:where(input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file]),select,textarea){background-color:var(--bg);color:var(--fg);border:1px solid var(--lin);border-radius:8px;padding:5px 8px;font:inherit}
+:where(input,textarea)::placeholder{color:var(--mut);opacity:1}
+:where(select) option{background:var(--panel);color:var(--fg)}
+.marker-cluster{color:#1b1c1f}
+.zakladka.glowna.akt{color:#06281c}
+:root[data-theme="light"] .zakladka.glowna.akt{background:#047857;border-color:#047857;color:#fff}
+.plik.zostaje .znak{color:color-mix(in srgb,var(--ok) 70%,var(--fg))}

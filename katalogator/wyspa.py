@@ -17,7 +17,7 @@ import urllib.request
 from functools import lru_cache
 from pathlib import Path
 
-from . import madera, plik_json, podroze, slady, wycieczki
+from . import madera, plik_json, podroze, wycieczki
 
 LOG = logging.getLogger("katalogator.wyspa")
 DANE = Path(__file__).parent / "dane" / "wyspy"

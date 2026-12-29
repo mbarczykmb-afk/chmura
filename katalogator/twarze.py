@@ -512,7 +512,7 @@ def _praca(galeria) -> None:
             do_zrobienia = [(r[0], r[1]) for r in db.execute(
                 f"SELECT sciezka, mtime FROM pliki WHERE rodzaj='zdjecie' {w} ORDER BY data DESC", arg)
                 if znane.get(r[0]) is None or abs((znane.get(r[0]) or 0) - (r[1] or 0)) > 1]
-            _ustaw(k, wszystkie=len(do_zrobienia), komunikat="Szukam twarzy na zdjęciach…")
+            _ustaw(k, wszystkie=len(do_zrobienia), liczy_od=time.time(), komunikat="Szukam twarzy na zdjęciach…")
             silnik = None
             if do_zrobienia:
                 silnik = {"adaface": _SilnikAdaFace, "arcface": _SilnikArcFace}.get(wybrany, _Silnik)(model)
@@ -886,6 +886,18 @@ def _zapamietaj_pare(db, o1: int, o2: int) -> None:
 
 
 # --- dane dla widoku „Osoby” --------------------------------------------------------------------------------
+def postep(galeria) -> dict:
+    """Sam postęp przeglądania — bez listy tysięcy osób."""
+    db = galeria._db()
+    try:
+        przygotuj(db)
+        w, arg = galeria._warunek()
+        zdjec = db.execute(f"SELECT COUNT(*) FROM pliki WHERE rodzaj='zdjecie' {w}", arg).fetchone()[0]
+        return {"przejrzane": min(db.execute("SELECT COUNT(*) FROM g_twarze_pliki").fetchone()[0], zdjec), "zdjec": zdjec, "stan": stan(galeria.baza)}
+    finally:
+        db.close()
+
+
 def osoby(galeria, wszystkie: bool = False) -> dict:
     db = galeria._db()
     try:

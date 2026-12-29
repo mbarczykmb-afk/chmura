@@ -18,7 +18,7 @@ import shutil
 import sqlite3
 import time
 
-from . import dyski, planista, typy
+from . import dyski, planista
 from .skaner import Przerwano
 
 SCHEMAT = """
