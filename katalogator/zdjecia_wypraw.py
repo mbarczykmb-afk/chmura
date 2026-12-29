@@ -214,19 +214,28 @@ def _znak(plik: str) -> tuple:
 
 def wszystkie(stan) -> list[tuple]:
     """(data, ścieżka, lat, lon, baza, rowid) po kolei, bez powtórzeń tego samego zdjęcia (nazwa i data) i bez „Odłożonych”."""
+    from . import twarze
     b = bazy(stan)
-    znak = (str(stan.katalog), tuple((k, p, _znak(p)) for k, p in b))
+    zapis = (str(stan.katalog), tuple((k, p, _znak(p)) for k, p in b))
     with _blok:
-        if _indeks.get("znak") == znak:
+        # do tej samej bazy zapisują też twarze, autorzy i miniatury: sama data pliku nie znaczy, że zmieniły się zdjęcia
+        if _indeks.get("zapis") == zapis or _indeks.get("zapis", ("",))[0] == zapis[0] and time.time() - _indeks["czytane"] < 30 and any(twarze.stan(p).get("trwa") for _, p in b):
             return _indeks["lista"]
-        korzenie = [os.path.normcase(str(k)).rstrip("\\/") + os.sep for k in stan.podroze_korzenie()]
-        wynik, byly, kopie, dobre = [], {}, {}, set()
+        dane, odciski = [], []
         for k, plik in b:
             db = skaner.otworz_baze(plik)
             try:
-                wiersze = db.execute("SELECT rowid, sciezka, data, lat, lon, rozmiar, coalesce(aparat, '') FROM pliki WHERE rodzaj='zdjecie' AND data IS NOT NULL").fetchall()
+                dane.append((k, db.execute("SELECT rowid, sciezka, data, lat, lon, rozmiar, coalesce(aparat, '') FROM pliki WHERE rodzaj='zdjecie' AND data IS NOT NULL ORDER BY rowid").fetchall()))
             finally:
                 db.close()
+            odciski.append((k, plik, len(dane[-1][1]), hash(tuple(dane[-1][1]))))
+        korzenie = [os.path.normcase(str(k)).rstrip("\\/") + os.sep for k in stan.podroze_korzenie()]
+        znak = (str(stan.katalog), tuple(odciski), tuple(korzenie))
+        _indeks.update(zapis=zapis, czytane=time.time())
+        if _indeks.get("znak") == znak:
+            return _indeks["lista"]
+        wynik, byly, kopie, dobre = [], {}, {}, set()
+        for k, wiersze in dane:
             for rid, sc, data, lat, lon, rozmiar, aparat in wiersze:
                 czesci = re.split(r"[\\/]", sc)
                 klucz = _klucz(sc, data)

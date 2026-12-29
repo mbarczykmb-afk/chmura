@@ -347,6 +347,10 @@ class Stan:
     def twarze_po_starcie(self) -> None:
         """Osoby w Przeglądarce: po aktualizacji sposobu rozpoznawania (albo po przerwanym przeglądaniu) dokończ samo, w tle."""
         time.sleep(90)
+        for _ in range(60):   # najpierw okno i Podróże: oba czytają te same dyski
+            if zdjecia_wypraw.stan_sprawdzania() != "trwa":
+                break
+            time.sleep(10)
         try:
             g = self.przegladarka.galeria
             if twarze.dostepne() is None and twarze.do_odswiezenia(g):
@@ -1651,7 +1655,10 @@ class Stan:
             w += [f"Podsumowania: {'liczę' if self._licze_podsumowania.locked() else 'gotowe'} · "
                   f"przeglądarka: {'skanuje' if self.przegladarka.stan.get('trwa') else 'spokój'}",
                   f"Program działa od {round((time.time() - START) / 60, 1)} min · pliki wypraw: {zdjecia_wypraw.stan_sprawdzania()} · "
-                  f"autorzy zdjęć: {'liczę' if autorzy._stan['trwa'] else 'gotowe'} · wyprawy: {'sprawdzam' if self._samo.locked() else 'spokój'}", ""]
+                  f"autorzy zdjęć: {'liczę' if autorzy._stan['trwa'] else 'gotowe'} · wyprawy: {'sprawdzam' if self._samo.locked() else 'spokój'}"]
+            t = twarze.stan(self.przegladarka.galeria.baza)
+            w += [f"Osoby (silnik {twarze.SILNIK}, model {'pobrany' if twarze.model_pobrany() else 'niepobrany'}): {'TRWA · ' if t.get('trwa') else ''}{t.get('komunikat') or 'spokój'} "
+                  f"{t.get('zrobione') or 0} z {t.get('wszystkie') or 0} zdjęć, twarzy {t.get('twarzy') or 0} {t.get('blad') or ''}".rstrip(), ""]
             st = self.stan()
             w.append("=== Stan ===")
             for k in ("skan", "dup"):  # „trwa” — żeby „Folder 2 z 2” nie wyglądał na zawieszony stan

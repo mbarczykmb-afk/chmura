@@ -530,3 +530,32 @@ def test_raport_mowi_czy_praca_w_tle_sie_skonczyla(tmp_path):
         assert "Program działa od" in t and "pliki wypraw:" in t
     finally:
         srv.server_close()
+
+
+def test_zapis_twarzy_nie_buduje_listy_zdjec_od_nowa(tmp_path, monkeypatch):
+    """Raport z 1.74.0: przegląd twarzy zapisuje do tej samej bazy po każdym zdjęciu, a Podróże brały to za zmianę zdjęć."""
+    import os
+    from types import SimpleNamespace
+
+    from katalogator import twarze
+    baza = tmp_path / "p.db"
+    db = twarze.otworz_baze(baza)
+    db.execute("INSERT INTO pliki (korzen, wzgledna, rozmiar, mtime, rozszerzenie, skan, sciezka, rodzaj, data) VALUES ('b', '', 1, 1, '.jpg', 1, ?, 'zdjecie', '2026-10-05 10:00:00')", (str(tmp_path / "a.jpg"),))
+    db.commit()
+    s = SimpleNamespace(katalog=tmp_path, przegladarka=SimpleNamespace(baza=baza), projekty=SimpleNamespace(skrot=lambda: []), podroze_korzenie=lambda: [str(tmp_path)])
+    zdjecia_wypraw._indeks.clear()
+    przebiegi = []
+    monkeypatch.setattr(zdjecia_wypraw, "_sprawdz_pliki", lambda *a: przebiegi.append(1))
+    pierwsza = zdjecia_wypraw.wszystkie(s)
+    assert len(pierwsza) == 1
+    db.execute("INSERT INTO g_twarze_pliki VALUES ('a', 1, 0)"); db.commit()
+    os.utime(baza, (1, 1))
+    assert zdjecia_wypraw.wszystkie(s) is pierwsza
+    db.execute("INSERT INTO pliki (korzen, wzgledna, rozmiar, mtime, rozszerzenie, skan, sciezka, rodzaj, data) VALUES ('b', '', 1, 1, '.jpg', 1, ?, 'zdjecie', '2026-10-06 10:00:00')", (str(tmp_path / "b.jpg"),)); db.commit()
+    os.utime(baza, (2, 2))
+    monkeypatch.setattr(twarze, "stan", lambda b: {"trwa": True})
+    assert zdjecia_wypraw.wszystkie(s) is pierwsza            # w trakcie przeglądu twarzy bazę czytamy najwyżej co 30 s
+    monkeypatch.setattr(twarze, "stan", lambda b: {"trwa": False})
+    assert len(zdjecia_wypraw.wszystkie(s)) == 2              # prawdziwa zmiana zdjęć: nowa lista
+    db.close()
+    zdjecia_wypraw._indeks.clear()

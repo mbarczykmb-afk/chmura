@@ -62,9 +62,10 @@ def _z(d0, dni, c, n=6):
 
 
 def test_wyprawy_same_po_dograniu(tmp_path):
-    dom = [z for i in range(40) for z in _z(datetime.now() - timedelta(days=100 + i * 3), 1, (52.2, 21.0), 1)]
-    kon = datetime.now() - timedelta(days=30)
-    zdj = dom + _z(kon, 3, (32.65, -16.9)) + _z(datetime.now() - timedelta(days=1), 2, (39.55, 2.7))
+    teraz = datetime.now().replace(hour=8, minute=0)   # wieczorem zdjęcia przechodziłyby na następny dzień
+    dom = [z for i in range(40) for z in _z(teraz - timedelta(days=100 + i * 3), 1, (52.2, 21.0), 1)]
+    kon = teraz - timedelta(days=30)
+    zdj = dom + _z(kon, 3, (32.65, -16.9)) + _z(teraz - timedelta(days=1), 2, (39.55, 2.7))
     assert wyprawy.dodaj_samo(tmp_path, zdj) == 1                       # Majorka jeszcze trwa
     f = podroze.folder_danych(tmp_path) / "sample-trips.json"
     t = json.loads(f.read_text(encoding="utf-8"))["trips"]
