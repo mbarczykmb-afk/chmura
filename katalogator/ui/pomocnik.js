@@ -29,8 +29,8 @@ to samo miejsce w różnym czasie).</p>
   <li><b>📍 Miejsce</b> — kliknij na mapie albo wybierz z „Znanych miejsc”. <b>📅 Data</b> — gdy aparat miał zły zegar.</li>
   <li><b>Typ: 📷 Zdjęcie / 📄 Dokument</b> — w uporządkowanej bibliotece plik od razu przenosi się do właściwego folderu.</li>
   <li><b>✏ Edycja</b> (przełącznik na pasku) — obrót, kadrowanie, kolory; zapis jako kopia albo w miejsce oryginału.</li>
-  <li><b>👤 Osoby</b> — twarze pogrupowane w osoby; imię nadajesz klikając podpis. Dokładniejszy silnik rozpoznawania
-  (InsightFace, jak w Immich) włączysz w zakładce <b>Ustawienia → Przeglądarka → Osoby</b> — imiona zostają.</li>
+  <li><b>👤 Osoby</b> — twarze pogrupowane w osoby; imię nadajesz klikając podpis. Gdy program nie jest pewien,
+  pyta u góry „Czy to ta sama osoba?”. Silnik rozpoznawania zmienisz w <b>Ustawienia → Przeglądarka → Osoby</b>, imiona zostają.</li>
   <li><b>Wyszukiwarka</b> rozumie miejscowości, kraje, lata, miesiące, imiona osób i fragmenty nazw — a także
   <b>tekst z dokumentów</b> (np. „faktura”, „PESEL”), jeśli zdjęcie było analizowane w Porządkowaniu lub Sprzątaniu.</li>
 </ul>

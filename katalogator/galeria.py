@@ -2048,7 +2048,7 @@ def obsluz_api(g: Galeria, sciezka: str, q: dict, okno: bool = False):
     if sciezka in ("/api/g/osoby", "/api/g/twarz", "/api/g/twarze-pliku", "/api/g/osoba"):
         from . import twarze
         if sciezka == "/api/g/osoby":
-            return twarze.osoby(g, bool(q.get("wszystkie"))), None
+            return {**twarze.osoby(g, bool(q.get("wszystkie"))), "pary": twarze.propozycje(g)}, None
         if sciezka == "/api/g/twarz":
             return twarze.miniatura_twarzy(g, i("id")), "image/jpeg"
         if sciezka == "/api/g/twarze-pliku":
@@ -2209,6 +2209,8 @@ def obsluz_post(g: Galeria, sciezka: str, dane: dict) -> dict | None:
             return twarze.nazwij(g, o, str(dane.get("nazwa", "")))
         if sciezka == "/api/g/osoba/polacz":
             return twarze.polacz(g, ids)
+        if sciezka == "/api/g/osoba/para":   # „Czy to ta sama osoba?”
+            return twarze.zdecyduj(g, int(dane.get("a") or 0), int(dane.get("b") or 0), bool(dane.get("tak")))
         if sciezka == "/api/g/osoba/ukryj":
             return twarze.ukryj(g, o, bool(dane.get("tak", True)))
         if sciezka == "/api/g/twarz/odlacz":

@@ -17,7 +17,8 @@ def _wektor(baza, szum=0.0, ziarno=0):
     return (v / np.linalg.norm(v)).astype(np.float32).tobytes()
 
 
-def test_grupowanie_laczy_podobne_i_rozdziela_rozne(tmp_path):
+def test_grupowanie_laczy_podobne_i_rozdziela_rozne(tmp_path, monkeypatch):
+    monkeypatch.setattr(twarze, "SILNIK", "sface")
     db = twarze.otworz_baze(tmp_path / "k.db")
     r = np.random.default_rng(1)
     a, b = r.normal(size=128), r.normal(size=128)
@@ -47,6 +48,7 @@ ZDJECIA = [Path(os.environ.get("KATALOGATOR_TWARZE", "/tmp/claude-0")) / n for n
 def test_wykrywanie_osoby_nazwa_szukanie(tmp_path, monkeypatch):
     from PIL import Image
     monkeypatch.setattr(twarze, "KATALOG_MODELI", MODELE)
+    monkeypatch.setattr(twarze, "SILNIK", "sface")
     k = tmp_path / "zdj"
     k.mkdir()
     shutil.copy(ZDJECIA[0], k / "lena1.jpg")
@@ -119,3 +121,90 @@ def test_pobieranie_modeli_buffalo_sprawdza_sumy(tmp_path, monkeypatch):
                                                  (("det_10g.onnx", b"wykrywanie"), ("w600k_r50.onnx", b"rozpoznawanie"))})
     kat = twarze.pobierz_buffalo()
     assert twarze.model_pobrany("arcface") and sorted(p.name for p in kat.iterdir()) == ["det_10g.onnx", "w600k_r50.onnx"]
+
+
+# --- 1.74: łączenie rozbitych osób -------------------------------------------------------------------------------
+def _jedn(v):
+    return (v / np.linalg.norm(v)).astype(np.float32)
+
+
+def _osoba(r, baza, ile, szum):
+    return [_jedn(baza + szum * _jedn(r.normal(size=512))) for _ in range(ile)]
+
+
+def _wstaw(db, zdj, wek, **pola):
+    k = ["sciezka", "wektor", "wynik", *pola]
+    return db.execute(f"INSERT INTO g_twarze ({','.join(k)}) VALUES ({','.join('?' * len(k))})",
+                      (zdj, wek.tobytes(), 0.9, *pola.values())).lastrowid
+
+
+def test_ta_sama_osoba_rozbita_na_grupy_laczy_sie(tmp_path, monkeypatch):
+    """Zgłoszenie: jedna osoba w czterech grupach. Podział nie zależy od kolejności i zachowuje imiona."""
+    monkeypatch.setattr(twarze, "SILNIK", "adaface")
+    r = np.random.default_rng(5)
+    a, b, c = (_jedn(r.normal(size=512)) for _ in range(3))
+    db = twarze.otworz_baze(tmp_path / "k.db")
+    ids = {}
+    for o, naz in ((1, ""), (2, ""), (3, "Ola"), (4, "")):
+        db.execute("INSERT INTO g_osoby (id, nazwa) VALUES (?,?)", (o, naz))
+    for i, w in enumerate(_osoba(r, a, 30, 0.9)):       # jedna osoba, dziś rozbita na numery 1, 2, 4
+        ids[f"a{i}"] = _wstaw(db, f"a{i}.jpg", w, osoba=(1, 2, 4)[i % 3])
+    for i, w in enumerate(_osoba(r, b, 10, 0.9)):
+        ids[f"b{i}"] = _wstaw(db, f"b{i}.jpg", w, osoba=3 if i < 6 else None)
+    for i, w in enumerate(_osoba(r, c, 5, 0.9)):
+        _wstaw(db, f"c{i}.jpg", w)
+    odl = _wstaw(db, "a0.jpg", _jedn(a), reczna=1)       # „to nie ta osoba” zostaje bez osoby
+    twarze.uporzadkuj(db)
+    grupy = {}
+    for sc, o in db.execute("SELECT sciezka, osoba FROM g_twarze WHERE osoba IS NOT NULL"):
+        grupy.setdefault(o, set()).add(sc[0])
+    assert sorted("".join(sorted(g)) for g in grupy.values()) == ["a", "b", "c"]
+    assert grupy[3] == {"b"} and db.execute("SELECT nazwa FROM g_osoby WHERE id=3").fetchone()[0] == "Ola"
+    assert db.execute("SELECT osoba FROM g_twarze WHERE id=?", (odl,)).fetchone()[0] is None
+    assert db.execute("SELECT COUNT(*) FROM g_osoby").fetchone()[0] == 3   # puste osoby bez imienia znikają
+
+
+def test_razem_na_zdjeciach_to_dwie_osoby_a_decyzje_zostaja(tmp_path, monkeypatch):
+    monkeypatch.setattr(twarze, "SILNIK", "adaface")
+    r = np.random.default_rng(6)
+    a = _jedn(r.normal(size=512))
+    blizniak = _jedn(a + 0.5 * _jedn(r.normal(size=512)))
+    pozniej = _jedn(0.36 * a + 0.9 * _jedn(r.normal(size=512)))   # ta sama osoba po latach: podobna, ale nie dość pewnie
+    plik = tmp_path / "k.db"
+    db = twarze.otworz_baze(plik)
+    for i, (x, y) in enumerate(zip(_osoba(r, a, 12, 0.6), _osoba(r, blizniak, 12, 0.6))):
+        _wstaw(db, f"wspolne{i}.jpg", x); _wstaw(db, f"wspolne{i}.jpg", y)
+    for i, x in enumerate(_osoba(r, pozniej, 12, 0.6)):
+        _wstaw(db, f"pozniej{i}.jpg", x)
+    twarze.uporzadkuj(db)
+    assert db.execute("SELECT COUNT(DISTINCT osoba) FROM g_twarze").fetchone()[0] == 3
+    db.close()
+    g = galeria.Galeria(plik)
+    p = twarze.propozycje(g)
+    assert p and all(len(x["osoby"]) == 2 for x in p)      # program pyta, zamiast zgadywać
+    assert twarze.zdecyduj(g, p[0]["a"], p[0]["b"], True).get("ok")
+    for x in twarze.propozycje(g):
+        twarze.zdecyduj(g, x["a"], x["b"], False)
+    assert twarze.propozycje(g) == []
+    db = twarze.otworz_baze(plik)
+    twarze.uporzadkuj(db)                                   # nowy podział pamięta odpowiedzi
+    assert db.execute("SELECT COUNT(DISTINCT osoba) FROM g_twarze").fetchone()[0] == 2
+    db.close()
+    assert twarze.propozycje(g) == []
+
+
+def test_przyspieszenie_modelu_zmienia_tylko_znikome_wagi(tmp_path):
+    def pole(nr, dane):
+        n, dl = len(dane), b""
+        while True:
+            dl += bytes([(n & 127) | (128 if n > 127 else 0)]); n >>= 7
+            if not n:
+                return bytes([nr << 3 | 2]) + dl + dane
+    wagi = np.array([1.5, 1e-39, -3e-20, -0.25] * 50, np.float32)
+    tensor = lambda typ, w: pole(5, bytes([2 << 3, typ]) + pole(9, w.tobytes()))  # noqa: E731
+    calk = np.arange(9, dtype=np.int64)
+    plik = tmp_path / "m.onnx"
+    plik.write_bytes(bytes([1 << 3, 7]) + pole(7, pole(2, b"graf") + tensor(1, wagi) + tensor(7, calk)))
+    w = twarze._model_szybki(plik)
+    oczek = np.where(np.abs(wagi) < 1e-15, 0, wagi).astype(np.float32)
+    assert len(w) == plik.stat().st_size and oczek.tobytes() in w and calk.tobytes() in w and b"graf" in w

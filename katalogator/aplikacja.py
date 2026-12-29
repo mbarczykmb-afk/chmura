@@ -66,7 +66,8 @@ class Stan:
         twarze.KATALOG_MODELI = Path(katalog) / "modele"  # model rozpoznawania twarzy (pobierany raz)
         bez_gps.KATALOG = Path(katalog)  # 📍 zdjęcia bez GPS: ślady, oś czasu Podróży, model GeoCLIP
         tresc.KATALOG_MODELI = Path(katalog) / "modele"  # 🧠 wyszukiwanie po treści (CLIP)
-        twarze.SILNIK = aktualizacje._ustawienia(katalog).get("twarze_silnik") or "sface"
+        ust_t = aktualizacje._ustawienia(katalog)   # wybór sprzed 1.74 dotyczył starszych silników → najdokładniejszy
+        twarze.SILNIK = (ust_t.get("twarze_wersja") and ust_t.get("twarze_silnik")) or "adaface"
         dodatki.KATALOG = odzyskane.KATALOG = Path(katalog)
         autorzy.STAN = self
         self._podroze_blok = threading.Lock()
@@ -343,6 +344,16 @@ class Stan:
             slady.zloz(self.katalog)
         return {}
 
+    def twarze_po_starcie(self) -> None:
+        """Osoby w Przeglądarce: po aktualizacji sposobu rozpoznawania (albo po przerwanym przeglądaniu) dokończ samo, w tle."""
+        time.sleep(90)
+        try:
+            g = self.przegladarka.galeria
+            if twarze.dostepne() is None and twarze.do_odswiezenia(g):
+                twarze.start(g)
+        except Exception:  # noqa: BLE001 — to tylko udogodnienie
+            LOG.exception("Osoby: nie udało się wznowić")
+
     def twarze_silnik_info(self) -> dict:
         return {"silnik": twarze.SILNIK, "stan": twarze.stan(self.przegladarka.galeria.baza),
                 "silniki": [{"id": k, **v, "pobrany": twarze.model_pobrany(k)} for k, v in twarze.SILNIKI.items()]}
@@ -361,7 +372,7 @@ class Stan:
                 if not twarze.stan(g.baza).get("trwa"):
                     break
                 time.sleep(0.1)
-        aktualizacje.zapisz_ustawienia(self.katalog, twarze_silnik=silnik)
+        aktualizacje.zapisz_ustawienia(self.katalog, twarze_silnik=silnik, twarze_wersja=2)
         twarze.SILNIK = silnik
         db = g._db()
         try:  # Przeglądarka używała już Osób — od razu przechodzimy na nowy silnik
@@ -2734,6 +2745,7 @@ def main(otworz: bool = True) -> None:
     threading.Thread(target=pilnuj, daemon=True).start()
     stan.telefon_po_starcie()
     threading.Thread(target=stan.most_po_starcie, daemon=True).start()
+    threading.Thread(target=stan.twarze_po_starcie, daemon=True).start()
     stan.kopia_po_starcie()
     stan.sprawdzanie_po_starcie()
     if otworz:

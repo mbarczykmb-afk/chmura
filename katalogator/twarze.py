@@ -1,11 +1,11 @@
 """👤 Osoby: wykrywanie twarzy na zdjęciach i grupowanie ich w osoby — w całości na komputerze, bez chmury.
 
-Dwa silniki do wyboru (⚙ Ustawienia):
-• standardowy — wykrywanie YuNet (OpenCV, model 230 KB w programie), rozpoznawanie SFace (38 MB, pobierany raz
-  z oficjalnego repozytorium OpenCV);
-• dokładniejszy — InsightFace buffalo_l (jak w Immich): wykrywanie SCRFD-10G, rozpoznawanie ArcFace ResNet50
-  (ok. 190 MB, pobierany raz z wydania InsightFace na GitHubie). Lepiej znajduje małe i odwrócone twarze i pewniej
-  odróżnia osoby. Licencja modeli InsightFace: tylko użytek niekomercyjny (prywatne zdjęcia — tak).
+Trzy silniki do wyboru (⚙ Ustawienia):
+• najdokładniejszy (domyślny) — wykrywanie SCRFD-10G, rozpoznawanie AdaFace IR-101 (WebFace12M, IJB-C 97,66%;
+  265 MB, pobierany raz z wydania yakhyo/adaface-onnx na GitHubie);
+• dokładny — InsightFace buffalo_l (jak w Immich): SCRFD-10G + ArcFace ResNet50 (ok. 190 MB);
+• szybki — YuNet (w programie) + SFace (38 MB, z repozytorium OpenCV).
+Licencje modeli AdaFace i InsightFace: tylko użytek niekomercyjny (prywatne zdjęcia — tak).
 Zmiana silnika: zdjęcia są przeglądane ponownie (w tle, można przerwać), a nowa twarz przejmuje osobę (imię)
 od starej twarzy w tym samym miejscu zdjęcia — imiona i połączenia zostają. Dla każdej twarzy zapisujemy wektor cech
 i mały wycinek (miniaturę twarzy); twarze o podobnych wektorach łączymy w osoby. Imię nadajesz Ty —
@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import logging
 import os
 import threading
@@ -43,15 +44,21 @@ PEWNOSC = 0.86      # próg wykrywania YuNet
 PODOBNE = 0.40      # cosinus z średnią osoby: od tylu „to ta sama osoba” (SFace: 0.363 = ta sama tożsamość)
 
 URL_BUFFALO = "https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_l.zip"
+URL_ADAFACE = "https://github.com/yakhyo/adaface-onnx/releases/download/weights/"
+PLIKI_ADAFACE = {"det_10g.onnx": "5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91",
+                 "adaface_ir_101.onnx": "f2eb07d03de0af560a82e1214df799fec5e09375d43521e2868f9dc387e5a43e"}
 PLIKI_BUFFALO = {"det_10g.onnx": "5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91",
                  "w600k_r50.onnx": "4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43"}
 # dim — długość wektora cech (po niej poznajemy, którym silnikiem policzono twarz); podobne — próg jak PODOBNE
 # (ArcFace: jak w Immich, ostrożnie — rozdzieloną osobę łatwo połączyć, złączone różne osoby trudniej rozplątać)
-SILNIKI = {"sface": {"nazwa": "Standardowy (OpenCV YuNet + SFace)", "mb": 38, "dim": 128, "podobne": PODOBNE},
-           "arcface": {"nazwa": "Dokładniejszy (InsightFace buffalo_l: SCRFD + ArcFace)", "mb": 190, "dim": 512,
-                       "podobne": 0.5}}
-SILNIK = "sface"    # wybrany w ustawieniach programu — ustawia aplikacja
+# laczenie — od jakiego średniego podobieństwa dwie grupy to ta sama osoba (zmierzone: obce osoby 0,00 ± 0,06, ta sama 0,6 ± 0,12)
+SILNIKI = {"adaface": {"nazwa": "Najdokładniejszy (SCRFD + AdaFace IR-101)", "mb": 265, "dim": 512, "podobne": 0.45, "laczenie": 0.30},
+           "sface": {"nazwa": "Szybki (OpenCV YuNet + SFace)", "mb": 38, "dim": 128, "podobne": PODOBNE, "laczenie": 0.36, "wiek": 0.75},
+           "arcface": {"nazwa": "Dokładny (InsightFace buffalo_l: SCRFD + ArcFace)", "mb": 190, "dim": 512,
+                       "podobne": 0.5, "laczenie": 0.31}}
+SILNIK = "adaface"  # wybrany w ustawieniach programu — ustawia aplikacja
 PEWNOSC_SCRFD = 0.6
+WIEK = 0.60         # tyle podobieństwa uśrednionych twarzy (po co najmniej 8 zdjęć) łączy tę samą osobę z różnych lat
 _WZORZEC_ARCFACE = [[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366], [41.5493, 92.3655], [70.7299, 92.2041]]
 
 SCHEMAT = """
@@ -63,6 +70,7 @@ CREATE TABLE IF NOT EXISTS g_twarze (id INTEGER PRIMARY KEY AUTOINCREMENT, sciez
                                      osoba INTEGER, reczna INTEGER NOT NULL DEFAULT 0, miniatura BLOB);
 CREATE INDEX IF NOT EXISTS g_twarze_sciezka ON g_twarze(sciezka);
 CREATE INDEX IF NOT EXISTS g_twarze_osoba ON g_twarze(osoba);
+CREATE TABLE IF NOT EXISTS g_twarze_pary (a INTEGER NOT NULL, b INTEGER NOT NULL, ta_sama INTEGER NOT NULL, PRIMARY KEY (a, b));
 CREATE TABLE IF NOT EXISTS g_twarze_meta (klucz TEXT PRIMARY KEY, wartosc TEXT);
 """
 
@@ -75,7 +83,7 @@ def dostepne() -> str | None:
     try:
         import cv2  # noqa: F401
         import numpy  # noqa: F401
-        if SILNIK == "arcface":
+        if SILNIK != "sface":
             import onnxruntime  # noqa: F401
     except ImportError:
         return "Brak modułu OpenCV / ONNX Runtime — zainstaluj nową wersję Katalogatora."
@@ -87,6 +95,8 @@ def _katalog_modeli() -> Path:
 
 
 def model_pobrany(silnik: str | None = None) -> bool:
+    if (silnik or SILNIK) == "adaface":
+        return all((_katalog_modeli() / "adaface" / n).is_file() for n in PLIKI_ADAFACE)
     if (silnik or SILNIK) == "arcface":
         return all((_katalog_modeli() / "buffalo_l" / n).is_file() for n in PLIKI_BUFFALO)
     return _plik_modelu().is_file()
@@ -98,6 +108,79 @@ def _sha(sciezka: Path) -> str:
         for k in iter(lambda: f.read(1 << 20), b""):
             h.update(k)
     return h.hexdigest()
+
+
+def pobierz_adaface(postep=lambda *_: None) -> Path:
+    """Wykrywanie SCRFD i rozpoznawanie AdaFace IR-101 (265 MB, raz) — z wydania na GitHubie; sprawdzamy sumy SHA-256."""
+    kat = _katalog_modeli() / "adaface"
+    kat.mkdir(parents=True, exist_ok=True)
+    for nazwa, sha in PLIKI_ADAFACE.items():
+        cel, tmp = kat / nazwa, kat / (nazwa + ".pobieranie")
+        if cel.is_file():
+            continue
+        try:
+            with urllib.request.urlopen(URL_ADAFACE + nazwa, timeout=60) as r, open(tmp, "wb") as f:
+                razem, n = int(r.headers.get("Content-Length") or 0), 0
+                while k := r.read(1 << 20):
+                    f.write(k); n += len(k)
+                    postep(n, razem)
+            if _sha(tmp) != sha:
+                raise OSError(f"pobrany model {nazwa} ma złą sumę kontrolną")
+            os.replace(tmp, cel)
+        finally:
+            tmp.unlink(missing_ok=True)
+    return kat
+
+
+def _pola(b: memoryview, od: int, do: int):
+    """Pola komunikatu protobuf: (numer, początek, koniec) dla pól z zawartością, (numer, wartość, None) dla liczb."""
+    def liczba(i):
+        w = p = 0
+        while True:
+            x = b[i]; i += 1
+            w |= (x & 127) << p; p += 7
+            if x < 128:
+                return w, i
+    while od < do:
+        klucz, od = liczba(od)
+        typ = klucz & 7
+        if typ == 0:
+            w, od = liczba(od)
+            yield klucz >> 3, w, None
+        elif typ == 2:
+            n, od = liczba(od)
+            yield klucz >> 3, od, od + n
+            od += n
+        else:
+            od += 8 if typ == 1 else 4
+
+
+def _model_szybki(sciezka) -> bytes:
+    """Model ONNX z wyzerowanymi mikroskopijnymi wagami (poniżej 1e-15). Na wynik nie mają wpływu, a procesor liczy na nich
+    dziesiątki razy wolniej (liczby zdenormalizowane): AdaFace przyspiesza przez to ok. 7 razy, ArcFace 2 razy."""
+    import numpy as np
+    dane = bytearray(Path(sciezka).read_bytes())
+    b = memoryview(dane)
+    try:
+        for nr, p, k in _pola(b, 0, len(b)):
+            if nr != 7 or k is None:            # ModelProto.graph
+                continue
+            for nr2, p2, k2 in _pola(b, p, k):
+                if nr2 != 5 or k2 is None:      # GraphProto.initializer
+                    continue
+                typ, surowe = 0, None
+                for nr3, p3, k3 in _pola(b, p2, k2):
+                    if nr3 == 2 and k3 is None:
+                        typ = p3
+                    elif nr3 == 9 and k3 is not None:
+                        surowe = (p3, k3)
+                if typ == 1 and surowe:         # float32
+                    a = np.frombuffer(b[surowe[0]:surowe[1]], np.dtype("<f4"))
+                    a[np.abs(a) < 1e-15] = 0
+    except (IndexError, ValueError) as e:       # nieznany układ pliku: model działa, tylko wolniej
+        LOG.warning("model %s bez przyspieszenia: %s", sciezka, e)
+        return Path(sciezka).read_bytes()
+    return bytes(dane)
 
 
 def pobierz_buffalo(postep=lambda *_: None) -> Path:
@@ -186,9 +269,9 @@ class _Silnik:
         self.det = cv2.FaceDetectorYN.create(str(MODEL_WYKRYWANIA), "", (320, 320), PEWNOSC, 0.3, 50)
         self.rec = cv2.FaceRecognizerSF.create(str(model_rozp), "")
 
-    def twarze(self, sciezka: str) -> list[dict]:
+    def twarze(self, sciezka: str, obraz=None) -> list[dict]:
         import numpy as np
-        bgr, rgb = _obraz(sciezka)
+        bgr, rgb = obraz or _obraz(sciezka)
         h, w = bgr.shape[:2]
         self.det.setInputSize((w, h))
         _, wyn = self.det.detect(bgr)
@@ -211,6 +294,7 @@ class _Silnik:
 class _SilnikArcFace:
     """InsightFace buffalo_l przez ONNX Runtime: SCRFD (twarze + 5 punktów) → wyrównanie do 112×112 → ArcFace."""
     WEJSCIE = 640
+    PLIK, RGB = "w600k_r50.onnx", True
 
     def __init__(self, kat: Path):
         import cv2
@@ -218,8 +302,11 @@ class _SilnikArcFace:
         self.cv2 = cv2
         opcje = ort.SessionOptions()
         opcje.log_severity_level = 3
-        self.det = ort.InferenceSession(str(kat / "det_10g.onnx"), opcje, providers=["CPUExecutionProvider"])
-        self.rec = ort.InferenceSession(str(kat / "w600k_r50.onnx"), opcje, providers=["CPUExecutionProvider"])
+        # przegląd całej biblioteki trwa godzinami — zostawiamy część procesora, żeby dało się normalnie pracować
+        opcje.intra_op_num_threads = max(1, (os.cpu_count() or 2) // 2)
+        opcje.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        self.det = ort.InferenceSession(_model_szybki(kat / "det_10g.onnx"), opcje, providers=["CPUExecutionProvider"])
+        self.rec = ort.InferenceSession(_model_szybki(kat / self.PLIK), opcje, providers=["CPUExecutionProvider"])
         self._kotwice: dict = {}
 
     def _wykryj(self, bgr):
@@ -257,12 +344,12 @@ class _SilnikArcFace:
         m, _ = cv2.estimateAffinePartial2D(pkt.astype(np.float32), np.array(_WZORZEC_ARCFACE, np.float32),
                                            method=cv2.LMEDS)
         twarz = cv2.warpAffine(bgr, m, (112, 112), borderValue=0.0)
-        blob = cv2.dnn.blobFromImage(twarz, 1.0 / 127.5, (112, 112), (127.5, 127.5, 127.5), swapRB=True)
+        blob = cv2.dnn.blobFromImage(twarz, 1.0 / 127.5, (112, 112), (127.5, 127.5, 127.5), swapRB=self.RGB)
         v = self.rec.run(None, {self.rec.get_inputs()[0].name: blob})[0].flatten().astype(np.float32)
         return v / (np.linalg.norm(v) or 1.0)
 
-    def twarze(self, sciezka: str) -> list[dict]:
-        bgr, rgb = _obraz(sciezka)
+    def twarze(self, sciezka: str, obraz=None) -> list[dict]:
+        bgr, rgb = obraz or _obraz(sciezka)
         h, w = bgr.shape[:2]
         out = []
         for (x1, y1, x2, y2), wynik, pkt in self._wykryj(bgr):
@@ -276,6 +363,12 @@ class _SilnikArcFace:
             out.append({"x": x / w, "y": y / h, "w": fw / w, "h": fh / h, "wynik": wynik,
                         "wektor": self._cecha(bgr, pkt).tobytes(), "miniatura": buf.getvalue()})
         return out
+
+
+class _SilnikAdaFace(_SilnikArcFace):
+    """AdaFace IR-101 (WebFace12M): głębsza sieć uczona z uwzględnieniem jakości zdjęcia — lepsza dla twarzy małych, rozmytych
+    i ciemnych. To samo wykrywanie i wyrównanie co ArcFace, kolory w kolejności BGR."""
+    PLIK, RGB = "adaface_ir_101.onnx", False
 
 
 def _iou(a, b) -> float:
@@ -306,6 +399,8 @@ def _zapisz_twarze(db, sc: str, lista: list[dict], dim: int) -> None:
                                                            t["miniatura"], osoba, reczna)).lastrowid
         if stara is not None:
             db.execute("UPDATE g_osoby SET okladka=? WHERE okladka=?", (nowa, stara))
+            for k_ in ("a", "b"):   # Twoje „ta sama / różne osoby” przechodzi na nową twarz
+                db.execute(f"UPDATE OR IGNORE g_twarze_pary SET {k_}=? WHERE {k_}=?", (nowa, stara))
     if inne:
         db.execute(f"DELETE FROM g_twarze WHERE id IN ({','.join('?' * len(inne))})", [r["id"] for r in inne])
 
@@ -344,6 +439,47 @@ def _ustaw(k: str, **z) -> bool:
         return not s.get("przerwij")
 
 
+def _z_wyprzedzeniem(lista, watkow: int = 3):
+    """(ścieżka, mtime, obraz albo błąd): następne zdjęcia czytają się z dysku, gdy model liczy bieżące."""
+    from collections import deque
+    from concurrent.futures import ThreadPoolExecutor
+
+    def czytaj(sc):
+        try:
+            return _obraz(sc)
+        except Exception as e:  # noqa: BLE001
+            return e
+    with ThreadPoolExecutor(watkow, thread_name_prefix="twarze-czytanie") as pula:
+        kolejka, it = deque(), iter(lista)
+        try:
+            while True:
+                while len(kolejka) < watkow * 2 and (x := next(it, None)):
+                    kolejka.append((x[0], x[1], pula.submit(czytaj, x[0])))
+                if not kolejka:
+                    return
+                sc, mt, f = kolejka.popleft()
+                yield sc, mt, f.result()
+        finally:
+            for _, _, f in kolejka:
+                f.cancel()
+
+
+def do_odswiezenia(galeria) -> bool:
+    """Czy widok Osoby był używany i czeka go praca: nowy silnik, nowy sposób łączenia albo nieprzejrzane zdjęcia."""
+    db = galeria._db()
+    try:
+        przygotuj(db)
+        if not db.execute("SELECT 1 FROM g_twarze LIMIT 1").fetchone():
+            return False
+        meta = dict(db.execute("SELECT klucz, wartosc FROM g_twarze_meta").fetchall())
+        if (meta.get("silnik") or "sface") != SILNIK or meta.get("grupowanie") != f"{GRUPOWANIE}/{SILNIK}":
+            return True
+        w, arg = galeria._warunek()
+        return bool(db.execute(f"SELECT 1 FROM pliki WHERE rodzaj='zdjecie' {w} AND sciezka NOT IN (SELECT sciezka FROM g_twarze_pliki) LIMIT 1", arg).fetchone())
+    finally:
+        db.close()
+
+
 def _praca(galeria) -> None:
     k = str(galeria.baza)
     wybrany = SILNIK if SILNIK in SILNIKI else "sface"
@@ -352,16 +488,21 @@ def _praca(galeria) -> None:
         komunikat = (lambda n, r: _ustaw(k, komunikat=f"Pobieram model rozpoznawania twarzy (raz): "
                                                      f"{n // 1048576} z {max(1, r // 1048576)} MB"))
         try:
-            model = pobierz_buffalo(komunikat) if wybrany == "arcface" else pobierz_model(komunikat)
+            model = {"adaface": pobierz_adaface, "arcface": pobierz_buffalo}.get(wybrany, pobierz_model)(komunikat)
         except OSError as e:
             _ustaw(k, trwa=False, blad=f"Nie udało się pobrać modelu rozpoznawania twarzy ({e}). "
                                        "Sprawdź internet i spróbuj ponownie — potrzebny tylko raz.")
             return
-        silnik = _SilnikArcFace(model) if wybrany == "arcface" else _Silnik(model)
         db = galeria._db()
         try:
             przygotuj(db)
-            poprzedni = (db.execute("SELECT wartosc FROM g_twarze_meta WHERE klucz='silnik'").fetchone() or ["sface"])[0]
+            meta = dict(db.execute("SELECT klucz, wartosc FROM g_twarze_meta").fetchall())
+            poprzedni = meta.get("silnik") or "sface"
+            # nowy sposób łączenia działa od razu na twarzach, które już są — zanim nowy silnik przejrzy wszystkie zdjęcia
+            if meta.get("grupowanie") != f"{GRUPOWANIE}/{poprzedni}" and poprzedni in SILNIKI:
+                _ustaw(k, komunikat="Łączę rozdzielone osoby…")
+                w = uporzadkuj(db, lambda s: _ustaw(k, komunikat=s), poprzedni)
+                LOG.info("Osoby: nowy podział (%s): %s", poprzedni, w)
             if poprzedni != wybrany:  # zmiana silnika: wszystkie zdjęcia od nowa (imiona przechodzą na nowe twarze)
                 db.execute("DELETE FROM g_twarze_pliki")
                 db.execute("INSERT OR REPLACE INTO g_twarze_meta VALUES ('silnik', ?)", (wybrany,))
@@ -372,10 +513,15 @@ def _praca(galeria) -> None:
                 f"SELECT sciezka, mtime FROM pliki WHERE rodzaj='zdjecie' {w} ORDER BY data DESC", arg)
                 if znane.get(r[0]) is None or abs((znane.get(r[0]) or 0) - (r[1] or 0)) > 1]
             _ustaw(k, wszystkie=len(do_zrobienia), komunikat="Szukam twarzy na zdjęciach…")
+            silnik = None
+            if do_zrobienia:
+                silnik = {"adaface": _SilnikAdaFace, "arcface": _SilnikArcFace}.get(wybrany, _Silnik)(model)
             twarzy, ostatni_zapis = 0, time.time()
-            for i, (sc, mt) in enumerate(do_zrobienia, 1):
+            for i, (sc, mt, obraz) in enumerate(_z_wyprzedzeniem(do_zrobienia), 1):
                 try:
-                    lista = silnik.twarze(sc)
+                    if isinstance(obraz, Exception):
+                        raise obraz
+                    lista = silnik.twarze(sc, obraz)
                 except Exception as e:  # noqa: BLE001 — uszkodzony / nieobsługiwany plik: pomijamy
                     LOG.debug("twarze: %s — %s", sc, e)
                     lista = []
@@ -384,8 +530,8 @@ def _praca(galeria) -> None:
                 twarzy += len(lista)
                 # zapis od razu: transakcja nie wisi otwarta, gdy czytamy kolejne zdjęcie z NAS-a („database is locked”)
                 db.commit()
-                # grupowanie wczytuje wszystkie wektory — rzadko (co 300 zdjęć / minutę), a nie co 3 s
-                if i % 300 == 0 or time.time() - ostatni_zapis > 60 or i == len(do_zrobienia):
+                # grupowanie wczytuje wszystkie wektory — rzadko, a nie co 3 s
+                if time.time() - ostatni_zapis > (60 if i < 3000 else 300):
                     grupuj(db)
                     db.commit(); ostatni_zapis = time.time()
                 if not _ustaw(k, zrobione=i, twarzy=twarzy):
@@ -394,6 +540,9 @@ def _praca(galeria) -> None:
                     return
             db.commit()
             grupuj(db)
+            if twarzy or not do_zrobienia and meta.get("grupowanie") != f"{GRUPOWANIE}/{wybrany}":
+                _ustaw(k, komunikat="Łączę twarze w osoby…")
+                LOG.info("Osoby: podział (%s): %s", wybrany, uporzadkuj(db, lambda s: _ustaw(k, komunikat=s)))
             _ustaw(k, trwa=False, komunikat=f"Gotowe — przejrzano {len(do_zrobienia)} zdjęć, nowych twarzy: {twarzy}.")
         finally:
             db.close()
@@ -403,8 +552,8 @@ def _praca(galeria) -> None:
 
 
 def grupuj(db) -> int:
-    """Twarze bez osoby → do najbardziej podobnej osoby (średni wektor) albo nowa osoba. Zwraca liczbę przypisanych.
-    Twarze odłączone ręcznie (reczna=1, osoba NULL) zostają bez osoby."""
+    """Szybko, w trakcie przeglądania zdjęć: twarze bez osoby → do najbardziej podobnej osoby (średni wektor) albo nowa osoba.
+    Ostateczny podział robi na koniec `uporzadkuj`. Twarze odłączone ręcznie (reczna=1, osoba NULL) zostają bez osoby."""
     import numpy as np
     sil = SILNIKI.get(SILNIK, SILNIKI["sface"])
     dim, prog = sil["dim"], sil["podobne"]
@@ -418,26 +567,322 @@ def grupuj(db) -> int:
         s = srodki.setdefault(o, [np.zeros(dim, np.float32), 0])
         s[0] += np.frombuffer(v, np.float32); s[1] += 1
     ids = list(srodki)
-    macierz = np.array([srodki[o][0] / (np.linalg.norm(srodki[o][0]) or 1) for o in ids], np.float32).reshape(-1, dim)
+    # miejsce na nowe osoby od razu — dokładanie po jednym wierszu kopiowało całą macierz za każdym razem
+    macierz = np.zeros((len(ids) + len(nowe), dim), np.float32)
+    for i, o in enumerate(ids):
+        macierz[i] = srodki[o][0] / (np.linalg.norm(srodki[o][0]) or 1)
     for tid, v in nowe:
         wek = np.frombuffer(v, np.float32)
-        o = None
-        if len(ids):
-            pod = macierz @ wek
+        j = -1
+        if ids:
+            pod = macierz[:len(ids)] @ wek
             j = int(pod.argmax())
-            if pod[j] >= prog:
-                o = ids[j]
-        if o is None:
+            if pod[j] < prog:
+                j = -1
+        if j < 0:
             o = db.execute("INSERT INTO g_osoby (nazwa) VALUES ('')").lastrowid
             srodki[o] = [np.zeros(dim, np.float32), 0]
-            ids.append(o)
-            macierz = np.vstack([macierz, np.zeros((1, dim), np.float32)])
-        s = srodki[o]
+            j = len(ids); ids.append(o)
+        s = srodki[ids[j]]
         s[0] += wek; s[1] += 1
-        macierz[ids.index(o)] = s[0] / (np.linalg.norm(s[0]) or 1)
-        db.execute("UPDATE g_twarze SET osoba=? WHERE id=?", (o, tid))
+        macierz[j] = s[0] / (np.linalg.norm(s[0]) or 1)
+        db.execute("UPDATE g_twarze SET osoba=? WHERE id=?", (ids[j], tid))
     db.commit()
     return len(nowe)
+
+
+def polacz_grupy(wektory, grupa, prog: float, imiona=None, zdjecia=None, rozne=(), kawalek: int = 10000, wiek: float = WIEK):
+    """Łączy twarze w osoby metodą średnich połączeń (UPGMA): podobieństwo dwóch grup to średnia z podobieństw wszystkich par
+    twarzy. Średnia z wielu par mało się myli — obce osoby wychodzą blisko zera, a ta sama osoba sprzed lat wyraźnie wyżej.
+    W każdej rundzie scalamy grupy, które są dla siebie nawzajem najbliższe; wynik nie zależy od kolejności zdjęć.
+
+    wektory — n×dim, znormalizowane; grupa — początkowe numery grup (0…); imiona — {grupa: osoba}: grup z różnymi imionami
+    nie łączymy; zdjecia — numer zdjęcia każdej twarzy: kto stale jest obok kogoś na zdjęciach, jest kimś innym;
+    rozne — pary twarzy, o których powiedziałeś „to różne osoby”. Zwraca numer grupy każdej twarzy."""
+    import numpy as np
+    wektory, grupa = np.asarray(wektory, np.float32), np.asarray(grupa, np.int64)
+    if not len(grupa):
+        return grupa
+    imiona, m = dict(imiona or {}), int(grupa.max()) + 1
+    kol = np.argsort(grupa, kind="stable")
+    g_, gdzie = np.unique(grupa[kol], return_index=True)
+    srednie = np.zeros((m, wektory.shape[1]), np.float32)
+    srednie[g_] = np.add.reduceat(wektory[kol], gdzie, axis=0)
+    licz = np.maximum(np.bincount(grupa, minlength=m), 1).astype(np.float32)
+    srednie /= licz[:, None]
+    rodzic, zywe = np.arange(m), np.zeros(m, bool)
+    zywe[g_] = True
+    zdj: dict[int, set] = {}
+    if zdjecia is not None:
+        for x, z in zip(grupa.tolist(), np.asarray(zdjecia).tolist()):
+            zdj.setdefault(x, set()).add(z)
+    zakaz: dict[int, set] = {}
+
+    def zabron(a: int, b: int) -> None:
+        zakaz.setdefault(a, set()).add(b); zakaz.setdefault(b, set()).add(a)
+    for a, b in rozne:
+        if grupa[a] != grupa[b]:
+            zabron(int(grupa[a]), int(grupa[b]))
+
+    def wolno(a: int, b: int) -> bool:
+        if imiona.get(a) and imiona.get(b) and imiona[a] != imiona[b]:
+            return False
+        za, zb = zdj.get(a, ()), zdj.get(b, ())
+        razem = len(za & zb) if za and zb else 0   # odbicie w lustrze albo kolaż to pojedyncze zdjęcia, nie reguła
+        return not razem or (min(len(za), len(zb)) > 1 and razem <= 0.02 * min(len(za), len(zb)))
+
+    def scal(a: int, b: int) -> int:
+        if licz[a] < licz[b]:
+            a, b = b, a
+        srednie[a] = (srednie[a] * licz[a] + srednie[b] * licz[b]) / (licz[a] + licz[b])
+        licz[a] += licz[b]; zywe[b] = False; rodzic[b] = a
+        if b in zdj:
+            zdj.setdefault(a, set()).update(zdj.pop(b))
+        if imiona.get(b):
+            imiona[a] = imiona.pop(b)
+        for c in zakaz.pop(b, ()):
+            zakaz[c].discard(b); zabron(a, c)
+        return a
+
+    naj, pod = np.full(m, -1, np.int64), np.full(m, -1.0, np.float32)
+    poz = np.full(m, -1, np.int64)
+
+    def lacz(czynne, prog_: float) -> None:
+        """Łączy grupy z `czynne`, dopóki podobieństwo ≥ prog_. Najbliższych liczymy od nowa tylko tam, gdzie coś się zmieniło;
+        grupa bez nikogo ≥ prog_ odpada na dobre (przy średnich połączeniach podobieństwo już nie urośnie)."""
+        brudne = czynne
+        while len(czynne) > 1 and len(brudne):
+            M = srednie[czynne]
+            poz[czynne] = np.arange(len(czynne))
+            for p in range(0, len(brudne), 1024):
+                kto = brudne[p:p + 1024]
+                s = srednie[kto] @ M.T
+                s[np.arange(len(kto)), poz[kto]] = -1
+                if zakaz:
+                    for w_, x in enumerate(kto.tolist()):
+                        z = [poz[c] for c in zakaz.get(x, ()) if poz[c] >= 0]
+                        if z:
+                            s[w_, z] = -1
+                j = s.argmax(1)
+                naj[kto], pod[kto] = czynne[j], s[np.arange(len(kto)), j]
+            poz[czynne] = -1
+            czynne = czynne[pod[czynne] >= prog_]
+            if len(czynne) < 2:
+                return
+            para = czynne[(naj[naj[czynne]] == czynne) & (czynne < naj[czynne])]
+            if not len(para):   # remisy zaokrągleń (identyczne zdjęcia): bierzemy najlepszą parę wprost
+                para = czynne[[int(pod[czynne].argmax())]]
+            zmienione = np.zeros(m, bool)
+            pary = [(x, int(naj[x])) for x in para.tolist()]
+            # duża grupa wchłania w jednej rundzie wszystkie małe, dla których jest najbliższa (jej średnia prawie się nie zmienia);
+            # po jednej na rundę osoba z tysiącami zdjęć wymagałaby tysięcy rund
+            cel = naj[czynne]
+            male = czynne[(licz[cel] >= 25) & (licz[czynne] <= 0.04 * licz[cel])]
+            zapas = {int(x): 0.2 * float(licz[x]) for x in np.unique(naj[male])}
+            juz = set(para.tolist()) | set(naj[para].tolist())
+            for x in male[np.argsort(-pod[male])].tolist():
+                c = int(naj[x])
+                if x not in juz and zapas[c] >= licz[x]:
+                    zapas[c] -= float(licz[x]); pary.append((x, c))
+            for a, b in pary:
+                while not zywe[b]:   # grupa docelowa mogła w tej rundzie wejść w większą
+                    b = int(rodzic[b])
+                if a == b:
+                    continue
+                if wolno(a, b):
+                    scal(a, b)
+                else:
+                    zabron(a, b)
+                zmienione[a] = zmienione[b] = True
+            czynne = czynne[zywe[czynne]]
+            brudne = czynne[zmienione[czynne] | zmienione[naj[czynne]]]
+
+    # najpierw w kawałkach (zdjęcia z jednego dnia leżą obok siebie) i tylko pewne pary: porównanie 200 tys. twarzy
+    # każdej z każdą trwałoby minuty
+    if m > kawalek:
+        for p in range(0, m, kawalek):
+            c = np.arange(p, min(m, p + kawalek))
+            lacz(c[zywe[c]], max(prog + 0.2, 0.55))
+    lacz(np.where(zywe)[0], prog)
+    # osoby z wieloma zdjęciami rozdzielone na okresy (inny wiek, broda, okulary): porównujemy ich uśrednione twarze —
+    # rozrzut jakości zdjęć już nie zaniża wyniku, a próg jest dużo powyżej podobieństwa rodzeństwa
+    while True:
+        duze = np.where(zywe & (licz >= 8))[0]
+        if not 1 < len(duze) <= 20000:
+            break
+        nr = srednie[duze] / (np.linalg.norm(srednie[duze], axis=1, keepdims=True) + 1e-9)
+        pary = []
+        for p in range(0, len(duze), 1024):
+            s = nr[p:p + 1024] @ nr.T
+            x, y = np.where(s >= wiek)
+            pary += [(-float(s[i, j]), int(duze[p + i]), int(duze[j])) for i, j in zip(x.tolist(), y.tolist()) if p + i < j]
+        uzyte: set[int] = set()
+        for _, a, b in sorted(pary):
+            if a not in uzyte and b not in uzyte and b not in zakaz.get(a, ()) and wolno(a, b):
+                uzyte |= {a, b}; scal(a, b)
+        if not uzyte:
+            break
+    while not (rodzic[rodzic] == rodzic).all():
+        rodzic = rodzic[rodzic]
+    return rodzic[grupa]
+
+
+GRUPOWANIE = "2"   # zmiana sposobu łączenia → przy najbliższym przeglądaniu podział powstaje od nowa
+
+
+def uporzadkuj(db, postep=lambda *_: None, silnik: str | None = None) -> dict:
+    """Pełny podział wszystkich twarzy na osoby, od nowa. Zostają: imiona, osoby ukryte, ręczne przypisania i odłączenia oraz
+    Twoje odpowiedzi „ta sama / różne osoby”. Osoby bez imienia powstają na nowo, więc te rozbite na kilka grup łączą się w jedną."""
+    from collections import Counter
+
+    import numpy as np
+    silnik = silnik or SILNIK
+    sil = SILNIKI.get(silnik, SILNIKI["sface"])
+    dim, prog = sil["dim"], sil["laczenie"]
+    ile = db.execute("SELECT COUNT(*) FROM g_twarze WHERE length(wektor)=?", (dim * 4,)).fetchone()[0]
+    if not ile:
+        return {"osob": 0, "twarzy": 0}
+    w = np.empty((ile, dim), np.float32)
+    ids, stare, reczne, zdj = np.empty(ile, np.int64), [], [], []
+    numer: dict[str, int] = {}
+    i = -1
+    for i, r in enumerate(db.execute("SELECT id, wektor, osoba, reczna, sciezka FROM g_twarze WHERE length(wektor)=? ORDER BY sciezka, id LIMIT ?",
+                                     (dim * 4, ile))):
+        w[i] = np.frombuffer(r[1], np.float32); ids[i] = r[0]; stare.append(r[2]); reczne.append(r[3])
+        zdj.append(numer.setdefault(r[4], len(numer)))
+    znane = {r[0] for r in db.execute("SELECT id FROM g_osoby WHERE nazwa != '' OR ukryta = 1")}
+    gdzie = {int(t): n for n, t in enumerate(ids)}
+    pary = [(gdzie[a], gdzie[b], t) for a, b, t in db.execute("SELECT a, b, ta_sama FROM g_twarze_pary") if a in gdzie and b in gdzie]
+    udzial = [n for n in range(ile) if not (reczne[n] and stare[n] is None)]   # „to nie ta osoba” → bez osoby, poza podziałem
+    if not udzial:
+        return {"osob": 0, "twarzy": 0}
+    # grupy startowe: twarze przypisane ręcznie i potwierdzone pary razem, każda inna osobno
+    r_ = list(range(ile))
+
+    def korzen(x: int) -> int:
+        while r_[x] != x:
+            r_[x] = r_[r_[x]]; x = r_[x]
+        return x
+    pierwsza: dict[int, int] = {}
+    for n in udzial:
+        if reczne[n]:
+            r_[korzen(n)] = korzen(pierwsza.setdefault(stare[n], n))
+    for a, b, t in pary:
+        if t:
+            r_[korzen(a)] = korzen(b)
+    nr: dict[int, int] = {}
+    start = [nr.setdefault(korzen(n), len(nr)) for n in udzial]
+    imie = {g_: stare[n] for n, g_ in zip(udzial, start) if reczne[n] and stare[n] in znane}
+    miejsce = {n: k for k, n in enumerate(udzial)}
+    postep(f"Łączę {ile} twarzy w osoby…")
+    wynik = polacz_grupy(w[udzial], start, prog, imie, [zdj[n] for n in udzial],
+                         [(miejsce[a], miejsce[b]) for a, b, t in pary if not t and a in miejsce and b in miejsce], wiek=sil.get("wiek", WIEK))
+    # imię dostaje grupa, w której twarze tej osoby są większością spośród podpisanych i stanowią zauważalną część całości
+    grupy: dict[int, list[int]] = {}
+    for n, g_ in zip(udzial, wynik.tolist()):
+        grupy.setdefault(g_, []).append(n)
+    zmiany, uzyte, osoby_grup = [], set(), {}
+    for g_, lista in sorted(grupy.items(), key=lambda x: -len(x[1])):
+        reka = Counter(stare[n] for n in lista if reczne[n] and stare[n] is not None)
+        c = Counter(stare[n] for n in lista if stare[n] in znane)
+        cel = reka.most_common(1)[0][0] if reka else None
+        if cel is None and c and c.most_common(1)[0][1] >= max(1, 0.2 * len(lista)):
+            cel = c.most_common(1)[0][0]
+        if cel is None:   # osoba bez imienia: najczęstszy dawny numer, jeśli wolny — otwarte widoki i okładki dalej pasują
+            for o, _ in Counter(stare[n] for n in lista if stare[n] is not None and stare[n] not in znane).most_common(3):
+                if o not in uzyte:
+                    cel = o; break
+        if cel is None:
+            cel = db.execute("INSERT INTO g_osoby (nazwa) VALUES ('')").lastrowid
+        uzyte.add(cel); osoby_grup[g_] = cel
+        zmiany += [(cel, int(ids[n])) for n in lista if not reczne[n] and stare[n] != cel]
+    db.executemany("UPDATE g_twarze SET osoba=? WHERE id=?", zmiany)
+    db.execute("DELETE FROM g_osoby WHERE nazwa='' AND ukryta=0 AND id NOT IN (SELECT osoba FROM g_twarze WHERE osoba IS NOT NULL)")
+    db.execute("UPDATE g_osoby SET okladka=NULL WHERE okladka IS NOT NULL AND okladka NOT IN (SELECT id FROM g_twarze WHERE osoba=g_osoby.id)")
+    db.execute("INSERT OR REPLACE INTO g_twarze_meta VALUES ('grupowanie', ?)", (f"{GRUPOWANIE}/{silnik}",))
+    db.execute("INSERT OR REPLACE INTO g_twarze_meta VALUES ('propozycje', ?)",
+               (json.dumps(_propozycje(w, ids, grupy, osoby_grup, zdj, [(a, b) for a, b, t in pary if not t], znane, prog)),))
+    db.commit()
+    return {"osob": len(grupy), "twarzy": len(udzial), "przeniesione": len(zmiany)}
+
+
+def _propozycje(w, ids, grupy, osoby_grup, zdj, rozne, znane, prog: float, ile: int = 80) -> list:
+    """Pary osób podobnych, ale za mało, żeby łączyć bez pytania (dziecko i ono samo kilka lat później, okulary, broda)."""
+    import numpy as np
+    lista = [g_ for g_, l in sorted(grupy.items(), key=lambda x: -len(x[1])) if len(l) >= 4][:3000]
+    if len(lista) < 2:
+        return []
+    sr = np.stack([w[grupy[g_]].mean(0) for g_ in lista])
+    # tu porównujemy same „twarze uśrednione”: rozrzut zdjęć wewnątrz osoby nie zaniża wyniku
+    nr = sr / np.linalg.norm(sr, axis=1, keepdims=True)
+    s, n = nr @ nr.T, np.array([len(grupy[g_]) for g_ in lista])
+    s[np.tril_indices(len(lista))] = -1
+    gdzie = {x: i for i, g_ in enumerate(lista) for x in grupy[g_]}
+    zakaz = {(min(gdzie[a], gdzie[b]), max(gdzie[a], gdzie[b])) for a, b in rozne if a in gdzie and b in gdzie}
+    x, y = np.where(s >= prog)
+    waga = s[x, y] * np.log1p(np.minimum(n[x], n[y]))   # najpierw te, które porządkują najwięcej zdjęć
+    out, zdjecia = [], {}
+    for k in np.argsort(-waga).tolist():
+        i, j = int(x[k]), int(y[k])
+        a, b = osoby_grup[lista[i]], osoby_grup[lista[j]]
+        if (i, j) in zakaz or a == b or (a in znane and b in znane):
+            continue
+        for q in (i, j):
+            if q not in zdjecia:
+                zdjecia[q] = {zdj[v] for v in grupy[lista[q]]}
+        if len(zdjecia[i] & zdjecia[j]) > 0.02 * min(n[i], n[j]):   # bywają razem na zdjęciach → dwie osoby
+            continue
+        naj = [int(ids[grupy[lista[q]][int((w[grupy[lista[q]]] @ nr[q]).argmax())]]) for q in (i, j)]  # najbardziej typowa twarz
+        out.append([naj[0], naj[1], round(float(s[i, j]), 3)])
+        if len(out) >= ile:
+            break
+    return out
+
+
+def propozycje(galeria, ile: int = 12) -> list[dict]:
+    """„Czy to ta sama osoba?” — pary do potwierdzenia, bez tych, o których już zdecydowano."""
+    db = galeria._db()
+    try:
+        przygotuj(db)
+        r = db.execute("SELECT wartosc FROM g_twarze_meta WHERE klucz='propozycje'").fetchone()
+        out, byly = [], set()
+        for a, b, pod in (json.loads(r[0]) if r else []):
+            o = {x[0]: x for x in db.execute("SELECT t.id, t.osoba, coalesce(o.nazwa, ''), o.ukryta FROM g_twarze t JOIN g_osoby o ON o.id=t.osoba WHERE t.id IN (?,?)", (a, b))}
+            if len(o) < 2 or o[a][1] == o[b][1] or (o[a][2] and o[b][2]) or o[a][3] or o[b][3]:
+                continue
+            para = tuple(sorted((o[a][1], o[b][1])))
+            if para in byly or db.execute("SELECT 1 FROM g_twarze_pary WHERE ta_sama=0 AND ((a=? AND b=?) OR (a=? AND b=?))", (a, b, b, a)).fetchone():
+                continue
+            byly.add(para)
+            out.append({"a": a, "b": b, "podobne": pod, "osoby": [{"id": o[x][1], "nazwa": o[x][2], "n": db.execute(
+                "SELECT COUNT(DISTINCT sciezka) FROM g_twarze WHERE osoba=?", (o[x][1],)).fetchone()[0]} for x in (a, b)]})
+            if len(out) >= ile:
+                break
+        return out
+    finally:
+        db.close()
+
+
+def zdecyduj(galeria, a: int, b: int, ta_sama: bool) -> dict:
+    """Odpowiedź na pytanie „czy to ta sama osoba?”; pamiętana także przy następnym podziale."""
+    db = galeria._db()
+    try:
+        przygotuj(db)
+        o = [r[0] for x in (a, b) if (r := db.execute("SELECT osoba FROM g_twarze WHERE id=? AND osoba IS NOT NULL", (int(x),)).fetchone())]
+        if len(o) < 2:
+            return {"blad": "Tych twarzy już nie ma — odśwież widok Osoby."}
+        db.execute("INSERT OR REPLACE INTO g_twarze_pary VALUES (?,?,?)", (int(a), int(b), int(bool(ta_sama))))
+        db.commit()
+    finally:
+        db.close()
+    return polacz(galeria, o) if ta_sama and o[0] != o[1] else {"ok": True}
+
+
+def _zapamietaj_pare(db, o1: int, o2: int) -> None:
+    """Ręczne połączenie dwóch osób przetrwa ponowny podział: zapisujemy je jako parę twarzy."""
+    t = [db.execute("SELECT id FROM g_twarze WHERE osoba=? ORDER BY wynik DESC LIMIT 1", (o,)).fetchone() for o in (o1, o2)]
+    if all(t):
+        db.execute("INSERT OR REPLACE INTO g_twarze_pary VALUES (?,?,1)", (t[0][0], t[1][0]))
 
 
 # --- dane dla widoku „Osoby” --------------------------------------------------------------------------------
@@ -460,7 +905,7 @@ def osoby(galeria, wszystkie: bool = False) -> dict:
               "twarz": r["okladka"] or r["najlepsza"]} for r in wiersze]
     widoczne = [o for o in lista if not o["ukryta"] and (o["nazwa"] or o["n"] >= 2)]
     return {"osoby": lista if wszystkie else widoczne, "pozostale": len(lista) - len(widoczne),
-            "przejrzane": przejrzane, "zdjec": zdjec, "stan": stan(galeria.baza), "niedostepne": dostepne()}
+            "przejrzane": min(przejrzane, zdjec), "zdjec": zdjec, "stan": stan(galeria.baza), "niedostepne": dostepne()}
 
 
 def miniatura_twarzy(galeria, id_: int) -> bytes | None:
@@ -504,6 +949,7 @@ def nazwij(galeria, osoba: int, nazwa: str) -> dict:
         inna = db.execute("SELECT id FROM g_osoby WHERE lower(nazwa)=lower(?) AND id != ? AND nazwa != ''",
                           (nazwa, int(osoba))).fetchone() if nazwa else None
         if inna:
+            _zapamietaj_pare(db, inna[0], int(osoba))
             db.execute("UPDATE g_twarze SET osoba=? WHERE osoba=?", (inna[0], int(osoba)))
             db.execute("DELETE FROM g_osoby WHERE id=?", (int(osoba),))
             db.commit()
@@ -527,6 +973,7 @@ def polacz(galeria, ids: list[int]) -> dict:
                    ids[0])
         for i in ids:
             if i != cel:
+                _zapamietaj_pare(db, cel, i)
                 db.execute("UPDATE g_twarze SET osoba=? WHERE osoba=?", (cel, i))
                 db.execute("DELETE FROM g_osoby WHERE id=?", (i,))
         db.commit()

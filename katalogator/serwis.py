@@ -69,7 +69,7 @@ def przywroc(katalog, dane: bytes) -> dict:
 
 # --- 🕘 historia zmian -----------------------------------------------------------------------------------------------------
 NAZWY = {"motyw": "Motyw", "sprawdzaj_aktualizacje": "Sprawdzanie aktualizacji", "kopia": "Kopia zapasowa", "podroze": "Podróże", "telefon_auto": "Telefon",
-         "twarze_silnik": "Rozpoznawanie twarzy", "auto": "Samoczynne odświeżanie", "co_godzin": "Odświeżanie co ile godzin", "zestawy": "Dyski Przeglądarki",
+         "twarze_silnik": "Rozpoznawanie twarzy", "twarze_wersja": "Wersja rozpoznawania twarzy", "auto": "Samoczynne odświeżanie", "co_godzin": "Odświeżanie co ile godzin", "zestawy": "Dyski Przeglądarki",
          "aktywny": "Aktywny zestaw dysków", "nazwa": "Nazwa projektu", "notatki": "Notatki", "zrodla": "Foldery źródłowe", "cel": "Biblioteka",
          "przychodzace": "Foldery przychodzące", "dom": "Miejsce zamieszkania", "harmonogram": "Harmonogram", "reguly": "Własne reguły", "powiadomienia": "Powiadomienia"}
 MAKS_HISTORII = 100

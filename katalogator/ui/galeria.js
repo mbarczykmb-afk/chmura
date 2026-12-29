@@ -1257,7 +1257,7 @@ function filtrOsob(f, inf) {
   if (st.trwa) {
     const pr = st.wszystkie ? st.zrobione / st.wszystkie : 0;
     const p = document.createElement("span"); p.className = "twarze-pasek"; p.innerHTML = "<i></i>"; p.firstChild.style.width = Math.round(pr * 100) + "%";
-    f.append(inf(st.wszystkie ? `Szukam twarzy: ${st.zrobione.toLocaleString("pl-PL")} z ${st.wszystkie.toLocaleString("pl-PL")} zdjęć · twarzy: ${st.twarzy}` : st.komunikat || "…"), p);
+    f.append(inf(st.wszystkie && !/^Łączę/.test(st.komunikat || "") ? `Szukam twarzy: ${st.zrobione.toLocaleString("pl-PL")} z ${st.wszystkie.toLocaleString("pl-PL")} zdjęć · twarzy: ${st.twarzy}` : st.komunikat || "…"), p);
     if (W_PROGRAMIE) f.append(przycisk("Przerwij", async () => { await post("/api/g/twarze/przerwij", {}); rysujOsoby(); }));
   } else {
     f.append(inf(st.blad ? "⚠ " + st.blad : `${liczbaOsob(d.osoby.length)} · przejrzane zdjęcia: ${d.przejrzane.toLocaleString("pl-PL")} z ${d.zdjec.toLocaleString("pl-PL")}`));
@@ -1271,6 +1271,32 @@ function filtrOsob(f, inf) {
     toastG("👤 Połączono — to jedna osoba."); if (w.ok) rysujOsoby();
   }, "Ta sama osoba rozpoznana jako kilka — połącz w jedną", "akt"));
   if (osoby.wyb.size) f.append(przycisk("Odznacz", () => { osoby.wyb.clear(); rysujOsoby(); }));
+}
+// „Czy to ta sama osoba?” — podobne grupy, których program nie łączy bez pytania (inny wiek, okulary, broda)
+function pytanieOPare(pary) {
+  const box = document.createElement("div"); box.className = "para-pyt";
+  const pokaz = () => {
+    const p = pary[0];
+    if (!p) { box.remove(); return; }
+    const twarz = (id, o) => {
+      const f = document.createElement("figure"), im = new Image(), c = document.createElement("figcaption");
+      im.src = url("/api/g/twarz", {id}); im.alt = o.nazwa || "Osoba bez imienia"; im.title = "Pokaż zdjęcia";
+      im.onclick = () => pokazWyniki({typ: "osoba", osoba: o.id, nazwa: o.nazwa});
+      c.textContent = (o.nazwa ? o.nazwa + ", " : "") + liczbaZdjec(o.n); f.append(im, c); return f;
+    };
+    const odp = tak => async () => {
+      try { const w = await post("/api/g/osoba/para", {a: p.a, b: p.b, tak}); if (w.blad) toastG(w.blad); } catch (e) { toastG(e.message); return; }
+      pary.shift();
+      if (tak || !pary.length) rysujOsoby(); else pokaz();
+    };
+    const tekst = document.createElement("div"), h = document.createElement("b"), i = document.createElement("span"), a = document.createElement("div");
+    h.textContent = "Czy to ta sama osoba?"; i.textContent = "Twoja odpowiedź łączy albo rozdziela te zdjęcia na stałe.";
+    a.className = "para-odp"; a.append(przycisk("Tak, ta sama", odp(true), "Połącz w jedną osobę", "akt"), przycisk("Nie, różne", odp(false), "Nie pytaj więcej o tę parę"),
+      przycisk("Pomiń", () => { pary.push(pary.shift()); pokaz(); }, "Pokaż następną parę"));
+    tekst.className = "para-tekst"; tekst.append(h, i, a);
+    box.replaceChildren(twarz(p.a, p.osoby[0]), twarz(p.b, p.osoby[1]), tekst);
+  };
+  pokaz(); return box;
 }
 function liczbaOsob(n) {
   const k = n % 10, d = n % 100;
@@ -1325,6 +1351,7 @@ async function rysujOsoby() {
       s.firstChild.append(document.createElement("br"), document.createElement("br"), przycisk("👤 Znajdź twarze na zdjęciach", startTwarzy, "", "akt"));
     return;
   }
+  if (W_PROGRAMIE && (d.pary || []).length) s.append(pytanieOPare(d.pary));
   for (const o of d.osoby) {
     const k = document.createElement("div"); k.className = "k osoba" + (osoby.wyb.has(o.id) ? " wyb" : "");
     const ob = document.createElement("div"); ob.className = "ob";

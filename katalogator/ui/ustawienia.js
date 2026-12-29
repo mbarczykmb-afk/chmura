@@ -365,8 +365,10 @@ async function sekcjaTwarzy() {
   let d;
   try { d = await api("/api/twarze/silnik"); } catch (e) { s.append(el("div", {className: "zle", textContent: e.message})); return s; }
   const opisy = {
+    adaface: "Zalecany. Najlepiej łączy tę samą osobę ze starych, małych, ciemnych i rozmytych zdjęć. Model 265 MB, pobierany raz. " +
+             "Licencja: tylko użytek niekomercyjny, prywatne zdjęcia: tak.",
     sface: "Szybki, model 38 MB. Dobry przy wyraźnych twarzach na wprost.",
-    arcface: "Dokładniejszy — ten sam zestaw co w Immich (SCRFD + ArcFace): lepiej znajduje małe, boczne i ciemne twarze " +
+    arcface: "Ten sam zestaw co w Immich (SCRFD + ArcFace): lepiej znajduje małe, boczne i ciemne twarze " +
              "i pewniej odróżnia podobne osoby (np. rodzeństwo). Model ok. 190 MB, pobierany raz. " +
              "Licencja modeli InsightFace: tylko użytek niekomercyjny — prywatne, rodzinne zdjęcia: tak."};
   for (const x of d.silniki) {
@@ -383,12 +385,12 @@ async function sekcjaTwarzy() {
   return s;
 }
 async function zmienSilnikTwarzy(x, d) {
-  const tekst = x.id === "arcface"
-    ? "Przełączyć na dokładniejszy silnik rozpoznawania twarzy?\n\n" +
-      (x.pobrany ? "" : "Program pobierze raz paczkę ok. 275 MB (zostanie ok. 190 MB). ") +
+  const tekst = x.id !== "sface"
+    ? `Przełączyć rozpoznawanie twarzy na „${x.nazwa}”?\n\n` +
+      (x.pobrany ? "" : `Program pobierze raz model, ok. ${x.id === "arcface" ? 275 : x.mb} MB. `) +
       "Zdjęcia zostaną przejrzane od nowa w tle — można przerwać i dokończyć później. Imiona i połączenia osób zostają.\n\n" +
-      "Modele InsightFace są tylko do użytku niekomercyjnego."
-    : "Wrócić do standardowego silnika rozpoznawania twarzy?\n\nZdjęcia zostaną przejrzane od nowa w tle. Imiona i połączenia osób zostają.";
+      "Model jest tylko do użytku niekomercyjnego."
+    : "Przełączyć na szybki, mniej dokładny silnik rozpoznawania twarzy?\n\nZdjęcia zostaną przejrzane od nowa w tle. Imiona i połączenia osób zostają.";
   if (!await oknoTak(tekst)) { rysujUstPrzeg(); return; }
   try { await api("/api/twarze/silnik", {silnik: x.id}); toast("👤 Silnik twarzy zmieniony — zdjęcia są przeglądane od nowa w tle."); }
   catch (e) { toast(e.message); }
