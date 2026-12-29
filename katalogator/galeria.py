@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import analiza, duplikaty, indeks, miejsca, skaner
+from . import autorzy, analiza, duplikaty, indeks, miejsca, skaner
 from .logi import LOG
 
 UI = Path(__file__).parent / "ui"
@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS g_album_pliki (album INTEGER NOT NULL, sciezka TEXT N
 CREATE TABLE IF NOT EXISTS g_min_filmow (sciezka TEXT PRIMARY KEY, mtime REAL NOT NULL, dane BLOB NOT NULL);
 CREATE INDEX IF NOT EXISTS g_album_pliki_sciezka ON g_album_pliki(sciezka);
 CREATE TABLE IF NOT EXISTS g_oceny (sciezka TEXT PRIMARY KEY, ocena INTEGER NOT NULL DEFAULT 0, tagi TEXT NOT NULL DEFAULT '');
+""" + autorzy.SCHEMAT + """
 """
 _MIESIACE_SZUKANIA = [("stycz", 1), ("lut", 2), ("mar", 3), ("kwie", 4), ("maj", 5), ("czerw", 6), ("lip", 7),
                       ("sierp", 8), ("wrze", 9), ("paźdz", 10), ("pazdz", 10), ("listop", 11), ("grud", 12)]
@@ -61,7 +62,8 @@ _KOLUMNY = ("rowid id, wzgledna, rodzaj, data, lat, lon, rozmiar, "  # + 🗂 al
             "(SELECT group_concat(n.nazwa, ' · ') FROM g_album_pliki a JOIN g_albumy n ON n.id = a.album "
             "WHERE a.sciezka = pliki.sciezka) albumy, "  # 📄 dokument: Twoja decyzja albo folder „Dokumenty…”
             "(rodzaj = 'zdjecie' AND coalesce((SELECT d.dokument FROM decyzje_dok d WHERE d.sciezka = pliki.sciezka), "
-            "lower(wzgledna) LIKE '%dokument%')) dokument")
+            "lower(wzgledna) LIKE '%dokument%')) dokument, "
+            "(SELECT x.autor FROM g_autorzy x WHERE x.sciezka = pliki.sciezka) autor")
 # 📷 para RAW + JPG: surowy plik (DNG…) obok gotowego zdjęcia o tej samej nazwie w tym samym folderze = jedno zdjęcie
 _RAW = "(" + ",".join(f"'{x}'" for x in analiza.RAW) + ")"
 _GOTOWE = (".jpg", ".jpeg", ".heic", ".heif")
@@ -281,6 +283,10 @@ class Galeria:
                 sql += " AND aparat = ?"; arg.append(ap)
             else:
                 sql += " AND coalesce(aparat, '') = ''"
+        aut = getattr(_FILTR, "autor", "")   # 👤 kto zrobił zdjęcie; „~” = nieoznaczone
+        if aut and not getattr(_FILTR, "bez_autora", False):
+            sql += " AND sciezka NOT IN (SELECT sciezka FROM g_autorzy WHERE autor<>'')" if aut == "~" else " AND sciezka IN (SELECT sciezka FROM g_autorzy WHERE autor=?)"
+            arg += [] if aut == "~" else [aut]
         p = getattr(_FILTR, "pora", "")
         if p in _PORY:
             od, do = _PORY[p]
@@ -288,6 +294,20 @@ class Galeria:
             sql += f" AND length(data) >= 13 AND " + (f"({godz} >= {od} OR {godz} < {do})" if od > do
                                                       else f"{godz} >= {od} AND {godz} < {do}")
         return sql, arg
+
+    def liczba_autorow(self) -> dict[str, int]:
+        """Ile zdjęć i filmów każdej osoby jest w oglądanym zakresie; "" = nieoznaczone."""
+        _FILTR.bez_autora = True
+        try:
+            w, arg = self._warunek()
+        finally:
+            _FILTR.bez_autora = False
+        db = self._db()
+        try:
+            return {r[0]: r[1] for r in db.execute("SELECT coalesce((SELECT x.autor FROM g_autorzy x WHERE x.sciezka = pliki.sciezka), '') a, COUNT(*) "
+                                                   f"FROM pliki WHERE rodzaj IN ('zdjecie','film') {w} GROUP BY a", arg)}
+        finally:
+            db.close()
 
     def aparaty(self) -> dict:
         """Aparaty i telefony w bieżącym widoku (z liczbą zdjęć) — do filtra 📷."""
@@ -1645,6 +1665,10 @@ class Galeria:
             d["osoby"] = sorted({t["nazwa"] for t in twarze.twarze_pliku(self, id_)["twarze"] if t["nazwa"]})
         except Exception:  # noqa: BLE001
             d["osoby"] = []
+        try:
+            d.update(autorzy.opis(self, sc))
+        except Exception:  # noqa: BLE001 — dodatek
+            pass
         return d
 
     def pokaz_w_folderze(self, id_: int) -> dict:
@@ -1941,6 +1965,7 @@ def obsluz_api(g: Galeria, sciezka: str, q: dict, okno: bool = False):
     _FILTR.kolejnosc = kol if kol in ("nowe", "stare") and sciezka in _LISTY else ""
     ap = q["ap"][0][:120] if "ap" in q and (sciezka in _LISTY or sciezka == "/api/g/aparaty") else None
     _FILTR.aparat = "" if ap == "~" else ap  # „~” = zdjęcia bez nazwy aparatu (puste parametry giną po drodze)
+    _FILTR.autor = q.get("aut", [""])[0][:60] if sciezka in _LISTY or sciezka == "/api/g/aparaty" else ""
     _FILTR.pora = q.get("pora", [""])[0] if sciezka in _LISTY or sciezka == "/api/g/aparaty" else ""
     def i(k, d=0):
         try:
@@ -2012,6 +2037,8 @@ def obsluz_api(g: Galeria, sciezka: str, q: dict, okno: bool = False):
         return g.seria(i("id")), None
     if sciezka == "/api/g/ostrosc":
         return g.ostrosc([int(x) for x in q.get("ids", [""])[0].split(",") if x.isdigit()]), None
+    if sciezka == "/api/g/autorzy":
+        return autorzy.stan_dla(g, okno and bool(q.get("ustawienia"))), None
     if sciezka == "/api/g/aparaty":
         return g.aparaty(), None
     if sciezka == "/api/g/foldery":
@@ -2055,11 +2082,13 @@ def obsluz_api(g: Galeria, sciezka: str, q: dict, okno: bool = False):
 def obsluz_post(g: Galeria, sciezka: str, dane: dict) -> dict | None:
     """Zmiany kolekcji (ulubione, albumy) i miniatury filmów — tylko z okna programu (telefon jest tylko do odczytu)."""
     _FILTR.rodzaj = ""
-    _FILTR.aparat, _FILTR.pora = None, ""
+    _FILTR.aparat, _FILTR.pora, _FILTR.autor = None, "", ""
     _FILTR.okno = True
     ids = [int(x) for x in (dane.get("ids") or []) if str(x).lstrip("-").isdigit()]
     if sciezka == "/api/g/ulubione":
         return g.ulubione(int(dane.get("id") or 0), dane.get("wlacz"))
+    if sciezka == "/api/g/autor":   # 👤 ręczne oznaczenie zaznaczonych
+        return autorzy.oznacz(g, ids, str(dane.get("autor") or ""))
     if sciezka == "/api/g/ocena":   # ★ ocena i 🏷 tagi
         ocena = dane.get("ocena")
         return g.ocen(ids, None if ocena is None else int(ocena), dane.get("dodaj") or [], dane.get("usun") or [])
@@ -2183,7 +2212,7 @@ ZMIANY_PLIKOW = ("/api/g/raw/usun", "/api/g/raw/przywroc", "/api/g/raw/na-stale"
 def obsluz_usuwanie(g: Galeria, sciezka: str, dane: dict, okno: bool = True) -> dict | None:
     """🗑 Usuń / Cofnij, 📍 lokalizacja — w oknie programu i na telefonie (gdy pozwolono sterować z telefonu)."""
     _FILTR.rodzaj = ""  # zmiany dotyczą wskazanych plików — bez filtra widoku
-    _FILTR.aparat, _FILTR.pora = None, ""
+    _FILTR.aparat, _FILTR.pora, _FILTR.autor = None, "", ""
     _FILTR.okno = okno
     if sciezka == "/api/g/usun":
         return g.usun([int(x) for x in (dane.get("ids") or []) if str(x).isdigit()])
@@ -2498,7 +2527,7 @@ class SerwerGalerii:
                 if not stan.podroze_ust().get("madera_telefon"):
                     return self._wyslij({"blad": "Włącz na komputerze: ✈ Podróże → Dane i zdjęcia → 🌴 Aplikacje Moja Madera i Moja Majorka → "
                                                  "„Udostępnij dane Madery i Majorki”."}, kod=HTTPStatus.FORBIDDEN)
-                _FILTR.okno, _FILTR.rodzaj, _FILTR.kolejnosc, _FILTR.aparat, _FILTR.pora = False, "", "", None, ""
+                _FILTR.okno, _FILTR.rodzaj, _FILTR.kolejnosc, _FILTR.aparat, _FILTR.pora, _FILTR.autor = False, "", "", None, "", ""
                 try:
                     if dane is not None:
                         from . import wyspa as wsp

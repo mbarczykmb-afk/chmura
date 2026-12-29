@@ -15,12 +15,13 @@ function przeladujWidok() {
   odswiezZnakFiltrow();
 }
 function odswiezZnakFiltrow() {
-  const n = (g.aparat !== undefined && g.aparat !== null ? 1 : 0) + (g.pora ? 1 : 0);
+  const n = (g.aparat !== undefined && g.aparat !== null ? 1 : 0) + (g.pora ? 1 : 0) + (g.autor ? 1 : 0);
   $("filtry-ile").hidden = !n; $("filtry-ile").textContent = n;
   $("filtry-btn").classList.toggle("akt", !!n);
   $("filtry-btn").title = n ? "Filtry: " + [g.aparat !== undefined && g.aparat !== null ? "📷 " + (g.aparat || "bez nazwy aparatu") : "",
-                                           g.pora ? "🕐 " + $("filtr-pora").selectedOptions[0].textContent : ""].filter(Boolean).join(" · ")
-                            : "Filtry: aparat / telefon, pora dnia";
+                                           g.pora ? "🕐 " + $("filtr-pora").selectedOptions[0].textContent : "",
+                                           g.autor ? "👤 " + ((aut.kto(g.autor) || {}).nazwa || "nieoznaczone") : ""].filter(Boolean).join(" · ")
+                            : "Filtry: kto robił, aparat / telefon, pora dnia";
 }
 $("filtry-btn").onclick = async e => {
   e.stopPropagation();
@@ -37,7 +38,7 @@ $("filtry-menu").addEventListener("click", e => e.stopPropagation());
 document.addEventListener("click", () => { $("filtry-menu").hidden = true; });
 $("filtr-aparat").onchange = () => { const v = $("filtr-aparat").value; g.aparat = v === "*" ? null : v === "~" ? "" : v; przeladujWidok(); };
 $("filtr-pora").onchange = () => { g.pora = $("filtr-pora").value; przeladujWidok(); };
-$("filtry-wyczysc").onclick = () => { g.aparat = null; g.pora = ""; $("filtr-aparat").value = "*"; $("filtr-pora").value = ""; $("filtry-menu").hidden = true; przeladujWidok(); };
+$("filtry-wyczysc").onclick = () => { g.aparat = null; g.pora = ""; g.autor = ""; aut.rysuj(); $("filtr-aparat").value = "*"; $("filtr-pora").value = ""; $("filtry-menu").hidden = true; przeladujWidok(); };
 
 // ---------- 🔀 serie: lista stosów ----------
 async function rysujSerie() {

@@ -19,7 +19,7 @@ from . import __version__, aktualizacje, filmy, plik_json, podroze
 LOG = logging.getLogger("katalogator.serwis")
 SEKRETY = {"pin_telefonu", "sekret_telefonu", "most_klucz", "most_adres", "zdalna_biblioteka"}
 ULOTNE = {"odzysk", "kopia_ostatnia", "sprawdzanie_ostatnie", "ostatni_skan", "ostatnio", "utworzono", "twarze_ostatnie"}
-WZORY = ("program.json", "reguly.json", "ostatni.json", "przegladarka/ustawienia.json", "przegladarka/zestawy.json", "projekty/*/projekt.json",
+WZORY = ("program.json", "reguly.json", "autorzy.json", "ostatni.json", "przegladarka/ustawienia.json", "przegladarka/zestawy.json", "projekty/*/projekt.json",
          "podroze/wyspa-*.json", "podroze/odrzucone.json", "podroze/dane/koszty.json")
 _DOZWOLONE = re.compile(r"program\.json|reguly\.json|ostatni\.json|przegladarka/(ustawienia|zestawy)\.json|projekty/[\w\-]{1,80}/projekt\.json|podroze/(wyspa-(madera|majorka)|odrzucone|dane/koszty)\.json")
 

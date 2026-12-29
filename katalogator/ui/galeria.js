@@ -30,6 +30,7 @@ async function api(sciezka, param) {
   if (g.rodzaj) param = {...(param || {}), r: g.rodzaj};  // filtr: zdjęcia / filmy / dokumenty
   param = {...(param || {}), kol: g.kol};                  // ⇅ od najnowszych / od najstarszych
   if (g.aparat !== undefined && g.aparat !== null) param.ap = g.aparat === "" ? "~" : g.aparat;  // 📷 filtr aparatu
+  if (g.autor) param.aut = g.autor;                                                             // 👤 kto zrobił zdjęcie
   if (g.pora) param.pora = g.pora;                                                              // 🕐 pora dnia
   const r = await fetch(url(sciezka, param));
   if (r.status === 401 || r.status === 403) { pokazLogin(); throw new Error("Podaj PIN"); }
@@ -233,6 +234,8 @@ function rysujSiatke(odIndeksu = 0) {  // odIndeksu > 0: dopisujemy tylko nowe (
       const a = document.createElement("span"); a.className = "alb"; a.textContent = "🗂 " + p.albumy;
       a.title = "Jest w albumie: " + p.albumy; ob.append(a);
     }
+    const au = p.autor && typeof aut !== "undefined" && aut.znaczek(p.autor);  // 👤 inicjał autora
+    if (au) { ob.classList.add("ma-aut"); ob.append(au); }
     if (p.raw) {  // 📷 para RAW + JPG pokazana jako jedno zdjęcie
       const a = document.createElement("span"); a.className = "raw"; a.textContent = "RAW";
       a.title = "Obok jest surowy plik z aparatu (np. DNG). Wszystkie takie pliki: ⭐ Kolekcje → 📷 RAW"; ob.append(a);
@@ -311,6 +314,7 @@ function odswiezZazn() {
   $("zz-eksport").hidden = $("zz-nazwy").hidden = !W_PROGRAMIE;
   const zdj = wyb.filter(p => p.rodzaj === "zdjecie").length;
   $("zz-por").hidden = zdj < 2; $("zz-film").hidden = !MOZE_USUWAC || n < 2; $("zz-zmniejsz").hidden = !MOZE_USUWAC || !wyb.some(p => p.rodzaj === "film");
+  $("zz-autor").hidden = !W_PROGRAMIE;
   $("zz-dok").hidden = !W_PROGRAMIE || !wyb.some(p => p.rodzaj === "zdjecie");
   $("zz-album").hidden = !W_PROGRAMIE;
   $("zz-z-albumu").hidden = !(W_PROGRAMIE && g.zrodlo.typ === "kolekcja" && g.zrodlo.kol === "album");
@@ -1776,6 +1780,8 @@ async function wlasciwosci(p) {
   wiersz("Zrobione", d.data ? dataTxt(d.data) + (d.data.length > 10 ? ", " + d.data.slice(11, 16) : "") : "brak daty");
   wiersz("Skąd data", ZRODLA_DATY[d.zrodlo_daty] || d.zrodlo_daty);
   wiersz("Aparat", d.aparat);
+  wiersz("Autor", d.autor);
+  if (d.skad && d.skad !== d.folder) wiersz("Przyszło z", kod(d.skad));
   const ex = d.exif || {};
   if (ex.przyslona || ex.czas || ex.iso) wiersz("Ekspozycja", [ex.przyslona, ex.czas, ex.iso ? "ISO " + ex.iso : "", ex.korekta].filter(Boolean).join(" · "));
   wiersz("Ogniskowa", ex.ogniskowa); wiersz("Obiektyw", ex.obiektyw); wiersz("Lampa", ex.lampa);

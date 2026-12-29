@@ -72,13 +72,17 @@ def wszystkie(stan) -> list[tuple]:
 
 def polozenia(stan) -> list[tuple]:
     """(data, lat, lon) zdjęć i filmów ze wszystkich baz; data musi być z aparatu, nie z pliku."""
+    from . import autorzy
+    ja = autorzy.wczytaj(stan.katalog)["domyslna"]   # wyjazdy innych domowników nie stają się Twoimi wyprawami
     wynik = set()
     for _, plik in bazy(stan):
         db = skaner.otworz_baze(plik)
         try:
+            db.executescript(autorzy.SCHEMAT)
+            cudze = {r[0] for r in db.execute("SELECT sciezka FROM g_autorzy WHERE autor NOT IN (?, '')", (ja,))} if ja else ()
             for sc, data, lat, lon in db.execute("SELECT sciezka, data, lat, lon FROM pliki WHERE rodzaj IN ('zdjecie','film') AND lat IS NOT NULL AND lon IS NOT NULL "
                                                  "AND data IS NOT NULL AND zrodlo_daty IS NOT 'plik'"):
-                if duplikaty.FOLDER_ODLOZONE not in sc:
+                if duplikaty.FOLDER_ODLOZONE not in sc and sc not in cudze:
                     wynik.add((str(data)[:19].replace(" ", "T"), round(lat, 5), round(lon, 5)))
         finally:
             db.close()

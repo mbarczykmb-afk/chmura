@@ -29,7 +29,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import (__version__, aktualizacje, analiza, duplikaty, dyski, filmy, galeria, indeks, kopia, logi, lokalizacja, most, naprawa, odzyskiwanie, pilot, planista, projekty, przegladarka,
                przychodzace, raport, kategorie, skaner, sprzatanie, stabilnosc, twarze, usuwanie, wykonawca, wysylanie)
-from . import bez_gps, dodatki, madera, odzyskane, plik_json, podroze, reguly, serwis, slady, tresc, wyprawy, wyspa, zdjecia_wypraw
+from . import autorzy, bez_gps, dodatki, madera, odzyskane, plik_json, podroze, reguly, serwis, slady, tresc, wyprawy, wyspa, zdjecia_wypraw
 from .logi import LOG
 
 UI = Path(__file__).parent / "ui"
@@ -67,6 +67,7 @@ class Stan:
         tresc.KATALOG_MODELI = Path(katalog) / "modele"  # 🧠 wyszukiwanie po treści (CLIP)
         twarze.SILNIK = aktualizacje._ustawienia(katalog).get("twarze_silnik") or "sface"
         dodatki.KATALOG = odzyskane.KATALOG = Path(katalog)
+        autorzy.STAN = self
         slady.PO_POBRANIU = lambda: self.podroze_samo(True)
         dodatki.PO_ZMIANIE = self._po_dodatkach
         self.serwer_tel = None
@@ -140,6 +141,13 @@ class Stan:
 
     def _po_dograniu(self, po: dict | None) -> None:
         """✈ Zakończone wyjazdy ze świeżo dogranych zdjęć trafiają do Podróży same (można wyłączyć w ustawieniach Podróży)."""
+        if po and po.get("nowe") and autorzy.wczytaj(self.katalog)["osoby"]:
+            # 👤 najpierw inicjały nowych zdjęć, dopiero potem wyprawy: wyjazd innej osoby nie jest Twój
+            autorzy.w_tle(self, lambda: self._wyprawy_po_dograniu(po))
+        else:
+            self._wyprawy_po_dograniu(po)
+
+    def _wyprawy_po_dograniu(self, po: dict | None) -> None:
         if self.podroze_ust().get("auto_wyprawy", True) and po and po.get("nowe"):
             try:
                 n = wyprawy.dodaj_samo(self.katalog, self.zdjecia_z_gps(), wyprawy.najnowsza_os(self.katalog))
@@ -2247,6 +2255,11 @@ def _handler(stan: Stan, token: str, zamknij):
                         w = {"blad": "To nie jest kopia ustawień Katalogatora."}
                     return self._wyslij(w, kod=HTTPStatus.BAD_REQUEST if "blad" in w else HTTPStatus.OK)
                 return self._wyslij({"zip": base64.b64encode(serwis.kopia(stan.katalog, dane.get("okno"))).decode()})
+            if u.path == "/api/autorzy":   # 👤 kto robił zdjęcia: osoby i ich foldery
+                w = autorzy.zapisz(stan.katalog, dane)
+                if "blad" not in w:
+                    autorzy.w_tle(stan)
+                return self._wyslij(w, kod=HTTPStatus.BAD_REQUEST if "blad" in w else HTTPStatus.OK)
             if u.path == "/api/reguly":
                 w = reguly.zapisz(stan.katalog, dane.get("reguly"))
                 return self._wyslij(w, kod=HTTPStatus.BAD_REQUEST if "blad" in w else HTTPStatus.OK)

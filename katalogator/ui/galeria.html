@@ -376,13 +376,26 @@ header button,header select{height:34px;display:inline-flex;align-items:center;g
 .seg button:hover:not(.akt){background:var(--akc-miekki)}
 .rodzaje{border-radius:10px}.rodzaje button{height:32px;padding:0 11px}
 #szukaj{flex:1 1 220px;max-width:440px;height:34px;padding-left:38px;background:var(--panel) url("/ui/ikony_neon/szukaj.webp") no-repeat 10px center/22px}
-.narz{display:inline-flex;align-items:center;gap:6px;flex:none}
+.narz{display:inline-flex;align-items:center;gap:6px;flex:none}header .narz{margin-left:auto}  /* w drugim rzędzie po prawej: rozwijane menu mieści się w oknie */
 .narz>button,.narz .menu-w>button{padding:0 10px;min-width:34px;justify-content:center}
 #zamknij{min-width:34px;justify-content:center;padding:0 10px;margin-left:4px}
 body.w-programie header h1{display:none}  /* nazwa modułu jest na pasku programu wyżej */
 @media (max-width:1560px){.narz .t{display:none}}
 @media (max-width:1320px){.rodzaje .t{display:none}}
 @media (max-width:1000px){#szukaj{flex-basis:140px}}
+/* 👤 kto robił zdjęcia: inicjały */
+.k .ob .aut{position:absolute;left:6px;bottom:6px;z-index:1;min-width:24px;height:24px;padding:0 5px;box-sizing:border-box;border-radius:12px;display:grid;place-items:center;color:#fff;font-size:12px;font-weight:700;line-height:1;box-shadow:0 0 0 1.5px rgba(255,255,255,.9),0 1px 4px rgba(0,0,0,.5);cursor:pointer}
+.k .ob.ma-aut .alb{left:38px;max-width:calc(100% - 46px)}
+#autorzy{display:inline-flex;gap:5px;align-items:center;flex:none}#autorzy[hidden]{display:none}
+#autorzy .aut-b{height:34px;padding:0 4px;gap:7px;border-radius:17px;background:var(--bg)}#autorzy .aut-b em{font-style:normal;color:var(--mut);padding-right:5px}
+#autorzy i,.aut-wybor i{min-width:26px;height:26px;padding:0 5px;box-sizing:border-box;border-radius:13px;display:grid;place-items:center;color:#fff;font-style:normal;font-size:12.5px;font-weight:700}
+#autorzy .akt{border-color:var(--akc);background:var(--akc-miekki);color:var(--fg);font-weight:600}
+#autorzy .aut-start{padding:0 12px}
+.aut-lista{display:grid;gap:8px}.aut-w{display:grid;grid-template-columns:150px 1fr auto auto;gap:8px;align-items:start}
+.aut-w input.aut-n,.aut-w textarea{font:inherit;font-size:14px;padding:7px 9px;border:1px solid var(--lin);border-radius:8px;background:var(--panel);color:var(--fg);min-width:0;box-sizing:border-box;width:100%}.aut-w textarea{resize:vertical;font-size:13px}
+.dlg label.aut-d{flex-direction:row;align-items:center;gap:5px;font-size:13px;height:34px;cursor:pointer}
+.aut-wybor{display:grid;gap:6px}.aut-wybor button{display:flex;align-items:center;gap:10px;text-align:left;padding:8px 10px}
+@media (max-width:600px){.aut-w{grid-template-columns:1fr auto auto}.aut-w textarea{grid-column:1/-1;grid-row:2}}
 /* --- zwarty nagłówek: ikony, a reszta pod ⋯ / 💽 / 📊 --- */
 header button{white-space:nowrap;position:relative}
 header .znaczek{position:absolute;top:-6px;right:-6px;background:var(--akc);color:var(--akc-fg);border-radius:999px;font-size:10.5px;line-height:1;padding:3px 5px;font-weight:700}
@@ -397,6 +410,7 @@ header .znaczek{position:absolute;top:-6px;right:-6px;background:var(--akc);colo
 @media (max-width:600px){
   header{gap:4px;flex-wrap:wrap;padding:8px}   /* dwa rzędy: jeden rozpychał stronę ponad szerokość telefonu i zdjęcie uciekało poza ekran */
   header .odstep{display:none}
+  header #autorzy{order:10;flex:1 0 100%;padding-top:4px;overflow-x:auto;scrollbar-width:none}  /* inicjały w osobnym rzędzie */
   header .narz{flex:1 1 0;min-width:0;justify-content:space-between;gap:0;flex-wrap:nowrap}
   header>#szukaj-btn,header>#tresc-btn,header .narz>button,header .narz .menu-w>button{padding:7px 8px!important;flex:none}
   #toast-g{top:12px;bottom:auto!important;left:12px;right:12px;transform:none;max-width:none;width:auto}
@@ -506,6 +520,7 @@ header .znaczek{position:absolute;top:-6px;right:-6px;background:var(--akc);colo
   <span class="rodzaje" id="rodzaje" role="group" aria-label="Pokaż">
     <button data-r="" title="Wszystko"><img class="ikn" alt="" src="/ui/ikony_neon/wszystko.webp"><span class="t"> Wszystko</span></button><button data-r="zdjecie" title="Tylko zdjęcia (bez dokumentów)"><img class="ikn" alt="" src="/ui/ikony_neon/zdjecia.webp"><span class="t"> Zdjęcia</span></button><button data-r="film" title="Tylko filmy"><img class="ikn" alt="" src="/ui/ikony_neon/filmy.webp"><span class="t"> Filmy</span></button><button data-r="dokument" title="Tylko dokumenty (zdjęcia dokumentów: foldery „Dokumenty…” i Twoje decyzje)"><img class="ikn" alt="" src="/ui/ikony_neon/dokumenty.webp"><span class="t"> Dokumenty</span></button>
   </span>
+  <span id="autorzy" role="group" aria-label="Kto robił zdjęcia" hidden></span>
   <span class="odstep"></span>
   <span class="narz" role="group" aria-label="Narzędzia">
   <span class="rozm" id="rozm" title="Wielkość miniatur (także Ctrl + kółko myszy nad zdjęciami)">
@@ -513,12 +528,15 @@ header .znaczek{position:absolute;top:-6px;right:-6px;background:var(--akc);colo
   <span class="menu-w">
   <button id="filtry-btn" title="Filtry: aparat / telefon, pora dnia"><i class="ikl" data-ik="filtr"></i><b class="znaczek" id="filtry-ile" hidden></b></button>
   <div class="menu" id="filtry-menu" hidden>
+    <div id="filtr-autor-w" hidden><div class="info">👤 Kto robił</div>
+    <select id="filtr-autor" aria-label="Kto robił"></select></div>
     <div class="info">📷 Aparat / telefon</div>
     <select id="filtr-aparat"><option value="">wszystkie</option></select>
     <div class="info">🕐 Pora dnia</div>
     <select id="filtr-pora"><option value="">każda</option><option value="rano">🌅 rano (5–11)</option><option value="dzien">☀ dzień (11–17)</option>
       <option value="wieczor">🌆 wieczór (17–22)</option><option value="noc">🌙 noc (22–5)</option></select>
     <button id="filtry-wyczysc">Wyczyść filtry</button>
+    <button id="autorzy-ust" hidden title="Osoby i foldery ich kopii zdjęć">👤 Kto robił zdjęcia…</button>
   </div>
   </span>
   <button id="zaznacz-btn" title="Zaznaczanie: klik zaznacza zdjęcia, „Wszystkie” / „Odznacz”; myszą można też zaznaczyć oknem (przeciągnij)">☑<span class="t"> Zaznacz</span></button>
@@ -678,6 +696,7 @@ header .znaczek{position:absolute;top:-6px;right:-6px;background:var(--akc);colo
   <button id="zz-wyslij" title="Wyślij zaznaczone: WhatsApp, Messenger, e-mail…">📤 Wyślij</button>
   <button id="zz-data" title="Zmień datę zaznaczonych (np. zły zegar aparatu)">📅 Data</button>
   <button id="zz-miejsce" title="Dodaj / zmień miejsce zaznaczonych">📍 Miejsce</button>
+  <button id="zz-autor" hidden title="Wskaż, kto zrobił zaznaczone zdjęcia">👤 Autor</button>
   <button id="zz-dok" title="Oznacz zaznaczone jako dokumenty albo zwykłe zdjęcia">📄 Dokument</button>
   <button id="zz-album" title="Dodaj zaznaczone do albumu">＋ Album</button>
   <button id="zz-z-albumu" hidden title="Usuń zaznaczone z tego albumu (pliki zostają)">− Z albumu</button>
@@ -810,6 +829,7 @@ Bez zaznaczenia: obok powstaje kopia „(edytowane)”."><input type="checkbox" 
 <script src="/ui/wyslij.js"></script>
 <script src="/ui/edytor.js"></script>
 <script src="/ui/porownanie.js"></script>
+<script src="/ui/autorzy.js"></script>
 <script src="/ui/gps.js"></script>
 <script src="/ui/tresc.js"></script>
 <script src="/ui/oceny.js"></script>
