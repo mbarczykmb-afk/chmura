@@ -86,9 +86,26 @@ def zapisz(katalog, dane: dict) -> dict:
     dom = next((o["id"] for o in osoby if o.pop("domyslna")), "")
     for o in osoby:
         o.pop("domyslna", None)
-    d = {"osoby": osoby[:12], "domyslna": dom}
+    d = {"wersja": 2, "osoby": osoby[:12], "domyslna": dom}
     plik_json.zapisz(_plik(katalog), d)
     return d
+
+
+def popraw_domyslna(stan) -> bool:
+    """Do 1.71.2 okno miało przy każdej osobie znacznik „reszta” i łatwo było zaznaczyć nie tę. Jeśli projekt nosi imię jednej z osób,
+    a reszta zdjęć poszła do kogoś innego, kto ma własną kopię telefonu, poprawiamy to raz. Nowe okno zapisuje wybór na stałe."""
+    d = plik_json.czytaj(_plik(stan.katalog)) or {}
+    if not d.get("osoby") or d.get("wersja"):
+        return False
+    imie = _bez_ogonkow(str((getattr(stan, "projekt", None) or {}).get("nazwa") or "").strip())
+    ja = next((o for o in d["osoby"] if _bez_ogonkow(o.get("nazwa") or "") == imie), None)
+    inna = next((o for o in d["osoby"] if o.get("id") == d.get("domyslna")), None)
+    zmiana = bool(ja and inna and inna is not ja and inna.get("wzorce") and not ja.get("telefony"))
+    if zmiana:
+        LOG.info("Autorzy zdjęć: pozostałe aparaty przypisane teraz osobie z nazwy projektu")
+        d["domyslna"] = ja["id"]
+    plik_json.zapisz(_plik(stan.katalog), {**d, "wersja": 2})
+    return zmiana
 
 
 def _bazy_projektow(stan) -> list[str]:
@@ -278,6 +295,7 @@ def rozpoznaj(pliki: list[dict], osoby: list[dict], domyslna: str, skad, podpis,
 
 def przelicz(stan) -> dict:
     """Oznacza wszystkie bazy: Przeglądarkę i projekty. Ręczne oznaczenia zostają i idą za przeniesionym plikiem."""
+    popraw_domyslna(stan)
     u = wczytaj(stan.katalog)
     if not u["osoby"]:
         return {}

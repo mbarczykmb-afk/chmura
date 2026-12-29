@@ -46,17 +46,21 @@ const aut = {
   pokaz(id) { g.autor = id; aut.rysuj(); przeladujWidok(); },
   okno() {
     const lista = dod.el("div", {className: "aut-lista"}), zrodlo = aut.osoby.length ? aut.osoby : aut.propozycja;
+    // jedno pytanie zamiast znacznika przy każdej osobie: łatwo było wskazać nie tę
+    let glowny = null; const gl = dod.el("select", {id: "aut-gl"});
+    const rysujGl = () => { const l = [...lista.children].filter(w => w.querySelector(".aut-n").value.trim());
+      gl.replaceChildren(new Option("nikt (zostaw bez inicjału)", ""), ...l.map((w, i) => new Option(w.querySelector(".aut-n").value.trim(), String(i)))); gl.value = l.includes(glowny) ? String(l.indexOf(glowny)) : "";
+      gl.onchange = () => { glowny = gl.value === "" ? null : l[+gl.value]; }; };
     const wiersz = (o = {}) => {
       const n = dod.el("input", {value: o.nazwa || "", placeholder: "Imię", maxLength: 40, className: "aut-n"}), f = dod.el("textarea", {value: (o.wzorce || []).join("\n"), rows: Math.max(1, (o.wzorce || []).length), placeholder: "np. \\homes\\ala\\", spellcheck: false, className: "aut-f"});
-      const r = dod.el("input", {type: "radio", name: "aut-dom", checked: !!o.domyslna, title: "Ta osoba dostaje zdjęcia, których nie da się przypisać do nikogo innego"});
       n.setAttribute("aria-label", "Imię"); f.setAttribute("aria-label", "Foldery tej osoby");
       const tel = new Set(o.telefony || []), tl = dod.el("div", {className: "aut-tel"});
       const rysujTel = () => { const s = dod.el("select", {}, new Option("＋ telefon / aparat", ""), ...aut.aparaty.filter(([a]) => !tel.has(a)).map(([a, i]) => new Option(`${a} (${i.toLocaleString("pl-PL")})`, a)));
         s.setAttribute("aria-label", "Dodaj telefon tej osoby"); s.onchange = () => { if (s.value) { tel.add(s.value); rysujTel(); } };
         tl.replaceChildren(...[...tel].map(a => { const b = dod.el("button", {type: "button", textContent: a + " ✕", title: "To nie jest telefon tej osoby", onclick: () => { tel.delete(a); rysujTel(); }}); return b; }), s); };
       rysujTel();
-      const w = dod.el("div", {className: "aut-w"}, n, f, dod.el("label", {className: "aut-d"}, r, "reszta"), przycisk("🗑", () => w.remove(), "Usuń osobę z listy (zdjęcia zostają)"), tl);
-      w.dane = () => ({id: o.id || "", nazwa: n.value, wzorce: f.value.split("\n"), telefony: [...tel], domyslna: r.checked}); lista.append(w); return n;
+      const w = dod.el("div", {className: "aut-w"}, n, f, przycisk("🗑", () => { if (glowny === w) glowny = null; w.remove(); rysujGl(); }, "Usuń osobę z listy (zdjęcia zostają)"), tl);
+      w.dane = () => ({id: o.id || "", nazwa: n.value, wzorce: f.value.split("\n"), telefony: [...tel], domyslna: w === glowny}); if (o.domyslna) glowny = w; n.oninput = rysujGl; lista.append(w); rysujGl(); return n;
     };
     zrodlo.forEach(wiersz); if (!zrodlo.length) wiersz();
     const zapisz = przycisk("Zapisz i oznacz zdjęcia", async () => {
@@ -65,7 +69,8 @@ const aut = {
     const t = dod.okno("Kto robił zdjęcia", true,
       dod.el("p", {textContent: "Wybierz telefony każdej osoby. Gdy dwie mają taki sam, program rozpoznaje je po folderze, z którego przyszło zdjęcie: wpisz fragment ścieżki kopii telefonu (każdy w osobnej linii)."}),
       lista, przycisk("＋ Dodaj osobę", () => wiersz().focus()),
-      dod.el("p", {className: "info", textContent: "„Reszta” to osoba, do której trafiają zdjęcia ze wszystkich pozostałych aparatów i telefonów. Obrazki bez danych aparatu (np. z komunikatorów) i zdjęcia, których nie da się rozstrzygnąć, zostają bez inicjału. Pojedyncze poprawisz ręcznie: zaznacz je i kliknij 👤 Autor."}),
+      dod.el("label", {className: "aut-gl"}, dod.el("b", {textContent: "Kto robił zdjęcia wszystkimi pozostałymi aparatami i telefonami?"}), gl),
+      dod.el("p", {className: "info", textContent: "Obrazki bez danych aparatu (np. z komunikatorów) i zdjęcia, których nie da się rozstrzygnąć, zostają bez inicjału. Pojedyncze poprawisz ręcznie: zaznacz je i kliknij 👤 Autor."}),
       dod.dol(przycisk("Anuluj", () => t.zamknij()), zapisz));
   },
   reczne() {

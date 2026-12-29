@@ -63,6 +63,17 @@ def test_wspolna_biblioteka_w_katalogu_jednej_osoby_nie_robi_z_niej_autora_wszys
     assert _rodzina(telefony=True) == ma       # telefony wskazane w oknie
 
 
+def test_pomylka_w_oknie_reszta_poprawia_sie_raz(tmp_path):
+    from types import SimpleNamespace
+    st = SimpleNamespace(katalog=tmp_path, projekt={"nazwa": "Łucja"})
+    p = tmp_path / "autorzy.json"
+    osoby = [{"id": "ala", "nazwa": "Ala", "wzorce": ["\\homes\\ala\\"]}, {"id": "lucja", "nazwa": "Lucja", "wzorce": []}]
+    autorzy.plik_json.zapisz(p, {"osoby": osoby, "domyslna": "ala"})
+    assert autorzy.popraw_domyslna(st) and autorzy.wczytaj(tmp_path)["domyslna"] == "lucja"
+    autorzy.zapisz(tmp_path, {"osoby": [{**osoby[0], "domyslna": True}, osoby[1]]})      # świadomy wybór w nowym oknie zostaje
+    assert not autorzy.popraw_domyslna(st) and autorzy.wczytaj(tmp_path)["domyslna"] == "ala"
+
+
 def test_film_z_mieszanej_kopii_po_zdjeciach_z_tej_samej_chwili():
     pl = [_p(f"s23-{i}", aparat="S23", data=f"2026-12-26T10:2{i}:00") for i in range(5)] + [_p(f"s25-{i}", aparat="S25", data=f"2026-12-25T19:2{i}:00") for i in range(5)]
     pl += [_p("f1", aparat="", rodzaj="film", data="2026-12-26T10:23:30"), _p("f2", aparat="", rodzaj="film", data="2026-12-25T19:25:17"), _p("f3", aparat="", rodzaj="film", data="2026-12-24T12:00:00")]

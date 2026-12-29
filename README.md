@@ -174,6 +174,8 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.71.3:** 👤 Kto robił zdjęcia: zamiast znacznika „reszta” przy każdej osobie jest jedno pytanie, kto robił zdjęcia pozostałymi aparatami. Pomyłkę z poprzedniego okna program poprawia sam, gdy projekt nosi imię jednej z osób.
+
 **1.71.2:** 🌴 Przewodnik PDF do Mojej Madery i Majorki: gdy przy miejscu jest tylko link „Otwórz w Google Maps”, nazwa brana jest z adresu mapy. Poprawione położenie dworu Son Marroig na Majorce.
 
 **1.71.1:** 👤 Kto robił zdjęcia: każdej osobie można wskazać jej telefony, a o autorze decyduje model zapisany w zdjęciu; folder rozróżnia tylko osoby z takim samym telefonem. Przycisk „Wszyscy” wyłącza filtr osoby. Wspólna biblioteka trzymana w katalogu domowym jednej osoby nie przypisuje jej już wszystkich zdjęć. Gdy filtr nic nie znajdzie, widać dlaczego i przycisk „Pokaż wszystkie”. ✈ Przycisk „Połącz ponownie ze Stravą” jest widoczny od razu po uruchomieniu programu.
@@ -341,7 +343,7 @@ grupa zaznaczona; odznaczasz prawdziwe zdjęcia i „✓ Zatwierdź grupę” (z
 - **📦 Eksport kopii** do wybranego folderu: rozmiar, jakość, usunięcie GPS i znak wodny.
 - **✎ Zmiana nazw hurtem** według wzoru ({data}, {czas}, {miejsce}, {aparat}, {folder}, {nazwa}, {nr}) z podglądem i „Cofnij”. Albumy, ulubione, osoby i pliki .xmp trafiają za zdjęciem.
 - **📷 Dane aparatu i histogram** we ℹ Właściwościach: przysłona, czas, ISO, ogniskowa, obiektyw i lampa oraz ostrzeżenie o prześwietleniu.
-- **Kto robił zdjęcia**: kółka z inicjałami na pasku pokazują zdjęcia jednej osoby; osoby i foldery ich kopii ustawisz w lejku → „Kto robił zdjęcia…”. O autorze decyduje kolejno: ręczne oznaczenie, telefon, przy takich samych telefonach folder kopii, osoba domyślna („reszta”).
+- **Kto robił zdjęcia**: kółka z inicjałami na pasku pokazują zdjęcia jednej osoby; osoby i foldery ich kopii ustawisz w lejku → „Kto robił zdjęcia…”. O autorze decyduje kolejno: ręczne oznaczenie, telefon, przy takich samych telefonach folder kopii, osoba wybrana dla pozostałych aparatów.
 - **Filtry** (lejek na pasku): kto robił, aparat albo telefon i pora dnia (rano, dzień, wieczór, noc).
 - **👤 Imię wpisujesz wprost pod twarzą** na liście Osób. To samo imię przy dwóch twarzach łączy je w jedną osobę.
 
