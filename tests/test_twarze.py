@@ -233,7 +233,7 @@ def test_lista_osob_czyta_sam_indeks_nie_wektory(tmp_path):
     g = SimpleNamespace(_db=_db, _warunek=lambda *_: ("", ()), baza=plik)
     w = twarze.osoby(g)
     assert [(o["id"], o["n"], o["twarz"]) for o in w["osoby"]] == [(2, 2, 5), (1, 3, 2)]
-    lista = next(z for z in zapytania if "najlepsza" in z)
+    lista = next(z for z in zapytania if "g_twarze_przod p" in z and "t.osoba > 0" in z)
     plan = [r[3] for r in db.execute("EXPLAIN QUERY PLAN " + lista) if "g_twarze" in r[3]]
     assert plan and all("COVERING INDEX g_twarze_lista" in p for p in plan), plan
     assert "twarzy 6, osób 2, z imieniem 1" in twarze.podsumowanie(g)
@@ -244,3 +244,53 @@ def test_powtorki_wolnych_zapytan_zwiniete_w_raporcie():
     lin = [f"2026-12-30 02:5{i}:00,1 INFO    [Thread-{i} (x)] Wolne zapytanie: GET /api/g/osoby — {10 + i}.5 s" for i in range(4)]
     w = logi.zwin_powtorki(["a"] + lin + ["b", lin[0]])
     assert len(w) == 4 and "4 razy, 10.5–13.5 s" in w[1] and w[2:] == ["b", lin[0]]
+
+
+def test_na_wprost_wygrywa_z_profilem():
+    prosto = [(30, 40), (70, 40), (50, 62), (34, 82), (66, 82)]
+    bokiem = [(30, 40), (52, 40), (58, 62), (34, 82), (52, 82)]
+    w_dol = [(30, 40), (70, 40), (50, 78), (34, 82), (66, 82)]
+    assert twarze.na_wprost(prosto) > 0.9
+    assert twarze.na_wprost(bokiem) < 0.4 and twarze.na_wprost(w_dol) < 0.6
+    assert twarze.na_wprost([(70, 40), (30, 40), (50, 62), (66, 82), (34, 82)]) == 0
+
+
+def test_miniatura_osoby_na_wprost_a_w_duzej_grupie_najnowsza():
+    # (id, na wprost, pewność, data)
+    t = [(1, .9, .8, "2015-01-01 10:00:00"), (2, .8, .9, "2024-05-01 10:00:00"), (3, .2, .99, "2025-01-01 10:00:00"), (4, .85, .9, "2099-01-01 00:00:00")]
+    assert twarze._wybierz_twarz(t, 4) == 1                      # mała grupa: najlepiej widoczna twarz
+    assert twarze._wybierz_twarz(t, 30) == 2                     # duża: najnowsza dobra — nie profil i nie data z przyszłości
+    assert twarze._wybierz_twarz([(5, None, .7, None), (6, None, .9, None)], 2) == 6   # jeszcze nie policzone: jak dotąd
+
+
+def _baza_osob(tmp_path, nazwy):
+    from types import SimpleNamespace
+    plik = tmp_path / "o.db"
+    db = twarze.otworz_baze(plik)
+    for i, n in enumerate(nazwy, 1):
+        db.execute("INSERT INTO pliki (sciezka,korzen,wzgledna,rozmiar,mtime,rodzaj,rozszerzenie,skan) VALUES (?,?,?,1,1,'zdjecie','.jpg',1)", (f"/z/{i}.jpg", "/z", f"{i}.jpg"))
+        db.execute("INSERT INTO g_osoby(id,nazwa) VALUES (?,?)", (i, n))
+        db.execute("INSERT INTO g_twarze(id,sciezka,wynik,wektor,osoba) VALUES (?,?,.9,x'00',?)", (i, f"/z/{i}.jpg", i))
+    db.commit()
+    return db, SimpleNamespace(_db=lambda: skaner.otworz_baze(plik), _warunek=lambda *_: ("", ()), baza=plik)
+
+
+def test_to_samo_imie_scala_takze_z_polskimi_literami(tmp_path):
+    db, g = _baza_osob(tmp_path, ["Łukasz", "", "łukasz", ""])
+    db.execute("UPDATE g_osoby SET ukryta=1 WHERE id=1"); db.commit()
+    assert twarze.nazwij(g, 2, " ŁUKASZ ") == {"ok": True, "polaczono": 1}
+    assert [(o["id"], o["nazwa"], o["n"]) for o in twarze.osoby(g)["osoby"]] == [(1, "Łukasz", 3)]   # wszystkie razem i widoczna
+    # napis „Bez imienia” to nie imię: nie nadaje się go i nie scala po nim
+    assert twarze.nazwij(g, 4, "Bez imienia") == {"ok": True}
+    assert db.execute("SELECT nazwa FROM g_osoby WHERE id=4").fetchone()[0] == ""
+
+
+@pytest.mark.skipif(bool(twarze.dostepne()), reason="brak OpenCV / ONNX Runtime")
+def test_starsze_twarze_oceniane_z_miniatur(tmp_path, monkeypatch):
+    db, g = _baza_osob(tmp_path, ["", "Bez imienia"])
+    db.execute("UPDATE g_twarze SET miniatura=x'01' WHERE id=1"); db.commit()
+    prawdziwa = twarze._przod_z_miniatury
+    monkeypatch.setattr(twarze, "_przod_z_miniatury", lambda det, dane, *a: .8 if dane == b"\x01" else prawdziwa(det, dane, *a))
+    twarze.policz_na_wprost(g, w_tle=False)
+    assert dict(db.execute("SELECT id, przod FROM g_twarze_przod").fetchall()) == {1: .8, 2: 0}   # druga nie ma miniatury
+    assert db.execute("SELECT COUNT(*) FROM g_osoby WHERE nazwa!=''").fetchone()[0] == 0

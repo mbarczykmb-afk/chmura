@@ -244,6 +244,12 @@ body.pasek-schowany #pasek-pokaz{display:block;position:fixed;top:0;right:14px;z
 .k.osoba .op .imie:hover{background:var(--akc-miekki);outline:1px dashed var(--akc)}
 .k.osoba .op .imie:hover::after{content:" ✎";color:var(--akc);font-style:normal}
 .k.osoba .op input.imie-pole{width:92%;font:inherit;font-weight:700;text-align:center;border:1px solid var(--akc);border-radius:6px;padding:2px 6px;background:var(--bg);color:var(--fg)}
+.imiona-lista{position:fixed;z-index:10050;overflow:auto;padding:5px;border:1px solid var(--lin);border-radius:12px;background:var(--panel);color:var(--fg);box-shadow:0 12px 34px rgba(0,0,0,.28);text-align:left}
+.imiona-lista.w-oknie{position:static;max-height:min(230px,34vh);margin-top:8px;box-shadow:none}
+.imiona-lista>div{display:flex;align-items:center;gap:10px;padding:5px 8px;border-radius:8px;cursor:pointer;min-height:40px}
+.imiona-lista>div:hover,.imiona-lista>div[aria-selected=true]{background:var(--akc-miekki)}
+.imiona-lista img{width:34px;height:34px;border-radius:50%;object-fit:cover;flex:none}
+.imiona-lista b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}.imiona-lista span{color:var(--mut);font-size:12.5px;white-space:nowrap}
 .para-pyt{grid-column:1/-1;display:flex;align-items:center;gap:16px;padding:14px 18px;border:1px solid var(--lin);border-radius:16px;background:var(--panel);justify-self:start;max-width:100%}
 .para-pyt figure{margin:0;text-align:center;font-size:12.5px;color:var(--mut)}.para-pyt img{width:96px;height:96px;border-radius:50%;object-fit:cover;display:block;cursor:pointer;margin:0 auto 6px}
 .para-tekst{display:flex;flex-direction:column;gap:4px;padding-left:6px}.para-tekst b{font-size:16px}.para-tekst span{color:var(--mut);font-size:13px}.para-odp{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}

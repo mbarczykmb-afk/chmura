@@ -355,6 +355,7 @@ class Stan:
             g = self.przegladarka.galeria
             if twarze.dostepne() is None and twarze.do_odswiezenia(g):
                 twarze.start(g)
+            twarze.policz_na_wprost(g)
         except Exception:  # noqa: BLE001 — to tylko udogodnienie
             LOG.exception("Osoby: nie udało się wznowić")
 

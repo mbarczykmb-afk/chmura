@@ -1078,10 +1078,10 @@ function rysujFiltr() {
     const t = document.createElement("span"); t.className = "tyt"; t.textContent = "👤 " + (z.nazwa || "Bez imienia"); f.append(t, inf(ile(g.razem)));
     const p = pokaz(); if (p) f.append(p);
     if (W_PROGRAMIE) f.append(przycisk("✎ Imię", async () => {
-      const n = await oknoWpisz("Imię (albo opis, np. „Babcia Zosia”):", z.nazwa || ""); if (n === null) return;
+      const n = await oknoWpisz("Imię (albo opis, np. „Babcia Zosia”):", z.nazwa === "Bez imienia" ? "" : z.nazwa || "", {pole: (p, ok) => podpowiadajImiona(p, z.osoba, ok)}); if (n === null) return;
       const w = await post("/api/g/osoba/nazwa", {id: z.osoba, nazwa: n});
       if (w.polaczono) { z.osoba = w.polaczono; toastG(`👤 Połączono z „${n.trim()}” — to ta sama osoba.`); }
-      z.nazwa = n.trim(); pokazWyniki(z);
+      osoby.dane = null; z.nazwa = n.trim(); pokazWyniki(z);
     }, "Nadaj imię — potem znajdziesz tę osobę także wpisując imię w wyszukiwarkę"),
     przycisk("🙈 Ukryj", async () => { await post("/api/g/osoba/ukryj", {id: z.osoba, tak: true}); widok("osoby"); },
              "Ukryj tę osobę na liście (np. obcy w tle) — zdjęcia zostają"));
@@ -1299,13 +1299,57 @@ function pytanieOPare(pary) {
     a.className = "para-odp"; a.append(przycisk("Tak, ta sama", odp(true), "Połącz w jedną osobę", "akt"), przycisk("Nie, różne", odp(false), "Nie pytaj więcej o tę parę"),
       przycisk("Pomiń", () => { pary.push(pary.shift()); pokaz(); }, "Pokaż następną parę"));
     tekst.className = "para-tekst"; tekst.append(h, i, a);
-    box.replaceChildren(twarz(p.a, p.osoby[0]), twarz(p.b, p.osoby[1]), tekst);
+    box.replaceChildren(twarz(p.osoby[0].twarz || p.a, p.osoby[0]), twarz(p.osoby[1].twarz || p.b, p.osoby[1]), tekst);
   };
   pokaz(); return box;
 }
 function liczbaOsob(n) {
   const k = n % 10, d = n % 100;
   return `${n} ${n === 1 ? "osoba" : k >= 2 && k <= 4 && !(d >= 12 && d <= 14) ? "osoby" : "osób"}`;
+}
+// lista imion już użytych, pod polem do wpisywania: klik albo ↑ ↓ Enter; wybranie istniejącego imienia łączy obie grupy zdjęć
+const bezOgonkow = s => s.toLocaleLowerCase("pl").replace(/ł/g, "l").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+function podpowiadajImiona(pole, bezOsoby, wybrano) {
+  const lista = document.createElement("div"); lista.className = "imiona-lista"; lista.setAttribute("role", "listbox"); lista.id = "imiona-lista";
+  const wOknie = !!pole.closest(".okno"); if (wOknie) lista.classList.add("w-oknie");   // w oknie pytania lista rozsuwa je, zamiast zasłaniać OK
+  let wsz = [], widoczne = [], nr = -1, pisane = false;
+  const schowaj = () => { lista.remove(); removeEventListener("scroll", ustaw, true); removeEventListener("resize", ustaw); };
+  function ustaw() {
+    if (!pole.isConnected) { schowaj(); return; }
+    if (wOknie) return;
+    const p = pole.getBoundingClientRect(), szer = Math.min(Math.max(p.width, 230), innerWidth - 16), dol = innerHeight - p.bottom - 12, gora = p.top - 12, wgore = dol < 180 && gora > dol;
+    lista.style.width = szer + "px"; lista.style.left = Math.max(8, Math.min(p.left + p.width / 2 - szer / 2, innerWidth - szer - 8)) + "px";
+    lista.style.maxHeight = Math.min(300, wgore ? gora : dol) + "px";
+    lista.style.top = wgore ? "" : p.bottom + 4 + "px"; lista.style.bottom = wgore ? innerHeight - p.top + 4 + "px" : "";
+  }
+  const zaznacz = n => { nr = n; [...lista.children].forEach((e, i) => { e.setAttribute("aria-selected", i === nr); if (i === nr) e.scrollIntoView({block: "nearest"}); }); };
+  const pokaz = () => {
+    const q = pisane ? bezOgonkow(pole.value.trim()) : "", b = o => bezOgonkow(o.nazwa);
+    widoczne = wsz.filter(o => b(o).includes(q)).sort((x, y) => b(y).startsWith(q) - b(x).startsWith(q) || y.n - x.n);
+    nr = -1;
+    lista.replaceChildren(...widoczne.map(o => {
+      const w = document.createElement("div"), n = document.createElement("b"), m = document.createElement("span"); w.setAttribute("role", "option");
+      if (o.twarz) { const im = new Image(); im.src = url("/api/g/twarz", {id: o.twarz}); im.alt = ""; w.append(im); }
+      n.textContent = o.nazwa; m.textContent = liczbaZdjec(o.n); w.append(n, m); w.title = `To ${o.nazwa} — połącz z tą osobą`;
+      w.onmousedown = e => { e.preventDefault(); e.stopPropagation(); }; w.onclick = e => { e.stopPropagation(); wybierz(o); };
+      return w;
+    }));
+    if (widoczne.length) { if (!lista.isConnected) { if (wOknie) pole.after(lista); else document.body.append(lista); addEventListener("scroll", ustaw, true); addEventListener("resize", ustaw); } ustaw(); } else schowaj();
+  };
+  const wybierz = o => { pole.value = o.nazwa; schowaj(); wybrano(); };
+  pole.setAttribute("autocomplete", "off"); pole.setAttribute("aria-controls", "imiona-lista");
+  pole.addEventListener("input", () => { pisane = true; pokaz(); });
+  pole.addEventListener("blur", schowaj);
+  pole.addEventListener("focus", () => { if (wsz.length) pokaz(); });
+  const zrodlo = osoby.dane ? Promise.resolve(osoby.dane) : api("/api/g/osoby");
+  zrodlo.then(d => { wsz = d.osoby.filter(o => o.nazwa && o.id !== bezOsoby); if (document.activeElement === pole) pokaz(); }).catch(() => {});
+  return e => {   // klawisze listy: true = obsłużone
+    if (!lista.isConnected) return false;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { const n = widoczne.length; zaznacz(e.key === "ArrowDown" ? (nr + 1) % n : (nr <= 0 ? n : nr) - 1); }
+    else if (e.key === "Enter" && nr >= 0) wybierz(widoczne[nr]);
+    else return false;
+    e.preventDefault(); return true;
+  };
 }
 function edytujImie(o, el) {
   const pole = document.createElement("input"); pole.className = "imie-pole"; pole.value = o.nazwa || "";
@@ -1322,8 +1366,9 @@ function edytujImie(o, el) {
     } catch (e) { toastG(e.message); }
     rysujOsoby();
   };
+  const klawisz = podpowiadajImiona(pole, o.id, () => zapisz(true));
   pole.onclick = e => e.stopPropagation();
-  pole.onkeydown = e => { e.stopPropagation(); if (e.key === "Enter") zapisz(true); if (e.key === "Escape") zapisz(false); };
+  pole.onkeydown = e => { e.stopPropagation(); if (klawisz(e)) return; if (e.key === "Enter") zapisz(true); if (e.key === "Escape") zapisz(false); };
   pole.onblur = () => zapisz(true);
 }
 async function startTwarzy() {

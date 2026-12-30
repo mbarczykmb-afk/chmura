@@ -174,6 +174,8 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.76.0:** Osoby: miniatura pokazuje twarz na wprost, a przy co najmniej 20 zdjęciach najnowszą dobrą twarz. Przy wpisywaniu imienia pojawia się lista już użytych; to samo imię łączy obie grupy zdjęć, także przy polskich literach.
+
 **1.75.1:** Osoby otwierają się kilkanaście razy szybciej przy dużej bibliotece. Raport podaje policzone twarze i osoby także po ponownym uruchomieniu i zwija powtarzające się wpisy.
 
 **1.75.0:** Okno nie zawiesza się na wolnym dysku: miniatury, które się nie wczytały od razu, nie blokują już reszty programu, a wygląd i skrypty pobierane są raz na wersję. Menu ma własny, subtelny odcień, oddzielony od pulpitu (komputer, telefon, iPad). Osoby pokazują, ile jeszcze potrwa szukanie twarzy. Na telefonie są imiona osób i nazwy kolekcji. Ustawienia z telefonu nie pokazują odmów. Poprawione pola w ciemnym motywie i kolory raportu.

@@ -2058,6 +2058,7 @@ def obsluz_api(g: Galeria, sciezka: str, q: dict, okno: bool = False):
         if sciezka == "/api/g/osoby" and q.get("stan"):
             return twarze.postep(g), None
         if sciezka == "/api/g/osoby":
+            twarze.policz_na_wprost(g)
             return {**twarze.osoby(g, bool(q.get("wszystkie"))), "pary": twarze.propozycje(g)}, None
         if sciezka == "/api/g/twarz":
             return twarze.miniatura_twarzy(g, i("id")), "image/jpeg"

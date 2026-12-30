@@ -5,7 +5,7 @@
 // Enter = OK, Esc = Anuluj. Operacje „NA STAŁE” mają czerwony przycisk.
 "use strict";
 
-function oknoPytania(tekst, {wpis = null, tylkoOk = false, ok = "OK", anuluj = "Anuluj"} = {}) {
+function oknoPytania(tekst, {wpis = null, tylkoOk = false, ok = "OK", anuluj = "Anuluj", pole: dodatek = null} = {}) {
   return new Promise(gotowe => {
     const t = String(tekst ?? ""), i = t.indexOf("\n\n");
     let glowne = i >= 0 ? t.slice(0, i) : t, reszta = i >= 0 ? t.slice(i + 2) : "";
@@ -20,7 +20,7 @@ function oknoPytania(tekst, {wpis = null, tylkoOk = false, ok = "OK", anuluj = "
     const tg = document.createElement("div"); tg.className = "pyt-tekst"; tg.textContent = glowne;
     h.append(ikona, tg); o.append(h);
     if (reszta) { const r = document.createElement("div"); r.className = "pyt-reszta"; r.textContent = reszta; o.append(r); }
-    let pole = null;
+    let pole = null, klawiszPola = null;   // dodatek: lista podpowiedzi pod polem, oddaje obsługę klawiszy (true = obsłużone)
     if (wpis !== null) {
       pole = document.createElement("input"); pole.type = "text"; pole.className = "pyt-pole"; pole.value = wpis;
       o.append(pole);
@@ -41,7 +41,9 @@ function oknoPytania(tekst, {wpis = null, tylkoOk = false, ok = "OK", anuluj = "
     const nie = () => koniec(wpis !== null ? null : (tylkoOk ? undefined : false));
     bOk.onclick = tak; bNie.onclick = nie;
     tlo.addEventListener("mousedown", e => { if (e.target === tlo && !tylkoOk) nie(); });
+    if (pole && dodatek) klawiszPola = dodatek(pole, tak);
     function klaw(e) {
+      if (klawiszPola && klawiszPola(e)) { e.stopPropagation(); return; }
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); tylkoOk ? tak() : nie(); }
       else if (e.key === "Enter" && !(e.target && e.target.tagName === "BUTTON" && e.target !== bOk)) { e.preventDefault(); e.stopPropagation(); tak(); }
       else e.stopPropagation();  // klawisze nie trafiają do podglądu zdjęcia pod spodem (strzałki, Delete…)
