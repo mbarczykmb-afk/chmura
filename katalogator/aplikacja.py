@@ -1658,7 +1658,9 @@ class Stan:
                   f"autorzy zdjęć: {'liczę' if autorzy._stan['trwa'] else 'gotowe'} · wyprawy: {'sprawdzam' if self._samo.locked() else 'spokój'}"]
             t = twarze.stan(self.przegladarka.galeria.baza)
             w += [f"Osoby (silnik {twarze.SILNIK}, model {'pobrany' if twarze.model_pobrany() else 'niepobrany'}): {'TRWA · ' if t.get('trwa') else ''}{t.get('komunikat') or 'spokój'} "
-                  f"{t.get('zrobione') or 0} z {t.get('wszystkie') or 0} zdjęć, twarzy {t.get('twarzy') or 0} {t.get('blad') or ''}".rstrip(), ""]
+                  f"{t.get('zrobione') or 0} z {t.get('wszystkie') or 0} zdjęć, twarzy {t.get('twarzy') or 0} {t.get('blad') or ''}".rstrip()] if t.get("trwa") or t.get("blad") else [
+                  f"Osoby (silnik {twarze.SILNIK}): {twarze.podsumowanie(self.przegladarka.galeria)}"]
+            w.append("")
             st = self.stan()
             w.append("=== Stan ===")
             for k in ("skan", "dup"):  # „trwa” — żeby „Folder 2 z 2” nie wyglądał na zawieszony stan
@@ -1689,7 +1691,7 @@ class Stan:
                 db.close()
         except Exception as e:
             w.append(f"(nie udało się zebrać stanu: {type(e).__name__}: {e})")
-        w += ["", "=== Dziennik błędów (ostatnie linie) ===", logi.ogon(300) or "(pusty)"]
+        w += ["", "=== Dziennik błędów (ostatnie linie) ===", logi.ogon(300, zwin=True) or "(pusty)"]
         return "\n".join(w)
 
     def zapisz_raport(self, opis: str = "") -> Path:

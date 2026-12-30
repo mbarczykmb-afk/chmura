@@ -6,6 +6,7 @@ Nieobsłużone wyjątki (także w wątkach) trafiają do dziennika zamiast okien
 
 from __future__ import annotations
 
+import re
 import logging
 import logging.handlers
 import os
@@ -55,7 +56,24 @@ def plik() -> Path | None:
     return _plik
 
 
-def ogon(linie: int = 400) -> str:
+_WOLNE = re.compile(r"^(\S+ \S+) .*Wolne zapytanie: (\S+ \S+) — ([\d.]+) s$")
+
+
+def zwin_powtorki(linie: list[str]) -> list[str]:
+    """Kolejne wolne zapytania o to samo w jednej linii, żeby setki powtórek nie zasłaniały reszty."""
+    out: list[str] = []
+    i = 0
+    while i < len(linie):
+        m = _WOLNE.match(linie[i])
+        j, czasy = i + 1, [float(m[3])] if m else []
+        while m and j < len(linie) and (n := _WOLNE.match(linie[j])) and n[2] == m[2]:
+            czasy.append(float(n[3])); koniec = n[1]; j += 1
+        out.append(f"{m[1]} – {koniec} Wolne zapytanie: {m[2]} — {len(czasy)} razy, {min(czasy)}–{max(czasy)} s" if len(czasy) > 1 else linie[i])
+        i = j
+    return out
+
+
+def ogon(linie: int = 400, zwin: bool = False) -> str:
     """Ostatnie linie dziennika (także z poprzedniego pliku po rotacji)."""
     if not _plik:
         return ""
@@ -65,7 +83,8 @@ def ogon(linie: int = 400) -> str:
             teksty.append(p.read_text(encoding="utf-8", errors="replace"))
         except OSError:
             pass
-    return "\n".join("".join(teksty).splitlines()[-linie:])
+    wszystkie = "".join(teksty).splitlines()
+    return "\n".join((zwin_powtorki(wszystkie) if zwin else wszystkie)[-linie:])
 
 
 def system() -> dict:

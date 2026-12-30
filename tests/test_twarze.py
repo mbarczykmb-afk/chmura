@@ -208,3 +208,39 @@ def test_przyspieszenie_modelu_zmienia_tylko_znikome_wagi(tmp_path):
     w = twarze._model_szybki(plik)
     oczek = np.where(np.abs(wagi) < 1e-15, 0, wagi).astype(np.float32)
     assert len(w) == plik.stat().st_size and oczek.tobytes() in w and calk.tobytes() in w and b"graf" in w
+
+
+def test_lista_osob_czyta_sam_indeks_nie_wektory(tmp_path):
+    """Tabela twarzy ma setki MB wektorów i miniatur: lista osób nie może jej czytać (kilkanaście sekund z zimnego dysku)."""
+    from types import SimpleNamespace
+
+    from katalogator import skaner, twarze
+    plik = tmp_path / "k.db"
+    db = skaner.otworz_baze(plik)
+    twarze.przygotuj(db)
+    for i in range(5):
+        db.execute("INSERT INTO pliki (sciezka,korzen,wzgledna,rozmiar,mtime,rodzaj,rozszerzenie,skan) VALUES (?,?,?,1,1,'zdjecie','.jpg',1)", (f"/z/{i}.jpg", "/z", f"{i}.jpg"))
+    db.execute("INSERT INTO g_osoby(id,nazwa) VALUES (1,''),(2,'Ala')")
+    for i, (o, wynik) in enumerate([(1, .7), (1, .9), (1, .8), (2, .9), (2, .95), (None, .9)]):
+        db.execute("INSERT INTO g_twarze(id,sciezka,wynik,wektor,osoba) VALUES (?,?,?,x'00',?)", (i + 1, f"/z/{i % 5}.jpg", wynik, o))
+    db.commit()
+    zapytania = []
+
+    def _db():
+        d = skaner.otworz_baze(plik)
+        d.set_trace_callback(zapytania.append)
+        return d
+    g = SimpleNamespace(_db=_db, _warunek=lambda *_: ("", ()), baza=plik)
+    w = twarze.osoby(g)
+    assert [(o["id"], o["n"], o["twarz"]) for o in w["osoby"]] == [(2, 2, 5), (1, 3, 2)]
+    lista = next(z for z in zapytania if "najlepsza" in z)
+    plan = [r[3] for r in db.execute("EXPLAIN QUERY PLAN " + lista) if "g_twarze" in r[3]]
+    assert plan and all("COVERING INDEX g_twarze_lista" in p for p in plan), plan
+    assert "twarzy 6, osób 2, z imieniem 1" in twarze.podsumowanie(g)
+
+
+def test_powtorki_wolnych_zapytan_zwiniete_w_raporcie():
+    from katalogator import logi
+    lin = [f"2026-12-30 02:5{i}:00,1 INFO    [Thread-{i} (x)] Wolne zapytanie: GET /api/g/osoby — {10 + i}.5 s" for i in range(4)]
+    w = logi.zwin_powtorki(["a"] + lin + ["b", lin[0]])
+    assert len(w) == 4 and "4 razy, 10.5–13.5 s" in w[1] and w[2:] == ["b", lin[0]]

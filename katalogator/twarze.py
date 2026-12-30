@@ -69,7 +69,8 @@ CREATE TABLE IF NOT EXISTS g_twarze (id INTEGER PRIMARY KEY AUTOINCREMENT, sciez
                                      x REAL, y REAL, w REAL, h REAL, wynik REAL, wektor BLOB NOT NULL,
                                      osoba INTEGER, reczna INTEGER NOT NULL DEFAULT 0, miniatura BLOB);
 CREATE INDEX IF NOT EXISTS g_twarze_sciezka ON g_twarze(sciezka);
-CREATE INDEX IF NOT EXISTS g_twarze_osoba ON g_twarze(osoba);
+DROP INDEX IF EXISTS g_twarze_osoba;
+CREATE INDEX IF NOT EXISTS g_twarze_lista ON g_twarze(osoba, wynik, sciezka);
 CREATE TABLE IF NOT EXISTS g_twarze_pary (a INTEGER NOT NULL, b INTEGER NOT NULL, ta_sama INTEGER NOT NULL, PRIMARY KEY (a, b));
 CREATE TABLE IF NOT EXISTS g_twarze_meta (klucz TEXT PRIMARY KEY, wartosc TEXT);
 """
@@ -898,17 +899,31 @@ def postep(galeria) -> dict:
         db.close()
 
 
+def podsumowanie(galeria) -> str:
+    """Do raportu: ile policzono do tej pory (z bazy, więc także po ponownym uruchomieniu)."""
+    p = postep(galeria)
+    db = galeria._db()
+    try:
+        t, o = db.execute("SELECT COUNT(*), COUNT(DISTINCT osoba) FROM g_twarze").fetchone()
+        n = db.execute("SELECT COUNT(*) FROM g_osoby WHERE nazwa!=''").fetchone()[0]
+    finally:
+        db.close()
+    return f"przejrzane {p['przejrzane']} z {p['zdjec']} zdjęć, twarzy {t}, osób {o}, z imieniem {n}"
+
+
 def osoby(galeria, wszystkie: bool = False) -> dict:
     db = galeria._db()
     try:
         przygotuj(db)
         w, arg = galeria._warunek()
+        # sam indeks g_twarze_lista: tabela trzyma wektory i miniatury (setki MB), a z zimnego dysku czytała się kilkanaście sekund
         wiersze = db.execute(
-            f"""SELECT o.id, o.nazwa, o.ukryta, o.okladka, COUNT(DISTINCT t.sciezka) n,
-                       (SELECT id FROM g_twarze WHERE osoba=o.id ORDER BY wynik DESC LIMIT 1) najlepsza
-                FROM g_osoby o JOIN g_twarze t ON t.osoba = o.id
-                WHERE t.sciezka IN (SELECT sciezka FROM pliki WHERE rodzaj='zdjecie' {w})
-                GROUP BY o.id ORDER BY (o.nazwa != '') DESC, n DESC""", arg).fetchall()
+            f"""SELECT o.id, o.nazwa, o.ukryta, o.okladka, s.n,
+                       (SELECT id FROM g_twarze INDEXED BY g_twarze_lista WHERE osoba=o.id ORDER BY wynik DESC LIMIT 1) najlepsza
+                FROM (SELECT osoba, COUNT(DISTINCT sciezka) n FROM g_twarze INDEXED BY g_twarze_lista
+                      WHERE osoba > 0 AND +sciezka IN (SELECT sciezka FROM pliki WHERE rodzaj='zdjecie' {w}) GROUP BY osoba) s
+                CROSS JOIN g_osoby o ON o.id = s.osoba
+                ORDER BY (o.nazwa != '') DESC, s.n DESC""", arg).fetchall()
         przejrzane = db.execute("SELECT COUNT(*) FROM g_twarze_pliki").fetchone()[0]
         zdjec = db.execute(f"SELECT COUNT(*) FROM pliki WHERE rodzaj='zdjecie' {w}", arg).fetchone()[0]
     finally:
