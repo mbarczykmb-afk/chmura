@@ -1840,6 +1840,7 @@ function createTripObject(dateKeys, dayMap) {
 
 // Master-Detail Navigation
 function showCatalogView() {
+  zamknijMapeDnia();
   document.getElementById('catalog-view').classList.remove('hidden');
   document.getElementById('detail-view').classList.add('hidden');
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2127,11 +2128,13 @@ function celeWyprawy(t) {
   return p.filter((_, i) => d[i] <= granica);
 }
 // okładka bez zdjęć: prawdziwa mapa okolicy z odwiedzonymi miejscami (kafelki OpenStreetMap, wczytywane przy przewijaniu)
-function mapkaWyprawy(t, W = 420, H = 210) {
-  const p = celeWyprawy(t); if (!p.length) return null;
+function mapkaWyprawy(t, W = 420, H = 210) { return mapkaPunktow(celeWyprawy(t), [], W, H); }
+// linie: [{ pts: [[lat, lon]…], rodzaj: 'slad' | 'google' | 'przerwa' }]
+function mapkaPunktow(kropkiTu, linie, W, H, zMaks = 13, widac = W) {   // widac: tyle szerokości na pewno mieści się na ekranie
+  const p = [...kropkiTu, ...linie.flatMap(l => l.pts)]; if (!p.length) return null;
   const sw = (z) => 256 * 2 ** z, X = (lon, z) => (lon + 180) / 360 * sw(z), Y = (lat, z) => { const s = Math.sin(lat * Math.PI / 180); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * sw(z); };
-  let z = 13; const roz = (k) => { const x = p.map(q => X(q[1], k)), y = p.map(q => Y(q[0], k)); return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)]; };
-  while (z > 3) { const [a, b, c, d] = roz(z); if (c - a <= W * 0.62 && d - b <= H * 0.58) break; z--; }
+  let z = zMaks; const roz = (k) => { const x = p.map(q => X(q[1], k)), y = p.map(q => Y(q[0], k)); return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)]; };
+  while (z > 3) { const [a, b, c, d] = roz(z); if (c - a <= widac * 0.62 && d - b <= H * 0.58) break; z--; }
   const [a, b, c, d] = roz(z), x0 = Math.round((a + c) / 2 - W / 2), y0 = Math.round((b + d) / 2 - H / 2), o = document.createElement('div'); o.className = 'wyp-mapka';
   const s = document.createElement('div'); s.style.cssText = `position:absolute;left:50%;top:50%;width:${W}px;height:${H}px;margin:${-H / 2}px 0 0 ${-W / 2}px`; o.append(s);
   for (let ty = Math.floor(y0 / 256); ty * 256 < y0 + H; ty++) for (let tx = Math.floor((x0 - 90) / 256); tx * 256 < x0 + W + 90; tx++) {
@@ -2139,10 +2142,49 @@ function mapkaWyprawy(t, W = 420, H = 210) {
     const i = new Image(); i.loading = 'lazy'; i.alt = ''; i.draggable = false; i.className = 'kafle-osm'; i.style.left = `${tx * 256 - x0}px`; i.style.top = `${ty * 256 - y0}px`; i.onerror = () => i.remove();
     i.src = `https://tile.openstreetmap.org/${z}/${((tx % 2 ** z) + 2 ** z) % 2 ** z}/${ty}.png`; s.append(i);
   }
-  const jest = new Set(), kropki = p.map(q => [Math.round(X(q[1], z) - x0), Math.round(Y(q[0], z) - y0)]).filter(([x, y]) => { const k = `${x >> 3},${y >> 3}`; return !jest.has(k) && jest.add(k); });
-  s.insertAdjacentHTML('beforeend', `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true">${kropki.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="7"/>`).join('')}</svg>`);
+  const jest = new Set(), kropki = kropkiTu.map(q => [Math.round(X(q[1], z) - x0), Math.round(Y(q[0], z) - y0)]).filter(([x, y]) => { const k = `${x >> 3},${y >> 3}`; return !jest.has(k) && jest.add(k); });
+  s.insertAdjacentHTML('beforeend', `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true">${linie.map(l => { const d = l.pts.map(q => `${(X(q[1], z) - x0).toFixed(1)},${(Y(q[0], z) - y0).toFixed(1)}`).join(' '); return `${l.rodzaj === 'przerwa' ? '' : `<polyline class="mk-obrys" points="${d}"/>`}<polyline class="mk-${l.rodzaj}" points="${d}"/>`; }).join('')}${kropki.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="7"/>`).join('')}</svg>`);
   o.insertAdjacentHTML('beforeend', '<small>© OpenStreetMap</small>'); return o;
 }
+// mapka jednego dnia: jego trasa, ślady i miejsca (na telefonie w karcie dnia; dotknięcie otwiera dużą mapę)
+function mapkaDnia(day, fotki) {
+  const ok = q => isFinite(q[0]) && isFinite(q[1]) && (q[0] || q[1]), rzadziej = l => { const k = Math.ceil(l.length / 300); return l.filter((_, i) => i % k === 0 || i === l.length - 1); };
+  const m = (day.events || []).filter(e => e.type === 'place').map(e => [+e.lat, +e.lon]).filter(ok), linie = [];
+  const pkt = (day.path || []).filter(q => Array.isArray(q) && ok(q));
+  if (pkt.length > 1 && window.trasaPodrozy) {
+    const { slady, przerwy } = window.trasaPodrozy._podziel(pkt);
+    for (const x of przerwy) linie.push({ pts: [x.a, x.b], rodzaj: 'przerwa' });
+    for (const x of slady) linie.push({ pts: rzadziej(x), rodzaj: 'google' });
+  }
+  for (const s of day.mountainTracks || []) { const l = (s.polyline || []).map(q => [q.lat ?? q[0], q.lon ?? q[1]]).filter(ok); if (l.length > 1) linie.push({ pts: rzadziej(l), rodzaj: 'slad' }); }
+  const kropki = m.length || linie.length ? m : (fotki || []).map(f => [+f.lat, +f.lon]).filter(ok);
+  return mapkaPunktow(kropki, linie, 960, 200, 15, 320);
+}
+window.mapkaDnia = mapkaDnia;
+
+// 🗺 duża mapa dnia na telefonie i iPadzie w pionie: cały ekran, wraca się przyciskiem albo gestem „wstecz”
+const waskiEkran = () => window.innerWidth < 1024;
+let mapaNaCalym = null;
+function otworzMapeDnia(dzien, punkty) {
+  const k = document.getElementById('map-container'); if (!k) return;
+  if (mapaNaCalym === null) { document.body.classList.add('mapa-dnia-otwarta');
+    // aplikacja na Androida: „wstecz” najpierw zamyka otwarte okno (.dlg-pyt) klawiszem Escape, dopiero potem wraca do listy
+    const znak = document.createElement('i'); znak.id = 'mapa-dnia-znak'; znak.className = 'dlg-pyt'; znak.style.display = 'none'; document.body.append(znak); history.pushState({ mapaDnia: 1 }, ''); }
+  mapaNaCalym = dzien; map && map.invalidateSize();
+  filterMapByDay(dzien, punkty);
+  const p = document.querySelector(`#trip-day-filter-bar [data-day="${dzien}"]`); if (p) p.parentElement.scrollLeft = p.offsetLeft - p.parentElement.clientWidth / 2 + p.clientWidth / 2;
+  document.getElementById('btn-zamknij-mape').focus({ preventScroll: true });
+}
+function schowajMapeDnia() {
+  if (mapaNaCalym === null) return;
+  mapaNaCalym = null; document.body.classList.remove('mapa-dnia-otwarta'); document.getElementById('mapa-dnia-znak')?.remove();
+  setTimeout(() => { if (map) map.invalidateSize(); }, 60);
+}
+function zamknijMapeDnia() { if (mapaNaCalym === null) return; schowajMapeDnia(); if (history.state && history.state.mapaDnia) history.back(); }
+window.addEventListener('popstate', schowajMapeDnia);
+window.addEventListener('resize', () => { if (!waskiEkran()) zamknijMapeDnia(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') zamknijMapeDnia(); });
+document.addEventListener('click', e => { if (e.target.closest('#btn-zamknij-mape')) zamknijMapeDnia(); });
 function tloWyprawy(o, t, W, H) {
   const m = mapkaWyprawy(t, W, H); if (m) return o.append(m);
   const k = window.kraje ? window.kraje.krajeTripu(t)[0] : '', s = k && window.kraje.sylwetka(k); if (s) o.innerHTML = `<svg class="wyp-szkic wyp-kontur" viewBox="0 0 100 100" aria-hidden="true"><path d="${s}"/></svg>`;
@@ -2381,9 +2423,11 @@ function renderTripDetail(trip) {
       btnFocus.addEventListener('click', () => {
         lastUserFilterClickTime = Date.now();
         activeElevationTrackIndex = 0;
-        filterMapByDay(dayNumber, allMapPoints);
+        if (waskiEkran()) otworzMapeDnia(dayNumber, allMapPoints); else filterMapByDay(dayNumber, allMapPoints);
       });
     }
+    const mapka = card.querySelector('.dz-mapka');
+    if (mapka) mapka.addEventListener('click', () => { lastUserFilterClickTime = Date.now(); activeElevationTrackIndex = 0; otworzMapeDnia(dayNumber, allMapPoints); });
 
     // Mountain track click & focus
     card.querySelectorAll('.mountain-track-card, .btn-focus-gps-track').forEach(trackEl => {
@@ -2418,6 +2462,8 @@ function renderTripDetail(trip) {
 
   currentActiveDayFilter = 'all';
   renderMapPoints(allMapPoints, trip.photos || []);
+
+  if (mapaNaCalym !== null) filterMapByDay(mapaNaCalym, allMapPoints);   // zdjęcia i ślady doszły, gdy duża mapa dnia jest otwarta
 
   // 1. Scrollytelling with IntersectionObserver
   setupScrollytelling(trip, allMapPoints);
@@ -2463,6 +2509,7 @@ function setupScrollytelling(trip, allMapPoints) {
   };
 
   tripDetailScrollyObserver = new IntersectionObserver((entries) => {
+    if (waskiEkran()) return;   // mapa nie stoi obok planu: przestawianie jej przy przewijaniu tylko wczytywałoby kafelki
     const visibleEntries = entries.filter(e => e.isIntersecting && e.intersectionRatio >= 0.4);
     if (visibleEntries.length === 0) return;
 
@@ -3111,7 +3158,8 @@ function renderMapPoints(points, photos = []) {
   }
 
   // Smart centering: focus on target places, mountain tracks and photos
-  const pointsToCenter = latlngs.length > 0 ? latlngs : routeToDraw;
+  const trasaDnia = rysowanoSlad && currentActiveDayFilter !== 'all' ? window.trasaPodrozy._punkty(trip, currentActiveDayFilter) : [];   // widać całą trasę dnia, nie samo miejsce
+  const pointsToCenter = latlngs.length > 0 ? [...latlngs, ...trasaDnia] : trasaDnia.length ? trasaDnia : routeToDraw;
   smartCenterMap(pointsToCenter, {
     isolateDestination: currentActiveDayFilter === 'all',
     padding: [45, 45],
@@ -3443,6 +3491,7 @@ function toggleElevationChartCollapse() {
 function focusMountainTrack(dayNumber, trackIndex, allMapPoints) {
   lastUserFilterClickTime = Date.now();
   activeElevationTrackIndex = trackIndex;
+  if (waskiEkran()) otworzMapeDnia(dayNumber, allMapPoints || []);
 
   if (currentActiveDayFilter !== dayNumber.toString() && currentActiveDayFilter !== dayNumber) {
     filterMapByDay(dayNumber, allMapPoints || []);
@@ -3457,10 +3506,6 @@ function focusMountainTrack(dayNumber, trackIndex, allMapPoints) {
     renderElevationProfile();
   }
 
-  const mapContainer = document.getElementById('map-container');
-  if (mapContainer && window.innerWidth < 1024) {
-    mapContainer.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
 }
 
 function renderElevationProfile() {

@@ -23,8 +23,8 @@
 
   function punkty(trip, dzien) {
     const wynik = [];
-    for (const d of (trip.days || [])) {
-      if (dzien !== 'all' && d.dayNumber !== parseInt(dzien, 10)) continue;
+    for (const [i, d] of (trip.days || []).entries()) {   // numer dnia to jego kolejność: zapisane wyprawy nie mają pola dayNumber
+      if (dzien !== 'all' && i + 1 !== parseInt(dzien, 10)) continue;
       for (const p of (d.path || [])) {
         if (!Array.isArray(p) || !isFinite(p[0]) || !isFinite(p[1]) || (!p[0] && !p[1])) continue;
         const o = wynik[wynik.length - 1];
@@ -201,7 +201,7 @@
   function dolozSlady(mapa, trip, dzien, numer) {
     pobierz(trip).then((akt) => {
       if (numer !== licznikRysunku || !akt || !akt.length) return;   // użytkownik przeszedł już dalej
-      const d = dzien === 'all' ? null : (trip.days || []).find(x => x.dayNumber === parseInt(dzien, 10));
+      const d = dzien === 'all' ? null : (trip.days || [])[parseInt(dzien, 10) - 1];
       const wybrane = akt.filter(a => !d || String(a.start || '').slice(0, 10) === String(d.date || '').slice(0, 10));
       if (!wybrane.length) return;
       for (const a of trip._slady ? [] : wybrane) {   // połączone z aktywnościami dnia rysuje już app.js

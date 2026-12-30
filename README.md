@@ -174,6 +174,8 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.76.2:** Podróże na telefonie i iPadzie w pionie: każdy dzień ma własną mapkę z trasą, dotknięcie otwiera ją na cały ekran, a mapa całej wyprawy jest nad planem. Po wybraniu dnia mapa pokazuje jego trasę także w zapisanych wyprawach.
+
 **1.76.1:** Przy pytaniu „Czy to ta sama osoba?” przycisk „Nie wiem, pokaż zdjęcia” otwiera oba zdjęcia obok siebie, z twarzą w ramce, zbliżeniem i przeglądaniem innych zdjęć tych osób. Twarze w Osobach wczytują się dużo szybciej, a po wpisaniu imienia lista nie buduje się od nowa.
 
 **1.76.0:** Osoby: miniatura pokazuje twarz na wprost, a przy co najmniej 20 zdjęciach najnowszą dobrą twarz. Przy wpisywaniu imienia pojawia się lista już użytych; to samo imię łączy obie grupy zdjęć, także przy polskich literach.

@@ -181,3 +181,27 @@ html[data-samodzielnie] .np-menu{display:none}
 .np-trasa-leg{width:auto!important;min-width:0!important}
 .gps-flag-start>div{background:#047857!important;color:#fff!important;border-color:#fff!important}.gps-flag-finish>div{background:#b91c1c!important;color:#fff!important;border-color:#fff!important}
 @media (min-width:1024px){#karta-mapy{height:900px}}
+
+/* telefon i iPad w pionie: mapka w karcie każdego dnia, mapa całej wyprawy nad planem, duża mapa dnia na cały ekran */
+.dz-mapka,#btn-zamknij-mape{display:none}
+.wyp-mapka polyline{fill:none;stroke-width:4;stroke-linecap:round;stroke-linejoin:round}.wyp-mapka .mk-obrys{stroke:#fff;stroke-width:7.5;stroke-opacity:.85}
+.wyp-mapka .mk-google{stroke:#0369a1}.wyp-mapka .mk-slad{stroke:#047857}.wyp-mapka .mk-przerwa{stroke:#475569;stroke-width:2.5;stroke-dasharray:5 8}
+@media (max-width:1023px){
+  .dz-mapka{position:relative;display:block;width:100%;height:200px;margin:0 0 16px;padding:0;border:1px solid var(--kat-lin);border-radius:12px;overflow:hidden;background:none;cursor:pointer;isolation:isolate}
+  .dz-mapka:focus-visible{outline:3px solid var(--kat-akc);outline-offset:2px}
+  .dz-mapka-znak{position:absolute;right:8px;top:8px;padding:6px 11px;border-radius:8px;background:#fff;color:#1c1530;font:600 13px/1.3 var(--kat-font);box-shadow:0 1px 6px rgb(0 0 0/.3)}
+  .dz-karta:has(.dz-mapka) .btn-focus-day{display:none}
+  #map-container{order:-1;scroll-margin-top:130px}
+  body:not(.mapa-dnia-otwarta) #karta-mapy #map{height:300px!important;min-height:0!important}
+  body.mapa-dnia-otwarta{overflow:hidden}
+  body.mapa-dnia-otwarta #map-container{position:fixed;inset:0;z-index:3000;margin:0;background:var(--kat-panel)}
+  body.mapa-dnia-otwarta #karta-mapy{flex:1;min-height:0;display:flex;flex-direction:column;border:0;border-radius:0;overflow-y:auto;background:var(--kat-panel);
+    padding:calc(10px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom))}
+  body.mapa-dnia-otwarta #karta-mapy>*{flex:none}
+  body.mapa-dnia-otwarta #karta-mapy>#pole-mapy{flex:1 1 auto;min-height:260px}
+  body.mapa-dnia-otwarta #karta-mapy #map{height:100%!important;min-height:0!important;position:absolute;inset:0}
+  body.mapa-dnia-otwarta #btn-zamknij-mape{display:block;min-height:40px;margin-left:auto}
+  @media (min-width:601px){body.mapa-dnia-otwarta #btn-zamknij-mape{order:1}}
+  body.mapa-dnia-otwarta #map-container>:not(#karta-mapy){display:none}
+}
+@media print{.dz-mapka{display:none!important}}

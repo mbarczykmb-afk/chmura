@@ -89,6 +89,9 @@
     for (const r of rezerwacje) { const li = el('li', 'dz-rez'), c = el('div'); c.append(el('b', '', r.title), r.bookingNumber ? el('small', '', `nr ${r.bookingNumber}`) : ''); li.append(el('time'), c); os.append(li); }
     os.append(...wiersze.map(wiersz));
     if (!os.children.length) os.append(el('li', 'dz-pusty', 'Z tego dnia nie ma zapisanych miejsc.'));
-    karta.append(gora, os); return karta;
+    karta.append(gora);
+    const mapka = window.mapkaDnia && window.mapkaDnia(day, fotki);
+    if (mapka) { const m = el('button', 'dz-mapka'); m.type = 'button'; m.setAttribute('aria-label', `Mapa: dzień ${numer}. Otwórz na całym ekranie`); m.append(mapka, el('span', 'dz-mapka-znak', 'Powiększ')); karta.append(m); }
+    karta.append(os); return karta;
   };
 })();
