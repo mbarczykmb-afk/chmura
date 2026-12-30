@@ -294,3 +294,31 @@ def test_starsze_twarze_oceniane_z_miniatur(tmp_path, monkeypatch):
     twarze.policz_na_wprost(g, w_tle=False)
     assert dict(db.execute("SELECT id, przod FROM g_twarze_przod").fetchall()) == {1: .8, 2: 0}   # druga nie ma miniatury
     assert db.execute("SELECT COUNT(*) FROM g_osoby WHERE nazwa!=''").fetchone()[0] == 0
+
+
+def test_zdjecia_do_porownania_najpierw_miniatura_potem_kazdy_rok(tmp_path):
+    db, g = _baza_osob(tmp_path, ["", "", "", "", ""])
+    db.execute("UPDATE g_twarze SET osoba=1, x=.1, y=.2, w=.3, h=.4 WHERE id<5")
+    for i, (rok, przod) in enumerate([(2020, .9), (2020, .8), (2015, .3), (2018, .5)], 1):
+        db.execute("UPDATE pliki SET data=? WHERE sciezka=?", (f"{rok}-05-01 10:00:00", f"/z/{i}.jpg"))
+        db.execute("INSERT INTO g_twarze_przod VALUES (?,?)", (i, przod))
+    db.commit()
+    w = twarze.twarze_osoby(g, 1, 3)["zdjecia"]
+    assert [z["twarz"] for z in w] == [3, 1, 4, 2]
+    assert (w[0]["x"], w[0]["h"], w[0]["data"][:4]) == (.1, .4, "2015") and w[0]["id"]
+
+
+def test_miniatura_twarzy_pyta_o_jeden_plik(tmp_path):
+    """„IN (wszystkie pliki)” przy 80 tys. zdjęć zapychało okno: tysiące ponawianych pytań o twarze."""
+    db, g = _baza_osob(tmp_path, ["", ""])
+    db.execute("UPDATE g_twarze SET miniatura=x'01'"); db.commit()
+    g._warunek = lambda *_: ("AND sciezka != ?", ["/z/2.jpg"])
+    zapytania, otworz = [], g._db
+
+    def _db():
+        d = otworz(); d.set_trace_callback(zapytania.append); return d
+    g._db = _db
+    assert twarze.miniatura_twarzy(g, 1) == b"\x01"
+    assert twarze.miniatura_twarzy(g, 2) is None          # zdjęcie spoza zakresu (np. ukryty album)
+    for z in (z for z in zapytania if z.startswith("SELECT")):
+        assert not any(r[3].startswith("SCAN") for r in db.execute("EXPLAIN QUERY PLAN " + z)), z

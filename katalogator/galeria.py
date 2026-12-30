@@ -2053,7 +2053,7 @@ def obsluz_api(g: Galeria, sciezka: str, q: dict, okno: bool = False):
         return g.foldery(), None
     if sciezka == "/api/g/folder":
         return g.folder(q.get("f", [""])[0], bool(i("pod")), i("od"), min(i("ile", 200), 500)), None
-    if sciezka in ("/api/g/osoby", "/api/g/twarz", "/api/g/twarze-pliku", "/api/g/osoba"):
+    if sciezka in ("/api/g/osoby", "/api/g/twarz", "/api/g/twarze-pliku", "/api/g/osoba", "/api/g/osoba-twarze"):
         from . import twarze
         if sciezka == "/api/g/osoby" and q.get("stan"):
             return twarze.postep(g), None
@@ -2064,6 +2064,8 @@ def obsluz_api(g: Galeria, sciezka: str, q: dict, okno: bool = False):
             return twarze.miniatura_twarzy(g, i("id")), "image/jpeg"
         if sciezka == "/api/g/twarze-pliku":
             return twarze.twarze_pliku(g, i("id")), None
+        if sciezka == "/api/g/osoba-twarze":   # „Nie wiem, pokaż zdjęcia” przy „Czy to ta sama osoba?”
+            return twarze.twarze_osoby(g, i("id"), i("twarz")), None
         return g.osoba(i("id"), i("od"), min(i("ile", 200), 500)), None
     if sciezka == "/api/g/plik":
         return g.plik(i("id")) or {"blad": "nie ma takiego pliku"}, None

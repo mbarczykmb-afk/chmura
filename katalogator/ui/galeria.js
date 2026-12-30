@@ -1294,14 +1294,62 @@ function pytanieOPare(pary) {
       pary.shift();
       if (tak || !pary.length) rysujOsoby(); else pokaz();
     };
+    const pomin = () => { pary.push(pary.shift()); pokaz(); };
     const tekst = document.createElement("div"), h = document.createElement("b"), i = document.createElement("span"), a = document.createElement("div");
     h.textContent = "Czy to ta sama osoba?"; i.textContent = "Twoja odpowiedź łączy albo rozdziela te zdjęcia na stałe.";
     a.className = "para-odp"; a.append(przycisk("Tak, ta sama", odp(true), "Połącz w jedną osobę", "akt"), przycisk("Nie, różne", odp(false), "Nie pytaj więcej o tę parę"),
-      przycisk("Pomiń", () => { pary.push(pary.shift()); pokaz(); }, "Pokaż następną parę"));
+      przycisk("Nie wiem, pokaż zdjęcia", () => porownajOsoby(p, odp(true), odp(false), pomin), "Oba zdjęcia obok siebie, duże, z zaznaczoną twarzą"),
+      przycisk("Pomiń", pomin, "Pokaż następną parę"));
     tekst.className = "para-tekst"; tekst.append(h, i, a);
     box.replaceChildren(twarz(p.osoby[0].twarz || p.a, p.osoby[0]), twarz(p.osoby[1].twarz || p.b, p.osoby[1]), tekst);
   };
   pokaz(); return box;
+}
+// dwa duże zdjęcia obok siebie, twarz w ramce; ‹ › to inne zdjęcia tej osoby, klik w zdjęcie = twarz z bliska
+function porownajOsoby(p, tak, nie, pomin) {
+  const el = (t, k, x) => { const e = document.createElement(t); if (k) e.className = k; if (x) e.textContent = x; return e; };
+  const tlo = el("div", "dlg-pyt"), okno = el("div", "okno porownaj"), obok = el("div", "por-obok"), dol = el("div", "pyt-dol");
+  tlo.setAttribute("role", "dialog"); tlo.setAttribute("aria-modal", "true"); tlo.setAttribute("aria-label", "Czy to ta sama osoba?");
+  let blisko = false; const strony = [];
+  const zamknij = () => { document.removeEventListener("keydown", klaw, true); removeEventListener("resize", uloz); tlo.remove(); };
+  const klaw = e => { if (e.key === "Escape") { e.preventDefault(); zamknij(); } e.stopPropagation(); };
+  const uloz = () => strony.forEach(s => s());
+  const strona = (o, id) => {
+    const f = el("figure"), kadr = el("div", "por-kadr"), im = new Image(), ramka = el("i"), stan = el("span", "por-stan", "Wczytuję…"), pod = el("figcaption"), kto = el("b", "", o.nazwa || "Bez imienia"), opis = el("span");
+    const wstecz = el("button", "por-str", "‹"), dalej = el("button", "por-str dalej", "›");
+    wstecz.title = wstecz.ariaLabel = "Poprzednie zdjęcie tej osoby"; dalej.title = dalej.ariaLabel = "Następne zdjęcie tej osoby";
+    let l = [], nr = 0; im.alt = "";
+    strony.push(() => {
+      const z = l[nr]; if (!z || !im.naturalWidth) return;
+      const W = kadr.clientWidth, H = kadr.clientHeight, mala = Math.min(W / im.naturalWidth, H / im.naturalHeight), iw = im.naturalWidth, ih = im.naturalHeight;
+      // z bliska: twarz na ponad pół kadru, ale bez pokazywania pustego tła dookoła zdjęcia
+      const s = blisko ? Math.max(mala, Math.min(W / (z.w * iw), H / (z.h * ih)) * .55) : mala, na = (r, sr, k) => k * s <= r ? (r - k * s) / 2 : Math.min(0, Math.max(r - k * s, r / 2 - sr * k * s));
+      const x = na(W, z.x + z.w / 2, iw), y = na(H, z.y + z.h / 2, ih);
+      im.style.cssText = `width:${iw * s}px;height:${ih * s}px;left:${x}px;top:${y}px`; im.hidden = false;
+      ramka.style.cssText = `left:${x + z.x * iw * s - 4}px;top:${y + z.y * ih * s - 4}px;width:${z.w * iw * s + 8}px;height:${z.h * ih * s + 8}px`; ramka.hidden = blisko;
+    });
+    const uloz1 = strony[strony.length - 1];
+    const wczytaj = () => {
+      const z = l[nr]; im.hidden = ramka.hidden = true; stan.hidden = false; stan.textContent = "Wczytuję…"; im.src = url("/api/g/podglad", {id: z.id});
+      wstecz.disabled = !nr; dalej.disabled = nr >= l.length - 1;
+      opis.textContent = [z.data && new Date(z.data.slice(0, 10) + "T12:00").toLocaleDateString("pl-PL", {day: "numeric", month: "long", year: "numeric"}), `${nr + 1} z ${l.length}`].filter(Boolean).join(", ");
+    };
+    im.onload = () => { stan.hidden = true; uloz1(); };
+    im.onerror = () => { im.hidden = true; stan.textContent = "Nie mogę wczytać tego zdjęcia. Zobacz następne."; };
+    wstecz.onclick = () => { nr--; wczytaj(); }; dalej.onclick = () => { nr++; wczytaj(); };
+    kadr.onclick = e => { if (!e.target.closest("button")) lupa.click(); };
+    im.hidden = ramka.hidden = true; wstecz.disabled = dalej.disabled = true;
+    kadr.append(stan, im, ramka, wstecz, dalej); pod.append(kto, opis); f.append(kadr, pod);
+    api("/api/g/osoba-twarze", {id: o.id, twarz: id}).then(d => { l = d.zdjecia; if (l.length) wczytaj(); else stan.textContent = "Nie ma już zdjęć tej osoby."; }).catch(e => { stan.textContent = e.message; });
+    return f;
+  };
+  const guzik = (t, k, akcja) => { const b = el("button", k, t); b.onclick = akcja; return b; }, i = fn => () => { zamknij(); fn(); };
+  const lupa = guzik("Twarze z bliska", "pyt-nie por-lupa", () => { blisko = !blisko; lupa.textContent = blisko ? "Całe zdjęcia" : "Twarze z bliska"; uloz(); });
+  const gl = el("div", "por-gl"); gl.append(el("div", "pyt-tekst", "Czy to ta sama osoba?"), guzik("✕", "por-x", zamknij)); gl.lastChild.ariaLabel = gl.lastChild.title = "Zamknij";
+  dol.append(lupa, guzik("Nadal nie wiem", "pyt-nie", i(pomin)), guzik("Nie, różne", "pyt-nie", i(nie)), guzik("Tak, ta sama", "pyt-ok", i(tak)));
+  obok.append(strona(p.osoby[0], p.osoby[0].twarz || p.a), strona(p.osoby[1], p.osoby[1].twarz || p.b));
+  okno.append(gl, obok, dol); tlo.append(okno); tlo.onmousedown = e => { if (e.target === tlo) zamknij(); };
+  document.addEventListener("keydown", klaw, true); addEventListener("resize", uloz); document.body.append(tlo); lupa.focus({preventScroll: true});
 }
 function liczbaOsob(n) {
   const k = n % 10, d = n % 100;
@@ -1395,7 +1443,8 @@ async function rysujOsoby() {
   };
   if (d.stan && d.stan.trwa) osoby.zegar = setTimeout(odswiez, 2500);
   rysujFiltr();
-  s.replaceChildren();
+  // kafelki, w których nic się nie zmieniło, zostają: po wpisaniu imienia nie wczytujemy od nowa tysięcy twarzy
+  const stare = new Map([...s.querySelectorAll(":scope>.k.osoba")].map(k => [k.dataset.osoba, k])), nowe = [];
   if (!d.osoby.length) {
     s.innerHTML = `<div class="pusto"><img class="ik3d-pusto" alt="" src="/ui/ikony3d/przegladarka.webp"><br>${
       d.niedostepne ? d.niedostepne
@@ -1407,9 +1456,11 @@ async function rysujOsoby() {
       s.firstChild.append(document.createElement("br"), document.createElement("br"), przycisk("👤 Znajdź twarze na zdjęciach", startTwarzy, "", "akt"));
     return;
   }
-  if (W_PROGRAMIE && (d.pary || []).length) s.append(pytanieOPare(d.pary));
+  if (W_PROGRAMIE && (d.pary || []).length) nowe.push(pytanieOPare(d.pary));
   for (const o of d.osoby) {
-    const k = document.createElement("div"); k.className = "k osoba" + (osoby.wyb.has(o.id) ? " wyb" : "");
+    const znak = JSON.stringify([o.id, o.nazwa, o.n, o.twarz, o.ukryta]), byl = stare.get(znak);
+    if (byl && !byl.querySelector(".imie-pole")) { byl.classList.toggle("wyb", osoby.wyb.has(o.id)); nowe.push(byl); continue; }
+    const k = document.createElement("div"); k.className = "k osoba" + (osoby.wyb.has(o.id) ? " wyb" : ""); k.dataset.osoba = znak;
     const ob = document.createElement("div"); ob.className = "ob";
     if (o.twarz) { const im = new Image(); im.src = url("/api/g/twarz", {id: o.twarz}); im.alt = ""; im.loading = "lazy"; ob.append(im); } else ob.textContent = "👤";
     const zn = document.createElement("span"); zn.className = "zn-wyb"; zn.textContent = "✓";
@@ -1430,8 +1481,9 @@ async function rysujOsoby() {
       if (o.ukryta && W_PROGRAMIE) post("/api/g/osoba/ukryj", {id: o.id, tak: false}).catch(() => {});
       pokazWyniki({typ: "osoba", osoba: o.id, nazwa: o.nazwa});
     };
-    s.append(k);
+    nowe.push(k);
   }
+  const wys = s.scrollTop; s.replaceChildren(...nowe); s.scrollTop = wys;
 }
 
 // ---------- 🌳 foldery (jak w Synology Photos): drzewo po lewej, okruszki ścieżki, kafelki podfolderów nad zdjęciami ----------

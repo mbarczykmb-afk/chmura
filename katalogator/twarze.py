@@ -1072,8 +1072,10 @@ def miniatura_twarzy(galeria, id_: int) -> bytes | None:
         przygotuj(db)
         # tylko twarze ze zdjęć w bieżącym zakresie (bez ukrytych albumów) — także przez telefon i most
         w, arg = galeria._warunek()
-        r = db.execute(f"SELECT miniatura FROM g_twarze WHERE id=? AND sciezka IN (SELECT sciezka FROM pliki WHERE 1 {w})",
-                       [int(id_)] + arg).fetchone()
+        # o ten jeden plik, a nie „IN (wszystkie pliki)”: przy 80 tys. zdjęć każda twarz kosztowała osobne przejście całej listy
+        r = db.execute("SELECT miniatura, sciezka FROM g_twarze WHERE id=?", (int(id_),)).fetchone()
+        if r and not db.execute(f"SELECT 1 FROM pliki WHERE sciezka=? {w}", [r[1], *arg]).fetchone():
+            r = None
     finally:
         db.close()
     return r[0] if r else None
@@ -1092,6 +1094,35 @@ def twarze_pliku(galeria, id_: int) -> dict:
     finally:
         db.close()
     return {"twarze": t}
+
+
+def twarze_osoby(galeria, osoba: int, pierwsza: int = 0, ile: int = 40) -> dict:
+    """Zdjęcia do porównania dwóch osób: najpierw to z miniatury, potem najlepsze z każdego roku (ludzie się zmieniają), potem reszta."""
+    db = galeria._db()
+    try:
+        przygotuj(db)
+        w, arg = galeria._warunek()
+        l_ = db.execute("""SELECT t.id, t.sciezka, t.wynik, p.przod FROM g_twarze t INDEXED BY g_twarze_lista
+                            LEFT JOIN g_twarze_przod p ON p.id=t.id WHERE t.osoba=?""", (int(osoba),)).fetchall()
+        pliki_ = {}
+        for sc in {r["sciezka"] for r in l_}:
+            r = db.execute(f"SELECT rowid, data FROM pliki WHERE sciezka=? AND rodzaj='zdjecie' {w}", [sc, *arg]).fetchone()
+            if r:
+                pliki_[sc] = (r[0], r[1] or "")
+        l_ = sorted((r for r in l_ if r["sciezka"] in pliki_), key=lambda r: (-(r["przod"] or 0), -(r["wynik"] or 0)))
+        w_roku: dict[str, int] = {}
+        kolej = []
+        for r in l_:
+            rok = pliki_[r["sciezka"]][1][:4]
+            kolej.append((r["id"] != int(pierwsza), w_roku.get(rok, 0), len(kolej), r))
+            w_roku[rok] = w_roku.get(rok, 0) + 1
+        out = []
+        for *_, r in sorted(kolej, key=lambda k: k[:3])[:ile]:
+            m = db.execute("SELECT x, y, w, h FROM g_twarze WHERE id=?", (r["id"],)).fetchone()
+            out.append({"twarz": r["id"], "id": pliki_[r["sciezka"]][0], "data": pliki_[r["sciezka"]][1], **dict(m)})
+    finally:
+        db.close()
+    return {"zdjecia": out}
 
 
 def sciezki_osoby_sql() -> str:

@@ -1963,7 +1963,9 @@ def _handler(stan: Stan, token: str, zamknij):
                 if w[0] == "zip":
                     return galeria.wyslij_zip(self, w[1], w[2])
                 if w[1]:
-                    return self._wyslij(w[0], w[1]) if w[0] is not None else \
+                    # wycinek twarzy o danym numerze się nie zmienia: przewijanie Osób nie pyta o niego za każdym razem
+                    pam = {"Cache-Control": "private, max-age=3600"} if u.path == "/api/g/twarz" and w[0] != bez_czekania.PUSTY else None
+                    return self._wyslij(w[0], w[1], dodatkowe=pam) if w[0] is not None else \
                         self._wyslij(b"", "text/plain", HTTPStatus.NOT_FOUND)
                 return self._wyslij(w[0])
             if u.path == "/api/odzysk":
