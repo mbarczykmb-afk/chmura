@@ -73,17 +73,17 @@ def _policz(stan) -> dict:
             return {"pliki": [], "czas": time.time()}
         nazwy = {_nazwa(x["sciezka"]) for x in lista}
         obecne: dict[str, list] = defaultdict(list)          # nazwa -> pliki w Przeglądarce
-        po_dacie: dict[tuple, str] = {}                      # (rozmiar, data zdjęcia albo pliku) -> plik: ten sam plik pod inną nazwą
+        # ten sam plik pod inną nazwą: wielkość i dokładny czas pliku. Sama sekunda nie wystarcza, bo zdjęcia z serii
+        # bywają równie duże, a fałszywe „jest w innym miejscu” byłoby gorsze niż zbędne ostrzeżenie
+        po_czasie: dict[tuple, str] = {}
         sa: dict[str, str] = {}
-        for r in db.execute("SELECT sciezka, rozmiar, mtime, data FROM pliki WHERE rodzaj IN ('zdjecie','film')"):
+        for r in db.execute("SELECT sciezka, rozmiar, mtime FROM pliki WHERE rodzaj IN ('zdjecie','film')"):
             if duplikaty.FOLDER_ODLOZONE in r["sciezka"]:
                 continue
             sa[_norm(r["sciezka"])] = r["sciezka"]
             if (n := _nazwa(r["sciezka"])) in nazwy:
                 obecne[n].append((r["sciezka"], r["rozmiar"], r["mtime"]))
-            if r["data"]:
-                po_dacie[r["rozmiar"], r["data"]] = r["sciezka"]
-            po_dacie[r["rozmiar"], int(r["mtime"] or 0)] = r["sciezka"]
+            po_czasie[r["rozmiar"], round(r["mtime"] or 0, 3)] = r["sciezka"]
     finally:
         db.close()
     # pliki przeniesione, odłożone albo usunięte przez program: to nie zniknięcie
@@ -112,7 +112,7 @@ def _policz(stan) -> dict:
             # bez znanej wielkości (braki sprzed tej wersji) decyduje data pliku, a kopie ją zachowują
             if roz == r if r else abs((mt or 0) - (x["mtime"] or 0)) <= 2:
                 return s
-        return (po_dacie.get((r, x["data"])) or po_dacie.get((r, int(x["mtime"] or 0)))) if r else None
+        return po_czasie.get((r, round(x["mtime"], 3))) if r and x["mtime"] else None
     wynik = []
     for x in lista:
         if _norm(x["sciezka"]) in swiadome:

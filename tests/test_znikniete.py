@@ -34,6 +34,7 @@ def s(tmp_path):
     (b / "a").mkdir(parents=True); (b / "b").mkdir()
     for i in range(6):
         Image.effect_noise((60 + i, 60), 50).convert("RGB").save(b / "a" / f"Z{i}.jpg")
+        os.utime(b / "a" / f"Z{i}.jpg", (1.7e9 + i, 1.7e9 + i))
     shutil.copytree(b, k)
     os.remove(k / "a" / "Z0.jpg")
     s.ustawienia["cel"] = str(b)
@@ -75,8 +76,11 @@ def test_braki_sprzed_tej_wersji_i_odlaczony_dysk(s, monkeypatch):
     twarze.przygotuj(db)
     mt = os.stat(s.b / "a" / "Z5.jpg").st_mtime
     db.executemany("INSERT INTO g_twarze_pliki VALUES (?,?,0)", [(str(s.b / "a" / "dawne.jpg"), 1.0), (str(s.b / "stary" / "Z5.jpg"), mt), (str(s.b / "a" / "Z1.jpg"), 5.0)])
+    # inne zdjęcie z tej samej sekundy i równie duże to nie kopia
+    r = db.execute("SELECT rozmiar, mtime, data FROM pliki WHERE sciezka LIKE '%Z3.jpg'").fetchone()
+    db.execute("INSERT INTO znikniete (sciezka, rozmiar, mtime, rodzaj, data) VALUES (?,?,?,'zdjecie',?)", (str(s.b / "a" / "seria.jpg"), r[0], r[1] + .4, r[2]))
     db.commit(); db.close()
     d = _lista(s)
-    assert d["liczby"] == {"bez": 1, "kopia": 0, "niedostepne": 0, "inne": 1} and d["grupy"][0]["kiedy"] is None
+    assert d["liczby"] == {"bez": 2, "kopia": 0, "niedostepne": 0, "inne": 1} and d["grupy"][0]["kiedy"] is None
     monkeypatch.setattr(znikniete.os, "listdir", lambda f: (_ for _ in ()).throw(PermissionError()))
     assert znikniete._na_dysku([str(s.b / "x.jpg")]) == {str(s.b / "x.jpg"): None}
