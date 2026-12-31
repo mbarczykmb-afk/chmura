@@ -7,7 +7,7 @@ const AKCJE_DZIS = {
   kontrola: () => doUstawien("ust-samokontrola")(), "kopia-ustaw": () => doUstawien("ust-kopia")(),
   kopia: () => startKopii("/api/kopia/start"), proba: () => startKopii("/api/kopia/proba"), sprawdz: () => startKopii("/api/kopia/sprawdz"),
   odswiez: () => rysujSprawy(), nowe: wPrzegladarce("&nowe=1"), porzadkowanie: klikTryb("porzadkowanie"), przegladarka: klikTryb("przegladarka"),
-  osoby: wPrzegladarce("&widok=osoby"), podroze: klikTryb("podroze"), strava: () => polaczStrave(),
+  osoby: wPrzegladarce("&widok=osoby"), podroze: klikTryb("podroze"), strava: () => polaczStrave(), znikniete: () => oknoZniknietych(),
 };
 const zostajeNaDzis = new Set(["kopia", "proba", "sprawdz", "odswiez", "strava"]);
 

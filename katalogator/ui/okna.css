@@ -62,3 +62,14 @@
 /* okna programu (Ustawienia, Raport, Kosz, wybór folderu…) zawsze nad otwartą Przeglądarką (1500) i nagłówkiem (1600) —
    wcześniej otwierały się pod Przeglądarką i nie było ich widać */
 .nakladka{z-index:2050!important}
+/* 🔎 Zniknięte pliki */
+.dlg-pyt>.okno.zn-okno{width:min(760px,100%);display:flex;flex-direction:column;overflow:hidden}
+.zn-gl{display:flex;align-items:center;justify-content:space-between}.zn-x{width:36px;height:36px;border:0;border-radius:10px;background:none;color:inherit;font-size:16px;cursor:pointer}
+.zn-opis{margin:0 0 8px;font-size:13px;line-height:1.5;color:var(--mut,#64748b)}.zn-tresc{overflow:auto;min-height:90px;flex:1}
+.zn-okno .pyt-dol{flex-wrap:wrap;padding-top:10px}.zn-okno summary{cursor:pointer}
+.zn-stan{padding:10px 0;border-top:1px solid var(--lin,#e1e7f0)}.zn-stan>summary b{font-size:14.5px}.zn-stan>summary span{margin-left:8px;font-variant-numeric:tabular-nums;color:var(--mut,#64748b)}
+.zn-stan>p{margin:4px 0 6px 16px}.zn-bez>summary b{color:#b45309}[data-theme=dark] .zn-bez>summary b{color:#fbbf24}
+.zn-folder{margin-left:16px}.zn-folder>summary{padding:6px 0;font-size:13px;overflow-wrap:anywhere}.zn-folder small,.zn-folder li small{color:var(--mut,#64748b);margin-left:8px}
+.zn-folder ul{margin:0 0 8px;padding-left:18px;font-size:12.5px;line-height:1.7;overflow-wrap:anywhere}.zn-folder li b{font-weight:500}
+.zn-folder>summary small{display:block;margin-left:0}
+@media (max-width:600px){.zn-okno .pyt-dol button{flex:1 1 100%}}

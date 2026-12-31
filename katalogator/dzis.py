@@ -10,7 +10,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import galeria, kontrola, plik_json, podroze
+from . import galeria, kontrola, plik_json, podroze, znikniete
 from .logi import LOG
 
 ILE_WSPOMNIEN = 14
@@ -69,6 +69,14 @@ def sprawy(stan, okno: bool = True) -> list[dict]:
         if brak:
             d("dyski", "uwaga", "Odłączony dysk ze zdjęciami", ", ".join(brak[:3]) + ". Zdjęcia nie zginęły, program ich teraz nie widzi.", "Sprawdź ponownie", "odswiez")
 
+    def zniknelo():
+        w_ = znikniete.wynik(stan)
+        n = znikniete.nieprzejrzane(w_)
+        if n:
+            bez = sum(1 for x in w_["pliki"] if x["stan"] == znikniete.BEZ and not x["widziane"])
+            d("znikniete", "uwaga", _forma(n, "plik zniknął", "pliki zniknęły", "plików zniknęło") + " z dysku", (_forma(bez, "pliku", "plików", "plików") + " nie widać nigdzie indziej." if bez
+              else "Wszystkie są w kopii zapasowej.") , "Zobacz listę", "znikniete")
+
     def kopie():
         k = stan.kopia_stan()
         zly = [p["tekst"] for p in k["punkty"] if p["stan"] == k["poziom"]]
@@ -114,7 +122,7 @@ def sprawy(stan, okno: bool = True) -> list[dict]:
         s = i.get("samo") or {}
         if s.get("dopisano") and time.time() - (s.get("czas") or 0) < 7 * 86400:
             d("wyprawy", "info", "Dopisano " + _forma(int(s["dopisano"]), "nową wyprawę", "nowe wyprawy", "nowych wypraw"), "Znalazłem ją w zdjęciach i śladach GPS." if s["dopisano"] == 1 else "Znalazłem je w zdjęciach i śladach GPS.", "Otwórz Podróże", "podroze")
-    for f in ([po_aktualizacji, odlaczone, kopie] if okno else [odlaczone]) + [nowe, osoby] + ([wyprawy_] if okno or stan.podroze_ust().get("podroze_telefon") else []):
+    for f in ([po_aktualizacji, odlaczone, zniknelo, kopie] if okno else [odlaczone, zniknelo]) + [nowe, osoby] + ([wyprawy_] if okno or stan.podroze_ust().get("podroze_telefon") else []):
         bezpiecznie(f)
     kolej = {"blad": 0, "uwaga": 1, "info": 2}
     return sorted(w, key=lambda x: kolej[x["stan"]])

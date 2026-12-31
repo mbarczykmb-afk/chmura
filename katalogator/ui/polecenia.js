@@ -26,6 +26,7 @@ const POLECENIA = [
   ["Wypróbuj kopię", "wypróbuj sprawdź kopię odtworzenie próba kopii", () => startKopii("/api/kopia/proba"), 1],
   ["Sprawdź, czy pliki są całe", "sprawdź pliki całe uszkodzone", () => startKopii("/api/kopia/sprawdz"), 1],
   ["Dograj nowe zdjęcia", "dograj nowe zdjęcia skanuj odśwież bibliotekę szukaj nowych", async () => { await api("/api/przegladarka/skanuj", {szybko: true}); toast("Szukam nowych zdjęć."); }],
+  ["Zniknięte pliki", "zniknięte zniknęły brakujące pliki brak zdjęć zginęły gdzie są", () => oknoZniknietych()],
   ["Uporządkuj zdjęcia", "uporządkuj porządkowanie porządek segreguj przenieś kopiuj", klikTryb("porzadkowanie")],
   ["Znajdź duplikaty i śmieci", "duplikaty śmieci sprzątanie posprzątaj podobne nieostre", klikTryb("sprzatanie")],
   ["Podpisz osoby", "podpisz osoby twarze kto to imiona ludzie", wPrzegladarce("&widok=osoby")],

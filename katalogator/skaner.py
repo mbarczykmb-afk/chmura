@@ -36,6 +36,8 @@ CREATE INDEX IF NOT EXISTS ix_pliki_korzen ON pliki(korzen);
 -- data modyfikacji każdego folderu z ostatniego skanu: „Dograj nowe” sprawdza tylko foldery, w których coś się zmieniło
 CREATE TABLE IF NOT EXISTS foldery_skan (korzen TEXT NOT NULL, folder TEXT NOT NULL, mtime REAL NOT NULL, PRIMARY KEY (korzen, folder));
 CREATE INDEX IF NOT EXISTS ix_pliki_rodzaj_data ON pliki(rodzaj, data);
+-- pliki, których przy skanie już nie było (lista „Zniknięte pliki”); kiedy = NULL: zniknęły, zanim program zaczął to zapisywać
+CREATE TABLE IF NOT EXISTS znikniete (sciezka TEXT PRIMARY KEY, rozmiar INTEGER, mtime REAL, rodzaj TEXT, data TEXT, kiedy REAL, widziane INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS skany (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
     korzen    TEXT NOT NULL,
@@ -333,6 +335,8 @@ def skanuj(korzen: str, db: sqlite3.Connection, watki: int = 8, wypisz=print,
         if indeks.wlaczony():  # plików, których już nie ma, nie trzymamy też we wspólnym indeksie
             indeks.usun([r[0] for r in db.execute("SELECT sciezka FROM pliki WHERE korzen = ? AND skan != ?",
                                                   (korzen, skan_id))])
+        db.execute("""INSERT OR REPLACE INTO znikniete (sciezka, rozmiar, mtime, rodzaj, data, kiedy) SELECT sciezka, rozmiar, mtime, rodzaj, data, ?
+                      FROM pliki WHERE korzen = ? AND skan != ? AND rodzaj IN ('zdjecie','film')""", (time.time(), korzen, skan_id))
         usuniete = db.execute(
             "DELETE FROM pliki WHERE korzen = ? AND skan != ?", (korzen, skan_id)
         ).rowcount

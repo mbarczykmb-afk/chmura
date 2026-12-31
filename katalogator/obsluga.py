@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 
 from . import (__version__, aktualizacje, analiza, autorzy, bez_czekania, dodatki, duplikaty, dyski, dzis,
                filmy, galeria, kategorie, kontrola, logi, madera, naprawa, odzyskiwanie, planista, podroze, projekty,
-               przychodzace, reguly, serwis, slady, sprzatanie, usuwanie, wykonawca, wyprawy, wyspa, wysylanie)
+               przychodzace, reguly, serwis, slady, sprzatanie, usuwanie, wykonawca, wyprawy, wyspa, wysylanie, znikniete)
 from .logi import LOG
 from .pomocnicze import UI, W_TOKU, _int, _podobne_hurtem, autostart, autostart_mozliwy, ustaw_autostart
 
@@ -268,6 +268,8 @@ def _handler(stan: Stan, token: str, zamknij):
                 return self._wyslij(dzis.slownik(stan, not self.headers.get("X-Z-Telefonu")))
             if u.path == "/api/opisy":
                 return self._wyslij(stan.opisy_info())
+            if u.path == "/api/znikniete":
+                return self._wyslij(znikniete.lista(stan, bool(q.get("od_nowa"))))
             if u.path == "/api/uzycie":
                 return self._wyslij(dzis.uzycie(stan.katalog))
             if u.path == "/api/kopia":
@@ -602,6 +604,10 @@ def _handler(stan: Stan, token: str, zamknij):
                 return self._wyslij({"ok": True})
             if u.path == "/api/opisy":
                 return self._wyslij(stan.opisy_akcja(dane))
+            if u.path == "/api/znikniete/przejrzane":
+                return self._wyslij(znikniete.przejrzane(stan))
+            if u.path == "/api/znikniete/zapisz":
+                return self._wyslij({"plik": str(stan.zapisz_znikniete())})
             if u.path == "/api/uzycie":
                 return self._wyslij(dzis.uzycie_zapisz(stan.katalog, dane))
             if u.path == "/api/kopia/ustaw":

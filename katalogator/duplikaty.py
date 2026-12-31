@@ -50,6 +50,10 @@ CREATE TABLE IF NOT EXISTS operacje (
     wiersz  TEXT NOT NULL,
     cofnieta INTEGER NOT NULL DEFAULT 0
 );
+-- pliki usunięte na stałe z Odłożone: „Zniknięte pliki” wiedzą, że to była Twoja decyzja
+CREATE TABLE IF NOT EXISTS usuniete_swiadomie (sciezka TEXT PRIMARY KEY, czas REAL NOT NULL);
+CREATE TRIGGER IF NOT EXISTS tr_usuniete_swiadomie AFTER DELETE ON operacje WHEN OLD.cofnieta = 0
+BEGIN INSERT OR REPLACE INTO usuniete_swiadomie VALUES (OLD.z_, OLD.czas); END;
 CREATE TABLE IF NOT EXISTS dup_meta (klucz TEXT PRIMARY KEY, wartosc TEXT);
 CREATE TABLE IF NOT EXISTS dup_przejrzane (rodzaj TEXT NOT NULL, klucz TEXT NOT NULL, PRIMARY KEY (rodzaj, klucz));
 """

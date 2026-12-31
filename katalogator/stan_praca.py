@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import (__version__, aktualizacje, analiza, autorzy, duplikaty, dyski, filmy, kategorie, kontrola,
                logi, planista, podroze, projekty, przychodzace, raport, reguly, skaner, stabilnosc, twarze, wykonawca,
-               zdjecia_wypraw)
+               zdjecia_wypraw, znikniete)
 from .logi import LOG
 from .pomocnicze import START, zapytania_w_toku
 
@@ -501,6 +501,7 @@ class Praca:
             w += [f"Osoby (silnik {twarze.SILNIK}, model {'pobrany' if twarze.model_pobrany() else 'niepobrany'}): {'TRWA · ' if t.get('trwa') else ''}{t.get('komunikat') or 'spokój'} "
                   f"{t.get('zrobione') or 0} z {t.get('wszystkie') or 0} zdjęć, twarzy {t.get('twarzy') or 0} {t.get('blad') or ''}".rstrip()] if t.get("trwa") or t.get("blad") else [
                   f"Osoby (silnik {twarze.SILNIK}): {twarze.podsumowanie(self.przegladarka.galeria)}"]
+            w += znikniete.do_raportu(self)
             w.append("")
             st = self.stan()
             w.append("=== Stan ===")
@@ -535,9 +536,18 @@ class Praca:
         w += ["", "=== Dziennik błędów (ostatnie linie) ===", logi.ogon(300, zwin=True) or "(pusty)"]
         return "\n".join(w)
 
+    def _pobrane(self) -> Path:
+        return next((p for p in (Path.home() / "Downloads", Path.home() / "Pobrane", Path.home() / "Desktop") if p.is_dir()), self.katalog)
+
+    def zapisz_znikniete(self) -> Path:
+        plik = self._pobrane() / f"Katalogator-znikniete-{time.strftime('%Y%m%d-%H%M%S')}.csv"
+        plik.write_text(znikniete.csv(self), encoding="utf-8", newline="")
+        if sys.platform == "win32":
+            subprocess.Popen(["explorer", "/select,", str(plik)])
+        return plik
+
     def zapisz_raport(self, opis: str = "") -> Path:
-        folder = next((p for p in (Path.home() / "Downloads", Path.home() / "Pobrane", Path.home() / "Desktop")
-                       if p.is_dir()), self.katalog)
+        folder = self._pobrane()
         plik = folder / f"Katalogator-raport-{time.strftime('%Y%m%d-%H%M%S')}.txt"
         tekst = self.raport_diagnostyczny()
         if opis.strip():

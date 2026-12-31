@@ -114,6 +114,7 @@ async function sekcjaKopii(k) {
   const s = sekcja("💾 Kopia zapasowa i sprawdzanie plików");
   s.id = "ust-kopia";
   s.append(kartaKopii());
+  s.append(wiersz(przyc("Zniknięte pliki", () => oknoZniknietych(), "", "Zdjęcia i filmy, których nie ma już tam, gdzie były")));
   s.append(el("div", {className: "info", innerHTML: "Druga kopia biblioteki na <b>innym dysku albo NAS-ie</b>: kopiowane są tylko nowe i zmienione pliki, " +
     "a z kopii nic nie znika (zdjęcie skasowane przez pomyłkę zostaje w kopii). Folder „Odłożone” (kosz) jest pomijany."}));
   s.append(wiersz(el("span", {className: "info"}, "Biblioteka: ", el("code", {textContent: k.biblioteka || "— nie wybrano —"}))));
