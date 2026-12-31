@@ -74,6 +74,7 @@ CREATE INDEX IF NOT EXISTS g_twarze_lista ON g_twarze(osoba, wynik, sciezka);
 CREATE TABLE IF NOT EXISTS g_twarze_przod (id INTEGER PRIMARY KEY, przod REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS g_twarze_pary (a INTEGER NOT NULL, b INTEGER NOT NULL, ta_sama INTEGER NOT NULL, PRIMARY KEY (a, b));
 CREATE TABLE IF NOT EXISTS g_twarze_meta (klucz TEXT PRIMARY KEY, wartosc TEXT);
+CREATE TABLE IF NOT EXISTS g_twarze_cofnij (id INTEGER PRIMARY KEY AUTOINCREMENT, opis TEXT NOT NULL, dane TEXT NOT NULL);
 """
 
 _STANY: dict[str, dict] = {}   # baza → stan zadania (jedno wykrywanie na bazę naraz)
@@ -977,24 +978,98 @@ def propozycje(galeria, ile: int = 12) -> list[dict]:
 
 def zdecyduj(galeria, a: int, b: int, ta_sama: bool) -> dict:
     """Odpowiedź na pytanie „czy to ta sama osoba?”; pamiętana także przy następnym podziale."""
+    a, b = int(a), int(b)
     db = galeria._db()
     try:
         przygotuj(db)
-        o = [r[0] for x in (a, b) if (r := db.execute("SELECT osoba FROM g_twarze WHERE id=? AND osoba IS NOT NULL", (int(x),)).fetchone())]
+        o = [r[0] for x in (a, b) if (r := db.execute("SELECT osoba FROM g_twarze WHERE id=? AND osoba IS NOT NULL", (x,)).fetchone())]
         if len(o) < 2:
             return {"blad": "Tych twarzy już nie ma — odśwież widok Osoby."}
-        db.execute("INSERT OR REPLACE INTO g_twarze_pary VALUES (?,?,?)", (int(a), int(b), int(bool(ta_sama))))
-        db.commit()
+        razem = bool(ta_sama) and o[0] != o[1]
+        with _zmiana(db, "połączenie dwóch osób" if ta_sama else "odpowiedź „Nie, różne”", o if razem else ()) as z:
+            z.para(a, b, int(bool(ta_sama)))
+            cel = _scal(db, z, o) if razem else None
+        return {"ok": True, **({"osoba": cel, "zniknela": next(x for x in o if x != cel)} if razem else {})}
     finally:
         db.close()
-    return polacz(galeria, o) if ta_sama and o[0] != o[1] else {"ok": True}
 
 
-def _zapamietaj_pare(db, o1: int, o2: int) -> None:
-    """Ręczne połączenie dwóch osób przetrwa ponowny podział: zapisujemy je jako parę twarzy."""
-    t = [db.execute("SELECT id FROM g_twarze WHERE osoba=? ORDER BY wynik DESC LIMIT 1", (o,)).fetchone() for o in (o1, o2)]
-    if all(t):
-        db.execute("INSERT OR REPLACE INTO g_twarze_pary VALUES (?,?,1)", (t[0][0], t[1][0]))
+class _zmiana:
+    """Zapisuje stan osób sprzed zmiany, żeby dało się ją cofnąć („↶ Cofnij” w Osobach). Zmiana i zapis idą razem."""
+
+    def __init__(self, db, opis: str, osoby_=()):
+        self.db, self.opis, self.pary, ids = db, opis, [], list(dict.fromkeys(int(o) for o in osoby_))
+        self.osoby, self.twarze = [], {}
+        for o in ids:
+            r = db.execute("SELECT id, nazwa, ukryta, okladka FROM g_osoby WHERE id=?", (o,)).fetchone()
+            if r:
+                self.osoby.append(list(r))
+
+    def twarze_osoby(self, o: int) -> None:
+        self.twarze[str(o)] = [r[0] for r in self.db.execute("SELECT id FROM g_twarze WHERE osoba=?", (o,))]
+
+    def para(self, a: int, b: int, ta_sama: int) -> None:
+        for x, y in ((a, b), (b, a)):   # ta sama para mogła być zapisana w odwrotnej kolejności
+            r = self.db.execute("SELECT ta_sama FROM g_twarze_pary WHERE a=? AND b=?", (x, y)).fetchone()
+            if r or (x, y) == (a, b):
+                self.pary.append([x, y, r[0] if r else None])
+        self.db.execute("DELETE FROM g_twarze_pary WHERE a=? AND b=?", (b, a))
+        self.db.execute("INSERT OR REPLACE INTO g_twarze_pary VALUES (?,?,?)", (a, b, ta_sama))
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, typ, *_):
+        if typ:
+            self.db.rollback()
+            return False
+        self.db.execute("INSERT INTO g_twarze_cofnij (opis, dane) VALUES (?,?)",
+                        (self.opis, json.dumps({"osoby": self.osoby, "twarze": self.twarze, "pary": self.pary})))
+        self.db.execute("DELETE FROM g_twarze_cofnij WHERE id <= (SELECT MAX(id) FROM g_twarze_cofnij) - 100")
+        self.db.commit()
+        return False
+
+
+def cofnij(galeria) -> dict:
+    """Cofa ostatnią zmianę w Osobach (łączenie, imię, ukrycie, odpowiedź), potem następną — od najnowszej."""
+    db = galeria._db()
+    try:
+        przygotuj(db)
+        r = db.execute("SELECT id, opis, dane FROM g_twarze_cofnij ORDER BY id DESC LIMIT 1").fetchone()
+        if not r:
+            return {"blad": "Nie ma już czego cofnąć."}
+        d = json.loads(r["dane"])
+        for o, nazwa, ukryta, okladka in d["osoby"]:
+            db.execute("INSERT OR REPLACE INTO g_osoby (id, nazwa, ukryta, okladka) VALUES (?,?,?,?)", (o, nazwa, ukryta, okladka))
+        for o, ids in d["twarze"].items():
+            db.executemany("UPDATE g_twarze SET osoba=? WHERE id=?", [(int(o), i) for i in ids])
+        for a, b, bylo in reversed(d["pary"]):
+            db.execute("DELETE FROM g_twarze_pary WHERE a=? AND b=?", (a, b))
+            if bylo is not None:
+                db.execute("INSERT INTO g_twarze_pary VALUES (?,?,?)", (a, b, bylo))
+        db.execute("DELETE FROM g_twarze_cofnij WHERE id=?", (r["id"],))
+        db.commit()
+        return {"ok": True, "opis": r["opis"]}
+    finally:
+        db.close()
+
+
+def _scal(db, z: _zmiana, ids: list[int], cel: int | None = None) -> int:
+    """Wszystkie osoby z listy w jedną; zostaje wskazana, potem ta z imieniem, potem pierwsza. Zmianę `z` otwarto z tymi osobami."""
+    ids = list(dict.fromkeys(ids))
+    if cel is None:
+        cel = next((i for i in ids if (db.execute("SELECT nazwa FROM g_osoby WHERE id=?", (i,)).fetchone() or [""])[0]), ids[0])
+    for i in ids:
+        if i == cel:
+            continue
+        # połączenie przetrwa ponowny podział: zapisujemy je jako parę twarzy
+        t = [db.execute("SELECT id FROM g_twarze WHERE osoba=? ORDER BY wynik DESC LIMIT 1", (o,)).fetchone() for o in (cel, i)]
+        if all(t):
+            z.para(t[0][0], t[1][0], 1)
+        z.twarze_osoby(i)
+        db.execute("UPDATE g_twarze SET osoba=? WHERE osoba=?", (cel, i))
+        db.execute("DELETE FROM g_osoby WHERE id=?", (i,))
+    return cel
 
 
 # --- dane dla widoku „Osoby” --------------------------------------------------------------------------------
@@ -1055,6 +1130,7 @@ def osoby(galeria, wszystkie: bool = False) -> dict:
                 l_.append((id_, przod, wynik, daty[sc])); pliki_.add(sc)
         opisy = db.execute("SELECT id, nazwa, ukryta, okladka FROM g_osoby").fetchall()
         przejrzane = db.execute("SELECT COUNT(*) FROM g_twarze_pliki").fetchone()[0]
+        ost = db.execute("SELECT opis FROM g_twarze_cofnij ORDER BY id DESC LIMIT 1").fetchone()
     finally:
         db.close()
     zdjec = len(daty)
@@ -1063,7 +1139,8 @@ def osoby(galeria, wszystkie: bool = False) -> dict:
     lista.sort(key=lambda o: (not o["nazwa"], -o["n"]))
     widoczne = [o for o in lista if not o["ukryta"] and (o["nazwa"] or o["n"] >= 2)]
     return {"osoby": lista if wszystkie else widoczne, "pozostale": len(lista) - len(widoczne),
-            "przejrzane": min(przejrzane, zdjec), "zdjec": zdjec, "stan": stan(galeria.baza), "niedostepne": dostepne()}
+            "przejrzane": min(przejrzane, zdjec), "zdjec": zdjec, "stan": stan(galeria.baza), "niedostepne": dostepne(),
+            "cofnij": ost[0] if ost else ""}
 
 
 def miniatura_twarzy(galeria, id_: int) -> bytes | None:
@@ -1129,62 +1206,89 @@ def sciezki_osoby_sql() -> str:
     return "SELECT sciezka FROM g_twarze WHERE osoba=?"
 
 
-def nazwij(galeria, osoba: int, nazwa: str) -> dict:
+def nazwij(galeria, osoba, nazwa: str) -> dict:
+    """Imię dla jednej osoby albo dla kilku zaznaczonych (wtedy to jedna osoba)."""
     nazwa = " ".join(str(nazwa).split())[:60]
     if nazwa.casefold() == "bez imienia":   # napis z listy, nie imię — inaczej „scalałby” obce osoby
         nazwa = ""
+    ids = [int(o) for o in (osoba if isinstance(osoba, (list, tuple)) else [osoba])]
+    if len(ids) > 1 and not nazwa:
+        return {"blad": "Wpisz imię."}
     db = galeria._db()
     try:
         przygotuj(db)
         # to samo imię co inna osoba = ta sama osoba — łączymy (porównanie w Pythonie: lower() w SQLite nie zna Ł, Ś, Ż)
-        inne = [r[0] for r in db.execute("SELECT id, nazwa FROM g_osoby WHERE nazwa != '' AND id != ? ORDER BY id", (int(osoba),))
-                if r[1].casefold() == nazwa.casefold()] if nazwa else []
-        if inne:
-            cel = inne[0]
-            for o in [int(osoba), *inne[1:]]:
-                _zapamietaj_pare(db, cel, o)
-                db.execute("UPDATE g_twarze SET osoba=? WHERE osoba=?", (cel, o))
-                db.execute("DELETE FROM g_osoby WHERE id=?", (o,))
-            db.execute("UPDATE g_osoby SET ukryta=0 WHERE id=?", (cel,))   # podpisana właśnie osoba nie może zniknąć z listy
-            db.commit()
+        inne = [r[0] for r in db.execute("SELECT id, nazwa FROM g_osoby WHERE nazwa != '' ORDER BY id")
+                if r[1].casefold() == nazwa.casefold() and r[0] not in ids] if nazwa else []
+        razem = inne + ids
+        if len(razem) > 1:
+            with _zmiana(db, f"podpis „{nazwa}”", razem) as z:
+                cel = _scal(db, z, razem, razem[0])
+                # podpisana właśnie osoba nie może zniknąć z listy
+                db.execute("UPDATE g_osoby SET ukryta=0, nazwa=CASE WHEN ? THEN nazwa ELSE ? END WHERE id=?", (bool(inne), nazwa, cel))
             return {"ok": True, "polaczono": cel}
-        db.execute("UPDATE g_osoby SET nazwa=? WHERE id=?", (nazwa, int(osoba)))
-        db.commit()
+        with _zmiana(db, f"podpis „{nazwa}”" if nazwa else "usunięcie imienia", ids):
+            db.execute("UPDATE g_osoby SET nazwa=? WHERE id=?", (nazwa, ids[0]))
     finally:
         db.close()
     return {"ok": True}
 
 
 def polacz(galeria, ids: list[int]) -> dict:
-    ids = [int(i) for i in ids]
+    ids = list(dict.fromkeys(int(i) for i in ids))
     if len(ids) < 2:
         return {"blad": "Zaznacz co najmniej dwie osoby."}
     db = galeria._db()
     try:
         przygotuj(db)
-        # zostaje osoba z imieniem (albo pierwsza)
-        cel = next((i for i in ids if (db.execute("SELECT nazwa FROM g_osoby WHERE id=?", (i,)).fetchone() or [""])[0]),
-                   ids[0])
-        for i in ids:
-            if i != cel:
-                _zapamietaj_pare(db, cel, i)
-                db.execute("UPDATE g_twarze SET osoba=? WHERE osoba=?", (cel, i))
-                db.execute("DELETE FROM g_osoby WHERE id=?", (i,))
-        db.commit()
+        with _zmiana(db, f"połączenie osób ({len(ids)})", ids) as z:
+            cel = _scal(db, z, ids)
     finally:
         db.close()
     return {"ok": True, "osoba": cel}
 
 
-def ukryj(galeria, osoba: int, tak: bool = True) -> dict:
+def ukryj(galeria, osoba, tak: bool = True) -> dict:
+    """Jedna osoba albo lista (obcy z tła)."""
+    ids = [int(o) for o in (osoba if isinstance(osoba, (list, tuple)) else [osoba])]
     db = galeria._db()
     try:
         przygotuj(db)
-        db.execute("UPDATE g_osoby SET ukryta=? WHERE id=?", (1 if tak else 0, int(osoba)))
-        db.commit()
+        with _zmiana(db, ("ukrycie" if tak else "pokazanie") + (f" osób ({len(ids)})" if len(ids) > 1 else " osoby"), ids):
+            db.executemany("UPDATE g_osoby SET ukryta=? WHERE id=?", [(1 if tak else 0, o) for o in ids])
     finally:
         db.close()
     return {"ok": True}
+
+
+OBCY_BOK = 0.045     # twarz węższa niż tyle szerokości zdjęcia = ktoś w tle
+OBCY_SLABA = 0.25    # poniżej tylu punktów (na wprost × ostrość) twarz jest nieczytelna
+
+
+def obcy(galeria) -> list[int]:
+    """Podpowiedź: kto wygląda na przechodnia. Bez imienia, tylko jeden dzień, mało zdjęć i zawsze mała albo nieczytelna twarz
+    (albo mniejsza niż połowa największej twarzy na tym zdjęciu). Nic nie ukrywa — listę zatwierdza człowiek."""
+    d = osoby(galeria)
+    db = galeria._db()
+    try:
+        out = []
+        for o in d["osoby"]:
+            if o["nazwa"] or o["ukryta"] or o["n"] > 6:
+                continue
+            l_ = db.execute("""SELECT t.id, t.sciezka, p.przod, substr(f.data, 1, 10) dzien FROM g_twarze t INDEXED BY g_twarze_lista
+                               LEFT JOIN g_twarze_przod p ON p.id=t.id LEFT JOIN pliki f ON f.sciezka=t.sciezka WHERE t.osoba=?""", (o["id"],)).fetchall()
+            if len({r["dzien"] for r in l_}) != 1:
+                continue
+            tlo = 0
+            for r in l_:
+                szer = {x[0]: x[1] for x in db.execute("SELECT id, w FROM g_twarze WHERE sciezka=?", (r["sciezka"],))}
+                w = szer.get(r["id"]) or 0
+                tlo += w < OBCY_BOK and (max(szer.values()) > 2 * w or w < OBCY_BOK / 2) or (r["przod"] is not None and r["przod"] < OBCY_SLABA and w < 2 * OBCY_BOK)
+            if tlo == len(l_):
+                out.append(o["id"])
+        return out
+    finally:
+        db.close()
 
 
 def odlacz(galeria, twarz: int) -> dict:

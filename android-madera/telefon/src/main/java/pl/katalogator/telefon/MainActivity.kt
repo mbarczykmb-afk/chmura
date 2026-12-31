@@ -62,6 +62,7 @@ fun Glowny(vm: AppVM, prosbaUstawien: Int = 0, strona: (@Composable (AdresStrony
     var cel by rememberSaveable { mutableStateOf<Zakladka?>(null) }      // dokąd przejść po połączeniu z komputerem
     val zak = if (st.polaczony) wybrana else Zakladka.START
     var otwarte by remember { mutableStateOf(setOf(wybrana)) }; var ogladane by remember { mutableStateOf<Pair<List<DoObejrzenia>, Int>?>(null) }; var film by remember { mutableStateOf<Pair<View, () -> Unit>?>(null) }
+    var wyprawa by remember { mutableStateOf<Wyprawa?>(null) }
     val dymek = remember { SnackbarHostState() }
     LaunchedEffect(st.komunikat) { st.komunikat?.let { dymek.showSnackbar(it, duration = SnackbarDuration.Long); vm.przeczytano() } }
     LaunchedEffect(prosbaUstawien) { if (prosbaUstawien > 0) nad = Nad.USTAWIENIA }
@@ -87,7 +88,7 @@ fun Glowny(vm: AppVM, prosbaUstawien: Int = 0, strona: (@Composable (AdresStrony
                                 else EkranStrony(vm, a, z == zak && nad == Nad.NIC, if (a == PRZEGLADARKA) odswiezPrz else 0, { v, koniec -> film = if (v != null && koniec != null) v to koniec else null }, doStartu, ustawienia)
                             }
                         }
-                        if (zak == Zakladka.START) EkranStartowy(st, przejdz, { WyspaActivity.otworz(ctx, it) }, ustawienia, vm) { l, i -> ogladane = l to i }
+                        if (zak == Zakladka.START) EkranStartowy(st, przejdz, { WyspaActivity.otworz(ctx, it) }, ustawienia, vm, { l, i -> ogladane = l to i }) { wyprawa = it }
                         if (zak == Zakladka.DOGRAJ) { BackHandler(onBack = doStartu)
                             EkranDograj(st, { vm.dograj() }, { vm.przerwijSkan() }, { vm.sledz() }, { odswiezPrz++; przejdz(Zakladka.PRZEGLADARKA) }, { nad = Nad.WYBOR }, vm::przerwijWysylanie, vm) }
                     }
@@ -98,6 +99,7 @@ fun Glowny(vm: AppVM, prosbaUstawien: Int = 0, strona: (@Composable (AdresStrony
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { if (nad == Nad.WYBOR) EkranWyboru(st, vm, zamknij) else EkranPolaczenia(st, vm, zamknij) } }
         OknoWersji(st, vm)
         if (st.zUdostepnienia.isNotEmpty()) OknoUdostepnionych(st, vm, { przejdz(Zakladka.DOGRAJ) }, ustawienia)
+        wyprawa?.let { w -> vm.plikWyprawy(w)?.let { EkranWyprawy(w, it, { wyprawa = null }) { wyprawa = null; vm.usunWyprawe(w) } } }
         ogladane?.let { (l, i) -> Ogladanie(l, i) { ogladane = null } }
         st.przygotowanie?.let { (i, n) -> AlertDialog({}, { TextButton(vm::przerwijUdostepnianie) { Text("Anuluj") } }, title = { Text("Przygotowuję do wysłania") },
             text = { Column { LinearWavyProgressIndicator({ i / n.toFloat() }, Modifier.fillMaxWidth()); Text("$i z $n", Modifier.padding(top = 8.dp)) } }) }

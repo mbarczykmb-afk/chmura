@@ -49,17 +49,65 @@
     const d = punkty(t).map(x => x.p), w = d.flat(); if (w.length < 2) return ""; const k = Math.cos(w[0][0] * Math.PI / 180), xs = w.map(p => p[1] * k), ys = w.map(p => -p[0]), x0 = Math.min(...xs), y0 = Math.min(...ys), s = 620 / Math.max(Math.max(...xs) - x0, Math.max(...ys) - y0, 1e-6);
     return `<svg viewBox="-20 -20 660 660" class="mapka">${d.map((p, i) => `<polyline fill="none" stroke="hsl(${(i * 47) % 360} 65% 45%)" stroke-width="4" stroke-linejoin="round" points="${p.filter((_, j) => j % Math.ceil(p.length / 400) === 0).map(q => `${((q[1] * k - x0) * s).toFixed(1)},${((-q[0] - y0) * s).toFixed(1)}`).join(" ")}"/>`).join("")}</svg>`;
   }
-  async function album() {
+  async function album(gotowe) {   // gotowe: zdjęcia wybrane w „Najlepsze zdjęcia”; bez nich program bierze po kilka z każdego dnia
     const t = biezaca(), ile = el("select", {style: POLE}, [[24, "krótki: do 24 zdjęć"], [60, "zwykły: do 60 zdjęć"], [120, "duży: do 120 zdjęć"]].map(([v, n]) => el("option", {value: v, textContent: n}))), stan = el("p", {style: "margin-top:10px"}); ile.value = 60;
-    const o = okno("Album z wyprawy", el("p", {textContent: "Program ułoży okładkę, mapę i zdjęcia dzień po dniu. W oknie drukowania wybierz „Zapisz jako PDF”."}), el("div", {style: "display:flex;gap:8px;margin-top:12px"}, ile, guzik("Przygotuj", async e => {
-      e.target.disabled = true; const r = await fetch(`api/library-photos?od=${dzien(t.startDate)}&do=${dzien(t.endDate)}&wyprawa=${encodeURIComponent(t.id ?? "")}`), wsz = r.ok ? await r.json() : []; if (!wsz.length) { stan.textContent = "W bibliotece nie ma zdjęć z tych dni i miejsc."; e.target.disabled = false; return; }
-      const dni = {}; for (const z of wsz) (dni[z.timestamp.slice(0, 10)] ??= []).push(z); const D = Object.keys(dni).sort(), na = Math.max(1, Math.floor(+ile.value / D.length)), stron = []; let n = 0, razem = D.reduce((s, d) => s + Math.min(na, dni[d].length), 0);
+    const o = okno("Album z wyprawy", el("p", {textContent: "Program ułoży okładkę, mapę i zdjęcia dzień po dniu. W oknie drukowania wybierz „Zapisz jako PDF”."}), el("div", {style: "display:flex;gap:8px;margin-top:12px"}, !gotowe && ile, guzik("Przygotuj", async e => {
+      e.target.disabled = true; let wsz = gotowe; if (!wsz) { const r = await fetch(`api/library-photos?od=${dzien(t.startDate)}&do=${dzien(t.endDate)}&wyprawa=${encodeURIComponent(t.id ?? "")}`); wsz = r.ok ? await r.json() : []; } if (!wsz.length) { stan.textContent = "W bibliotece nie ma zdjęć z tych dni i miejsc."; e.target.disabled = false; return; }
+      const dni = {}; for (const z of wsz) (dni[z.timestamp.slice(0, 10)] ??= []).push(z); const D = Object.keys(dni).sort(), na = gotowe ? Infinity : Math.max(1, Math.floor(+ile.value / D.length)), stron = []; let n = 0, razem = D.reduce((s, d) => s + Math.min(na, dni[d].length), 0);
       const esc = x => String(x).replace(/[<>&"]/g, c => `&#${c.charCodeAt(0)};`); let okl = null;
       for (const d of D) { const l = dni[d], co = Math.max(1, l.length / na), wyb = Array.from({length: Math.min(na, l.length)}, (_, i) => l[Math.floor(i * co)]), f = []; for (const z of wyb) { stan.textContent = `Przygotowuję zdjęcia: ${++n} z ${razem}`; const m = await zmniejsz(z); if (m) { f.push(m); if (!okl || okl.pion && !m.pion) okl = m; } if (!o.isConnected) return; }
         const info = (t.days || []).find(x => x.date === d); stron.push(`<section><h2>${new Date(d + "T12:00").toLocaleDateString("pl-PL", {weekday: "long", day: "numeric", month: "long"})}</h2>${info && info.walkDistanceKm ? `<p>${pl(info.walkDistanceKm)} km pieszo</p>` : ""}<div class="f">${f.map(m => `<img class="${m.pion ? "p" : ""}" src="${m.src}">`).join("")}</div></section>`); }
       const html = `<!doctype html><html lang="pl"><meta charset="utf-8"><title>${esc(t.title)}</title><style>@page{size:A4;margin:12mm}body{font:12pt/1.45 Georgia,serif;margin:0;color:#1c1917}.ok{height:270mm;display:flex;flex-direction:column;justify-content:flex-end;break-after:page;background:#1c1917 center/cover;border-radius:4mm;color:#fff;overflow:hidden;position:relative;-webkit-print-color-adjust:exact;print-color-adjust:exact}.ok img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.ok div{position:relative;padding:60mm 14mm 14mm;background:linear-gradient(transparent,rgba(0,0,0,.8))}h1{font-size:34pt;line-height:1.1;margin:0}h2{font-size:18pt;margin:8mm 0 2mm;break-after:avoid}p{margin:0 0 3mm;color:#57534e}.ok p{color:#fff}.mapka{width:150mm;height:150mm;display:block;margin:6mm auto}.mp{break-after:page}.f{display:flex;flex-wrap:wrap;gap:3mm}.f img{height:62mm;flex:1 1 auto;max-width:100%;object-fit:cover;border-radius:1.5mm;break-inside:avoid}.f img.p{height:84mm;flex:0 1 auto}</style><div class="ok">${okl ? `<img src="${okl.src}">` : ""}<div><h1>${esc(t.title)}</h1><p>${new Date(t.startDate).toLocaleDateString("pl-PL", {day: "numeric", month: "long"})} – ${new Date(t.endDate).toLocaleDateString("pl-PL", {day: "numeric", month: "long", year: "numeric"})}</p></div></div>${mapka(t) ? `<div class="mp"><h2>Trasa</h2><p>${pl(t.stats.walkKm)} km pieszo · ${pl(t.stats.driveKm)} km autem · dni: ${t.stats.days}</p>${mapka(t)}</div>` : ""}${stron.join("")}</html>`;
       const ram = el("iframe", {style: "position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0", id: "album-druk"}); document.getElementById("album-druk")?.remove(); document.body.append(ram); ram.srcdoc = html; ram.onload = () => { stan.textContent = "Gotowe. Jeśli okno drukowania się nie otworzyło, kliknij „Drukuj”."; e.target.disabled = false; e.target.textContent = "Drukuj"; e.target.onclick = () => ram.contentWindow.print(); ram.contentWindow.print(); };
     })), stan);
+  }
+
+  // ---------- ⭐ najlepsze zdjęcia ----------
+  const czekaj = ms => new Promise(ok => setTimeout(ok, ms));
+  async function wTle(adres, o, stan, opis) {   // program liczy w tle; okno pokazuje postęp, a zamknięte przestaje pytać
+    for (;;) { let w; try { const r = await fetch(adres); w = await r.json(); if (!r.ok && !w.error) w = {error: w.blad || "Program nie odpowiada."}; } catch (e) { w = {error: "Nie ma połączenia z komputerem."}; }
+      if (!o.isConnected) return null; if (w.error) { stan.textContent = w.error; return null; } if (!w.trwa) return w; stan.textContent = `${opis}: ${Math.round((w.postep || 0) * 100)}%`; await czekaj(700); }
+  }
+  async function najlepsze() {
+    const t = biezaca(), stan = el("p", {"aria-live": "polite"}), siatka = el("div", {className: "naj-siatka"}), dol = el("div", {className: "naj-dol"}), ile = el("select", {style: POLE, "aria-label": "Ile zdjęć", onchange: () => wczytajNaj()}, [12, 24, 40, 60].map(v => el("option", {value: v, textContent: `${v} zdjęć`}))); ile.value = 24;
+    const o = okno("Najlepsze zdjęcia", el("p", {textContent: "Ostre, z różnych chwil i ze wszystkich dni, z twarzami zwróconymi do aparatu. Dotknij zdjęcia, którego nie chcesz."}), el("div", {style: "display:flex;gap:12px;align-items:center;margin:12px 0"}, ile, stan), siatka, dol);
+    let lista = [], bez = new Set(), nr = 0; const wyb = () => lista.filter(z => !bez.has(z.id));
+    const opis = () => { const n = wyb().length; stan.textContent = `Wybrane: ${n} z ${lista.length}`; dol.querySelectorAll("button").forEach(b => { b.disabled = !n; }); };
+    async function wczytajNaj() {
+      const moj = ++nr; siatka.replaceChildren(); dol.replaceChildren(); const w = await wTle(`api/library-best?wyprawa=${encodeURIComponent(t.id ?? "")}&ile=${ile.value}`, o, stan, "Wybieram zdjęcia"); if (!w || moj !== nr) return;
+      lista = w.zdjecia; bez = new Set(); if (!lista.length) { stan.textContent = "Nie ma zdjęć z tej wyprawy albo dysk z nimi jest odłączony."; return; }
+      siatka.replaceChildren(...lista.map(z => { const i = el("img", {src: z.url, alt: "", loading: "lazy"}), b = el("button", {type: "button", title: z.name, "aria-pressed": "true", "aria-label": `Zdjęcie z ${new Date(z.timestamp).toLocaleString("pl-PL", {day: "numeric", month: "long", hour: "2-digit", minute: "2-digit"})}`, onclick: () => { bez.has(z.id) ? bez.delete(z.id) : bez.add(z.id); b.setAttribute("aria-pressed", !bez.has(z.id)); opis(); }}, i); return b; }));
+      const wys = l => l.map(z => /^lib(\d+)$/.exec(z.id)).filter(Boolean).map(m => m[1]);   // zdjęcia z Przeglądarki; te z projektu wysyła się stamtąd
+      dol.replaceChildren(...[!APKA && guzik("📄 Album PDF", () => album(wyb())),
+        W_PROGRAMIE && guzik("🎬 Film", () => filmZWyprawy(wyb().map(z => z.id))),
+        (W_PROGRAMIE || APKA) && guzik(APKA ? "📤 Wyślij" : "📋 Kopiuj do wysłania", () => { const l = wyb(), ids = wys(l); if (!ids.length) return showToast("Tych zdjęć nie ma w Przeglądarce. Dodaj ich folder w Przeglądarce → Dyski."); if (ids.length < l.length) showToast(`Poza Przeglądarką, pominięte: ${l.length - ids.length}.`);
+          if (APKA) location.href = "katalogator://udostepnij?" + new URLSearchParams({ids: ids.join(","), z: "przegladarka", oryg: 0}); else window.parent.postMessage({typ: "podroze-kopiuj", ids: ids.map(Number)}, location.origin); }, APKA ? "" : "Wklej je potem Ctrl+V w WhatsAppie, Messengerze albo e-mailu")].filter(Boolean));
+      if (!dol.children.length) dol.append(el("p", {textContent: "Żeby zapisać zdjęcie, przytrzymaj je palcem."})); opis();
+    }
+    wczytajNaj();
+  }
+
+  // ---------- 🎬 film z wyprawy (robi go program na komputerze) ----------
+  let filmStan = null; window.addEventListener("message", e => { if (e.origin === location.origin && e.source === window.parent && e.data && e.data.typ === "podroze-film-stan" && filmStan) filmStan(e.data); });
+  function filmZWyprawy(zdjecia) {
+    const t = biezaca(), tempo = el("select", {style: POLE}, [[2.5, "Szybko, 2,5 s na zdjęcie"], [4, "Spokojnie, 4 s"], [6, "Wolno, 6 s"]].map(([v, n]) => el("option", {value: v, textContent: n}))), muz = el("input", {type: "file", accept: "audio/*,.mp3,.m4a,.wav,.ogg,.flac", style: "max-width:100%"});
+    const pole = (n, x) => el("label", {style: "display:grid;gap:5px;margin-top:14px;font-weight:600"}, n, x), stan = el("p", {"aria-live": "polite", style: "margin-top:14px"}), pasek = el("progress", {max: 1, value: 0, hidden: true, style: "width:100%;accent-color:var(--kat-akc)"}), dol = el("div", {className: "naj-dol"}), wyslij = x => window.parent.postMessage(x, location.origin);
+    const zrob = guzik("Zrób film", () => { zrob.disabled = tempo.disabled = muz.disabled = true; pasek.hidden = false; stan.textContent = "Zaczynam…"; dol.replaceChildren(zrob, guzik("Przerwij", () => wyslij({typ: "podroze-film-przerwij"}))); wyslij({typ: "podroze-film", id: t.id, sekundy: +tempo.value, muzyka: muz.files[0] || null, zdjecia: zdjecia || null}); }); dol.append(zrob);
+    const o = okno(`Film: ${bezMiesiaca(t.title)}`, el("p", {textContent: `Tytuł, mapa z rysującą się trasą i ${zdjecia ? "wybrane zdjęcia" : "24 najlepsze zdjęcia"}, dzień po dniu. Jakość Full HD.`}), pole("Tempo", tempo), pole("Muzyka z Twojego pliku, jeśli chcesz", muz), stan, pasek, dol);
+    filmStan = x => { if (!o.isConnected) return;
+      if (x.blad) { stan.textContent = x.blad; pasek.hidden = true; zrob.disabled = tempo.disabled = muz.disabled = false; dol.replaceChildren(zrob); return; }
+      if (x.gotowy) { o.replaceChildren(o.firstChild, el("video", {src: x.gotowy + "#t=1.5", controls: true, playsInline: true, style: "width:100%;border-radius:12px;background:#000"}), el("p", {style: "margin-top:10px", textContent: `${x.plik}, ${(x.bajty / 1048576).toLocaleString("pl-PL", {maximumFractionDigits: 1})} MB. Zapisany w: ${x.folder}`}), el("div", {className: "naj-dol"}, el("a", {className: KL, href: x.gotowy, download: x.plik, textContent: "Pobierz"}))); return; }
+      stan.textContent = x.opis + (x.postep ? `: ${Math.round(x.postep * 100)}%` : ""); pasek.value = x.postep || 0; };
+  }
+
+  // ---------- 📱 bez internetu ----------
+  async function bezInternetu() {
+    const t = biezaca(), stan = el("p", {"aria-live": "polite"}), dol = el("div", {className: "naj-dol"}), wer = (/KatalogatorApka\/([\d.]+)/.exec(navigator.userAgent) || [])[1], nowaApka = !!wer && wer.localeCompare("1.2.0", undefined, {numeric: true}) >= 0;
+    const o = okno(nowaApka ? "Zapisz w telefonie" : "Wyprawa bez internetu", el("p", {style: "margin-bottom:12px", textContent: nowaApka ? "Mapy i najlepsze zdjęcia z tej wyprawy obejrzysz na ekranie Start, także gdy komputer jest wyłączony." : "Mapy i najlepsze zdjęcia w jednym pliku. Otworzysz go na telefonie, tablecie i komputerze bez połączenia z tym programem."}), stan, dol);
+    const w = await wTle(`api/library-offline?wyprawa=${encodeURIComponent(t.id ?? "")}`, o, stan, "Przygotowuję mapy i zdjęcia"); if (!w) return;
+    const plik = `api/library-offline?plik=${w.klucz}`, mb = `${(w.bajty / 1048576).toLocaleString("pl-PL", {maximumFractionDigits: 1})} MB`;
+    if (nowaApka) { stan.textContent = `Zapisuję w telefonie (${mb})…`; location.href = "katalogator://zapisz-wyprawe?" + new URLSearchParams({plik: w.klucz, id: t.id, tytul: w.tytul, kiedy: w.kiedy, od: w.od}); setTimeout(() => { o.close(); o.remove(); }, 1200); return; }
+    stan.textContent = `Gotowe, ${mb}.`; dol.append(el("a", {className: KL, href: plik, download: `${w.tytul.replace(/[\\/:*?"<>|]/g, "_")} ${w.od.slice(0, 4)}.html`, textContent: "Pobierz plik"}));
   }
 
   // ---------- 💶 koszty ----------
@@ -80,5 +128,6 @@
   // ---------- przyciski w szczegółach ----------
   const p = document.getElementById("dod-przyciski"); if (!p) return;
   const an = guzik("▶ Animacja trasy", () => animuj(an));
-  p.append(an, !APKA && guzik("📄 Album PDF", album) || "", guzik("💶 Koszty", koszty), W_PROGRAMIE ? guzik("🗑 Usuń wyprawę", () => { const t = biezaca(); window.parent.postMessage({typ: "podroze-usun", id: t.id, tytul: t.title}, location.origin); }) : "");
+  p.append(an, guzik("⭐ Najlepsze zdjęcia", najlepsze), W_PROGRAMIE ? guzik("🎬 Film z wyprawy", () => filmZWyprawy()) : "",
+    !APKA && guzik("📄 Album PDF", () => album()) || "", guzik(APKA ? "📱 Zapisz w telefonie" : "📱 Bez internetu", bezInternetu, "Wyprawa do oglądania bez połączenia z komputerem"), guzik("💶 Koszty", koszty), W_PROGRAMIE ? guzik("🗑 Usuń wyprawę", () => { const t = biezaca(); window.parent.postMessage({typ: "podroze-usun", id: t.id, tytul: t.title}, location.origin); }) : "");
 })();

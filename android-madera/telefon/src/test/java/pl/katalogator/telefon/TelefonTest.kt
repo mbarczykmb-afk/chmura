@@ -100,6 +100,16 @@ class WysylanieTest {
         lista = listOf(f(2, "2021-01-01"), f(4, "2022-01-01")); assertEquals(2, u.odswiez(k)); assertEquals(listOf("1", "2", "4"), pobrane); assertEquals(listOf(2L, 4L), Ulubione(folder).lista().map { it.id }); assertFalse(File(folder, "ulubione/1.jpg").exists()); s.shutdown()
         assertEquals(5L to "03de6c570bfe24bfc328ccd7ca46b76eadaf4334", suma("abcde".byteInputStream()))
     }
+    @Test fun wyprawa_zostaje_w_telefonie() = runBlocking<Unit> {
+        val a = "a".repeat(40); val b = "b".repeat(40); var tresc = "<html><img class=\"okl\" src=\"data:image/jpeg;base64,YWJj\"></html>"
+        val s = MockWebServer().apply { dispatcher = object : Dispatcher() { override fun dispatch(r: RecordedRequest): MockResponse { zapytania += r; return if (r.requestUrl!!.queryParameter("plik") == "c".repeat(40)) MockResponse().setResponseCode(404) else MockResponse().setBody(tresc) } }; start() }
+        val k = Klient("http://127.0.0.1:${s.port}/", "tok", "1"); val x = Wyprawy(folder); x.zapisz(k, Wyprawa("1", "Wyspa", "4–7 czerwca 2025", "2025-06-04", a))
+        assertEquals("/podroze/api/library-offline", zapytania[0].requestUrl!!.encodedPath); assertEquals("abc", x.okladka(x.lista()[0]).readText()); assertEquals(tresc.length.toLong(), x.lista()[0].bajty)
+        tresc = "<html>ucięte"; assertTrue(runCatching { x.zapisz(k, Wyprawa("1", "Wyspa", od = "2025-06-04", plik = b)) }.isFailure); assertEquals(a, x.lista().single().plik)      // stara wersja zostaje
+        assertTrue(runCatching { x.zapisz(k, Wyprawa("1", plik = "c".repeat(40))) }.exceptionOrNull()!!.message!!.contains("jeszcze raz")); assertTrue(runCatching { x.zapisz(k, Wyprawa("1", plik = "../x")) }.isFailure)
+        tresc = "<html></html>"; x.zapisz(k, Wyprawa("1", "Wyspa 2", od = "2025-06-04", plik = b)); x.zapisz(k, Wyprawa("2", "Góry", od = "2025-09-12", plik = a)); assertEquals(listOf("Góry", "Wyspa 2"), Wyprawy(folder).lista().map { it.tytul })
+        x.usun(x.lista()[0]); assertEquals(listOf("$b.html", "spis.json"), File(folder, "wyprawy").list()!!.sorted()); s.shutdown()
+    }
     @Test fun udostepnianie_pobiera_kopie_albo_oryginaly() = runBlocking<Unit> {
         val s = MockWebServer().apply { dispatcher = object : Dispatcher() { override fun dispatch(r: RecordedRequest): MockResponse { zapytania += r; val u = r.requestUrl!!; return when (u.encodedPath) {
             "/api/g/plik" -> MockResponse().setBody(if (u.queryParameter("id") == "3") "{\"nazwa\":\"film.mp4\",\"rodzaj\":\"film\"}" else "{\"nazwa\":\"a/b.heic\",\"rodzaj\":\"zdjecie\"}")
@@ -180,6 +190,13 @@ class EkranyTelefonuTest {
         r.onAllNodesWithText("temu", substring = true).onFirst().performScrollTo().performClick(); r.waitForIdle(); r.onNodeWithText("1 z 2", substring = true).assertExists(); r.onNodeWithContentDescription("Zamknij").performClick(); r.waitForIdle()
         vm.pokaz(Stan(polaczony = true, zUdostepnienia = listOf(plik(1), plik(2)), albumy = listOf(Album(1, "Wakacje")))); r.onNodeWithText("Wysłać na komputer?").assertExists(); r.onNodeWithText("Bez albumu").performClick(); r.waitForIdle(); r.onNodeWithText("Wakacje").performClick(); r.waitForIdle(); assertEquals("Wakacje", vm.stan.value.album?.nazwa)
     }
+    @Test fun wyprawy_na_starcie() { val w = Wyprawa("1", "Wyspa w czerwcu", "4–7 czerwca 2025", "2025-06-04", "a".repeat(40), 5L shl 20); var otwarta: Wyprawa? = null
+        r.setContent { Motyw { EkranStartowy(Stan(wyprawy = listOf(w)), {}, {}, {}, otworzWyprawe = { otwarta = it }) } }; r.onNodeWithText("Podróże w telefonie").performScrollTo(); r.onNodeWithText("Wyspa w czerwcu", substring = true).performScrollTo(); zrzut("17-wyprawy")
+        r.onNodeWithText("Wyspa w czerwcu", substring = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); r.waitForIdle(); assertEquals(w, otwarta) }
+    @Test fun ekran_wyprawy_z_pliku() { val p = File.createTempFile("wyprawa", ".html").apply { writeText("<html></html>") }; var usuniete = 0
+        r.setContent { Motyw { EkranWyprawy(Wyprawa("1", "Wyspa w czerwcu", bajty = 5L shl 20), p, {}) { usuniete++ } } }; r.waitForIdle(); r.onNodeWithText("Wyspa w czerwcu").assertExists()
+        r.onNodeWithContentDescription("Usuń z telefonu").performClick(); r.waitForIdle(); r.onNodeWithText("Zwolni się 5 MB", substring = true).assertExists(); r.onNodeWithText("Zostaw").performClick(); r.waitForIdle(); assertEquals(0, usuniete)
+        r.onNodeWithContentDescription("Usuń z telefonu").performClick(); r.waitForIdle(); r.onNodeWithText("Usuń").performClick(); r.waitForIdle(); assertEquals(1, usuniete) }
     @Test fun ustawienia_samo_w_domu() { start(s = Stan(polaczony = true, auto = true), prosba = 1); r.onNodeWithText("Wysyłaj nowe zdjęcia same").performScrollTo().assertExists(); r.onNodeWithText("Także filmy").performScrollTo(); zrzut("15-samo") }
     @Test fun zwalnianie_miejsca() { val b = Stan(polaczony = true, komputer = gotowy); val vm = start(s = b); r.onNodeWithText("Dograj").performClick(); vm.pokaz(b); r.onNodeWithText("Sprawdź, co jest na komputerze").performScrollTo().assertIsEnabled()
         vm.pokaz(b.copy(zwalnianie = Zwalnianie(false, 5, 5, listOf(plik(1, rozmiar = 3L shl 30))))); r.onNodeWithText("Przenieś do kosza telefonu").performScrollTo().assertExists(); zrzut("16-zwolnij"); r.onNodeWithText("Na komputerze jest 1 plik z 5", substring = true).assertExists()

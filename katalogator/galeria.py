@@ -2055,6 +2055,8 @@ def obsluz_api(g: Galeria, sciezka: str, q: dict, okno: bool = False):
         return g.folder(q.get("f", [""])[0], bool(i("pod")), i("od"), min(i("ile", 200), 500)), None
     if sciezka in ("/api/g/osoby", "/api/g/twarz", "/api/g/twarze-pliku", "/api/g/osoba", "/api/g/osoba-twarze"):
         from . import twarze
+        if sciezka == "/api/g/osoby" and q.get("obcy"):
+            return {"obcy": twarze.obcy(g)}, None
         if sciezka == "/api/g/osoby" and q.get("stan"):
             return twarze.postep(g), None
         if sciezka == "/api/g/osoby":
@@ -2219,13 +2221,15 @@ def obsluz_post(g: Galeria, sciezka: str, dane: dict) -> dict | None:
             twarze.przerwij(g.baza)
             return {"ok": True}
         if sciezka == "/api/g/osoba/nazwa":
-            return twarze.nazwij(g, o, str(dane.get("nazwa", "")))
+            return twarze.nazwij(g, ids or o, str(dane.get("nazwa", "")))
         if sciezka == "/api/g/osoba/polacz":
             return twarze.polacz(g, ids)
         if sciezka == "/api/g/osoba/para":   # „Czy to ta sama osoba?”
             return twarze.zdecyduj(g, int(dane.get("a") or 0), int(dane.get("b") or 0), bool(dane.get("tak")))
         if sciezka == "/api/g/osoba/ukryj":
-            return twarze.ukryj(g, o, bool(dane.get("tak", True)))
+            return twarze.ukryj(g, ids or o, bool(dane.get("tak", True)))
+        if sciezka == "/api/g/osoba/cofnij":
+            return twarze.cofnij(g)
         if sciezka == "/api/g/twarz/odlacz":
             return twarze.odlacz(g, o)
         if sciezka == "/api/g/twarz/przypisz":
@@ -2625,7 +2629,7 @@ class SerwerGalerii:
                 try:
                     w = bez_czekania.odpowiedz(self, lambda: podroze.odpowiedz_get(
                         stan.katalog, rel, q, stan.podroze_korzenie(), stan.podroze_szukaj, stan,
-                        ukryte=stan.podroze_ukryte() if rel in ("api/library-photos", "api/library-counts", "api/photo") else ()))
+                        ukryte=stan.podroze_ukryte() if rel in ("api/library-photos", "api/library-counts", "api/library-best", "api/library-offline", "api/library-twarz", "api/photo") else ()))
                 except Exception as e:  # noqa: BLE001 — nie wywracamy serwera
                     return self._wyslij({"blad": str(e)}, kod=HTTPStatus.INTERNAL_SERVER_ERROR)
                 if w[0] == bez_czekania.PUSTY:

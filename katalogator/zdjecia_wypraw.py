@@ -217,6 +217,7 @@ def wszystkie(stan) -> list[tuple]:
     b = bazy(stan)
     zapis = (str(stan.katalog), tuple((k, p, _znak(p)) for k, p in b))
     with _blok:
+        _indeks["bazy"] = b
         # do tej samej bazy zapisują też twarze, autorzy i miniatury: sama data pliku nie znaczy, że zmieniły się zdjęcia
         if _indeks.get("zapis") == zapis or _indeks.get("zapis", ("",))[0] == zapis[0] and time.time() - _indeks["czytane"] < 30 and any(twarze.stan(p).get("trwa") for _, p in b):
             return _indeks["lista"]
@@ -351,15 +352,19 @@ def lista(stan, od: str, do: str, wyprawa: str = "") -> list[dict]:
     t = trasy(stan.katalog).get(wyprawa) if wyprawa else None
     wynik = []
     for z in z_dni(stan, od, do, t[2] if t else frozenset())[:3000]:
-        if not (z := zywe(z)):
-            continue
-        data, sc, lat, lon, k, rid = z
-        nazwa, gps = re.split(r"[\\/]", sc)[-1], lat is not None and lon is not None
-        wynik.append({"id": f"lib{k}{rid}", "name": nazwa, "filename": nazwa, "filePath": sc, "timestamp": data,
-                      "url": adres_mini(z), "fullUrl": "api/photo?path=" + quote(sc), "lat": lat if gps else None, "lon": lon if gps else None,
-                      "hasGps": gps, "geotagSource": "exif_camera" if gps else "", "fromLibrary": True,
-                      **({"odlaczony": _dysk(sc)} if stan_pliku(sc) == "odlaczony" else {})})
+        if z := zywe(z):
+            wynik.append(wpis(z))
     return wynik
+
+
+def wpis(z: tuple) -> dict:
+    """Jedno zdjęcie w postaci, jaką zna aplikacja Podróży."""
+    data, sc, lat, lon, k, rid = z
+    nazwa, gps = re.split(r"[\\/]", sc)[-1], lat is not None and lon is not None
+    return {"id": f"lib{k}{rid}", "name": nazwa, "filename": nazwa, "filePath": sc, "timestamp": data,
+            "url": adres_mini(z), "fullUrl": "api/photo?path=" + quote(sc), "lat": lat if gps else None, "lon": lon if gps else None,
+            "hasGps": gps, "geotagSource": "exif_camera" if gps else "", "fromLibrary": True,
+            **({"odlaczony": _dysk(sc)} if stan_pliku(sc) == "odlaczony" else {})}
 
 
 def _okladki(l: list[tuple], ukryte=(), ile: int = 5, do: float = float("inf")) -> list[tuple]:
@@ -387,13 +392,20 @@ def _okladki(l: list[tuple], ukryte=(), ile: int = 5, do: float = float("inf")) 
 def liczniki(stan, ukryte=()) -> dict:
     """Dla każdej wyprawy: ile ma zdjęć, okładka i kilka miniatur na listę — jednym zapytaniem dla wszystkich."""
     wynik, w = {}, wszystkie(stan)   # raz na całość, nie raz na wyprawę
+    from . import wspomnienia
+    try:
+        podpisane = wspomnienia.podpisane_twarze(stan, _indeks.get("bazy"))
+    except Exception:  # noqa: BLE001 — uczestnicy są dodatkiem do liczników
+        LOG.exception("Podróże: uczestnicy wypraw")
+        podpisane = {}
     termin = time.time() + (60 if _indeks.get("sprawdzone") else 4)
     for id_, (od, do, kratki) in trasy(stan.katalog).items():
         wsz = [z for z in z_dni(stan, od, do, kratki, w) if z[1] not in ukryte]
         l = [y for z in wsz if (y := zywe(z, True)) and y[1] not in ukryte]
         if l:
             okl = _okladki(l, ukryte, do=termin)
-            wynik[id_] = {"n": len(l), **({"okladka": adres_mini(okl[0]), "mini": [adres_mini(z) for z in okl]} if okl else {})}
+            kto = wspomnienia.uczestnicy(wsz, podpisane)
+            wynik[id_] = {"n": len(l), **({"osoby": kto} if kto else {}), **({"okladka": adres_mini(okl[0]), "mini": [adres_mini(z) for z in okl]} if okl else {})}
         bez = [z[1] for z in wsz if not zywe(z, True)] if _indeks.get("sprawdzone") else []
         if bez:      # wpisy bez pliku: aplikacja mówi, gdzie były, zamiast pokazywać puste miejsca
             gdzie = Counter(re.sub(r"[\\/][^\\/]*$", "", s) for s in bez).most_common(1)[0][0]

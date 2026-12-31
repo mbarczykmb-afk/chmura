@@ -1961,9 +1961,9 @@ async function policzZdjecia() {
   try {
     const r = await fetch('api/library-counts'), w = r.ok ? await r.json() : null; if (!w || w.error) return;
     window._sladyOd = w._slady_od || '';
-    if (w._sprawdzam && ponowne++ < 60) setTimeout(policzZdjecia, 15000);   // program sprawdza jeszcze, których plików już nie ma
-    detectedTrips.forEach(t => { const x = w[String(t.id)]; if (x) { if (x.n) { t._ile = x.n; if (x.okladka) { t._okladka = x.okladka; t._mini = x.mini; } } if (x.tytul) t.title = x.tytul; t._bezPliku = x.bez_pliku; if (x.brak) { const b = new Set(x.brak); t.photos = (t.photos || []).filter(p => p.fromLibrary || !b.has(String(p.filename || p.name || p.filePath || '').split(/[\\/]/).pop().toLowerCase())); } } });
-    updateGlobalStats(); renderCatalogGrid();
+    if (w._sprawdzam && ponowne++ < 60) setTimeout(policzZdjecia, w._dawne ? 5000 : 15000);   // program sprawdza jeszcze, których plików już nie ma
+    detectedTrips.forEach(t => { const x = w[String(t.id)]; if (x) { if (x.n) { t._ile = x.n; if (x.okladka) { t._okladka = x.okladka; t._mini = x.mini; } } t._osoby = x.osoby || []; if (x.tytul) t.title = x.tytul; t._bezPliku = x.bez_pliku; if (x.brak) { const b = new Set(x.brak); t.photos = (t.photos || []).filter(p => p.fromLibrary || !b.has(String(p.filename || p.name || p.filePath || '').split(/[\\/]/).pop().toLowerCase())); } } });
+    updateGlobalStats(); rysujFiltrOsob(); renderCatalogGrid();
     const o = document.getElementById('detail-view'), t = detectedTrips[currentTripIndex];
     if (t && o && !o.classList.contains('hidden')) { window.photoMatcher.photos = t.photos; renderTripDetail(t); }
   } catch (e) { /* bez biblioteki zostają zdjęcia zapisane w wyprawach */ }
@@ -2028,8 +2028,28 @@ function renderYearFilters() {
   });
 }
 
+// 👤 kto był na wyprawie: twarze ze zdjęć osób podpisanych w Przeglądarce
+let osobaFiltr = '';
+function rysujFiltrOsob() {
+  const s = document.getElementById('osoba-filtr'); if (!s) return;
+  const ile = new Map(); detectedTrips.forEach(t => (t._osoby || []).forEach(o => ile.set(o.nazwa, (ile.get(o.nazwa) || 0) + 1)));
+  if (osobaFiltr && !ile.has(osobaFiltr)) osobaFiltr = '';
+  s.hidden = !ile.size; const lista = [...ile].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pl'));
+  s.replaceChildren(new Option('Z kimkolwiek', ''), ...lista.map(([n, i]) => new Option(`${n} (${i})`, n))); s.value = osobaFiltr;
+}
+function filtrujOsobe(nazwa) { osobaFiltr = nazwa; rysujFiltrOsob(); renderCatalogGrid(); }
+function ludzieWyprawy(trip, klik) {   // na karcie nakładające się twarze i imiona, w szczegółach przyciski
+  const l = trip._osoby || []; if (!l.length) return null;
+  const twarz = o => { const i = new Image(); i.alt = ''; i.loading = 'lazy'; i.onerror = () => { i.style.visibility = 'hidden'; }; i.src = o.twarz; return i; };
+  const u = document.createElement('div'); u.className = klik ? 'wyp-ludzie duze' : 'wyp-ludzie';
+  if (klik) { u.append(...l.map(o => { const b = document.createElement('button'); b.type = 'button'; b.title = `Pokaż wyprawy, na których jest ${o.nazwa}`; b.append(twarz(o), o.nazwa); b.onclick = () => klik(o.nazwa); return b; })); return u; }
+  const t = document.createElement('span'), n = document.createElement('span'), pokaz = l.length > 4 ? 3 : 4; t.className = 'twarze'; t.append(...l.slice(0, pokaz).map(twarz));
+  n.textContent = l.slice(0, pokaz).map(o => o.nazwa).join(', ') + (l.length > pokaz ? ` i jeszcze ${l.length - pokaz}` : ''); u.append(t, n); return u;
+}
+
 function wyprawyPoFiltrze() {
   return detectedTrips.filter((trip) => {
+    if (osobaFiltr && !(trip._osoby || []).some(o => o.nazwa === osobaFiltr)) return false;
     if (selectedYearFilter !== 'all' && trip.year.toString() !== selectedYearFilter) {
       return false;
     }
@@ -2093,6 +2113,7 @@ function renderCatalogGrid() {
     tresc.append(h, kiedy, faktyWyprawy(trip));
     const mia = miejscowosci(trip), m = mia.length ? mia : [...new Set((trip.highlights || []).map(x => String(x).split('(')[0].trim()).filter(x => x && !/^(dom|odwiedzone miejsce)$/i.test(x)))];
     if (m.length) { const p = document.createElement('p'); p.className = 'wyp-miejsca'; p.textContent = m.slice(0, 3).join(', ') + (m.length > 3 ? ` i jeszcze ${m.length - 3}` : ''); tresc.append(p); }
+    const ludzie = ludzieWyprawy(trip); if (ludzie) tresc.append(ludzie);
     card.append(okladkaWyprawy(trip), tresc);
     card.addEventListener('keydown', (e) => { if (e.key === 'Enter') showDetailView(originalIndex); });
     card.addEventListener('click', () => showDetailView(originalIndex));
@@ -2246,7 +2267,7 @@ function renderCatalogMap() {
     grupa.addLayer(m);
   }
   grupa.addTo(catalogMap); catalogMapMarkers.push(grupa); catalogMap.pktWypraw = pkt;
-  const klucz = lista.length + '|' + detectedTrips.length + '|' + selectedYearFilter + '|' + searchQuery + '|' + (window.kraje ? window.kraje.wybrane() : '');
+  const klucz = lista.length + '|' + detectedTrips.length + '|' + selectedYearFilter + '|' + searchQuery + '|' + osobaFiltr + '|' + (window.kraje ? window.kraje.wybrane() : '');
   if (klucz !== catalogMapFiltr) { catalogMapFiltr = klucz; pokazWyprawyNaMapie(); }
 }
 function srodekWyprawy(trip) {   // mediana miejsc: jedno odległe lotnisko nie przesuwa wyprawy na środek morza
@@ -2284,6 +2305,7 @@ function renderTripDetail(trip) {
   const kraje = window.kraje ? window.kraje.krajeTripu(trip).map(k => { try { return new Intl.DisplayNames(['pl'], { type: 'region' }).of(k); } catch (e) { return k; } }) : [];
   document.getElementById('detail-kiedy').textContent = `${okresSlownie(trip)}, ${dniWyprawy(trip) === 1 ? '1 dzień' : dniWyprawy(trip) + ' dni'}${kraje.length ? '. ' + kraje.slice(0, 3).join(', ') : ''}`;
   document.getElementById('detail-fakty').replaceChildren(...faktyWyprawy(trip).children);
+  document.getElementById('detail-ludzie').replaceChildren(...[ludzieWyprawy(trip, n => { filtrujOsobe(n); document.getElementById('btn-back-to-catalog').click(); })].filter(Boolean));
   const hero = document.getElementById('trip-hero-foto'), foto = (trip.photos || []).filter(p => p.hasGps && p.fullUrl), wybrane = foto.length ? foto[foto.length >> 1] : (trip.photos || [])[0];
   const pewne = (trip.photos || []).filter(p => !p.odlaczony && p.fullUrl), srodek = pewne.length >> 1;
   const klucz = String(trip.id) + (wybrane ? wybrane.id || wybrane.url : '') + (trip._okladka || '');

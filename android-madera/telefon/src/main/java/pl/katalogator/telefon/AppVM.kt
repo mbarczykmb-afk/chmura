@@ -27,6 +27,7 @@ class Aplikacja : Application(), ImageLoaderFactory, Gospodarz {
     val wyslane by lazy { Wyslane(filesDir) }
     val wysylacz by lazy { Wysylacz(klient, wyslane, ust.getString("telefon", null) ?: java.util.UUID.randomUUID().toString().take(8).also { ust.edit().putString("telefon", it).apply() }) { Galeria.otworz(this, it) } }
     val ulubione by lazy { Ulubione(filesDir) }
+    val wyprawy by lazy { Wyprawy(filesDir) }
     override val wersja get() = BuildConfig.VERSION_NAME
     override fun ustawieniaPolaczenia(ctx: Context) = ctx.startActivity(Intent(ctx, MainActivity::class.java).putExtra(USTAWIENIA, true).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
     override fun drugiAdres(adres: String) = ust.edit().putString("adres2", adres).apply()
@@ -53,7 +54,7 @@ data class Stan(
     val komputer: StanKomputera? = null, val bladKomputera: String? = null, val zlecono: Boolean = false,
     val pliki: List<Plik>? = null, val zgoda: Boolean = false, val czesciowo: Boolean = false, val dni: Int = 7, val filmy: Boolean = false, val tylkoAparat: Boolean = true, val odznaczone: Set<String> = emptySet(),
     val wysylka: Postep = Postep(), val przygotowanie: Pair<Int, Int>? = null, val nowaWersja: NowaWersja? = null, val coNowego: List<Zmiany> = emptyList(), val teraz: Long = System.currentTimeMillis(),
-    val wspomnienia: List<Foto> = emptyList(), val ulubione: List<Foto> = emptyList(), val zUdostepnienia: List<Plik> = emptyList(), val albumy: List<Album> = emptyList(), val album: Album? = null,
+    val wspomnienia: List<Foto> = emptyList(), val ulubione: List<Foto> = emptyList(), val wyprawy: List<Wyprawa> = emptyList(), val zUdostepnienia: List<Plik> = emptyList(), val albumy: List<Album> = emptyList(), val album: Album? = null,
     val auto: Boolean = false, val autoFilmy: Boolean = false, val pilnuje: Boolean = false, val zwalnianie: Zwalnianie? = null,
 ) {
     val staryKomputer get() = wersjaKomputera.isNotEmpty() && Aktualizacje.porownaj(wersjaKomputera, POTRZEBNA) < 0
@@ -165,7 +166,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
 
     // --- wspomnienia i ulubione na ekranie startowym ---
     private var ulubioneTrwa: Job? = null
-    fun podReka() = viewModelScope.launch(Dispatchers.IO) { val u = a?.ulubione ?: return@launch; _stan.update { it.copy(ulubione = u.lista()) }; if (!klient.skonfigurowany || klient.token.isEmpty()) return@launch
+    fun podReka() = viewModelScope.launch(Dispatchers.IO) { val u = a?.ulubione ?: return@launch; _stan.update { it.copy(ulubione = u.lista(), wyprawy = a.wyprawy.lista()) }; if (!klient.skonfigurowany || klient.token.isEmpty()) return@launch
         runCatching { wspomnienia(klient.pobierz("api/g/tego-dnia", "z" to "przegladarka", "dni" to "0")) }.onSuccess { l -> _stan.update { it.copy(wspomnienia = l, droga = klient.polaczenie()) } } }
     fun zapiszUlubione() { val u = a?.ulubione ?: return; if (ulubioneTrwa?.isActive == true) return
         ulubioneTrwa = viewModelScope.launch(Dispatchers.IO) { val w = runCatching { u.odswiez(klient) { i, n -> ensureActive(); _stan.update { it.copy(przygotowanie = i to n) } } }; ust.edit().putBoolean("ulubione", true).apply()
@@ -173,6 +174,15 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     fun male(x: Foto) = klient.url("api/g/miniatura", "id" to "${x.id}", "z" to "przegladarka", "srednia" to "1")
     fun duze(x: Foto) = klient.url("api/g/podglad", "id" to "${x.id}", "z" to "przegladarka")
     fun zTelefonu(x: Foto) = a?.ulubione?.plik(x)
+
+    // --- wyprawy bez internetu ---
+    private var zapisWyprawy: Job? = null
+    fun zapiszWyprawe(w: Wyprawa) { val x = a?.wyprawy ?: return; if (zapisWyprawy?.isActive == true) return powiedz("Poczekaj, aż zapisze się poprzednia wyprawa.")
+        zapisWyprawy = viewModelScope.launch(Dispatchers.IO) { val r = runCatching { x.zapisz(klient, w) }
+            _stan.update { it.copy(wyprawy = x.lista(), komunikat = r.fold({ n -> "„${n.tytul}” jest w telefonie (${rozmiar(n.bajty)}). Otworzysz ją z ekranu Start, także bez internetu." }, ::opisBledu)) } } }
+    fun usunWyprawe(w: Wyprawa) { val x = a?.wyprawy ?: return; viewModelScope.launch(Dispatchers.IO) { x.usun(w); _stan.update { it.copy(wyprawy = x.lista(), komunikat = "Usunięto z telefonu: ${w.tytul}.") } } }
+    fun plikWyprawy(w: Wyprawa) = a?.wyprawy?.strona(w)
+    fun okladkaWyprawy(w: Wyprawa) = a?.wyprawy?.okladka(w)
 
     // --- samo w domu / pilnowanie komputera ---
     fun ustawAuto(wlacz: Boolean, filmy: Boolean = _stan.value.autoFilmy) { if (wlacz && !_stan.value.auto) ust.edit().putLong("autoOd", System.currentTimeMillis() - 86_400_000L).apply()

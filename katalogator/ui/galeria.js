@@ -1077,13 +1077,13 @@ function rysujFiltr() {
     f.append(przycisk("← Osoby", () => widok("osoby")));
     const t = document.createElement("span"); t.className = "tyt"; t.textContent = "👤 " + (z.nazwa || "Bez imienia"); f.append(t, inf(ile(g.razem)));
     const p = pokaz(); if (p) f.append(p);
-    if (W_PROGRAMIE) f.append(przycisk("✎ Imię", async () => {
+    if (zmieniaOsoby()) f.append(przycisk("✎ Imię", async () => {
       const n = await oknoWpisz("Imię (albo opis, np. „Babcia Zosia”):", z.nazwa === "Bez imienia" ? "" : z.nazwa || "", {pole: (p, ok) => podpowiadajImiona(p, z.osoba, ok)}); if (n === null) return;
       const w = await post("/api/g/osoba/nazwa", {id: z.osoba, nazwa: n});
-      if (w.polaczono) { z.osoba = w.polaczono; toastG(`👤 Połączono z „${n.trim()}” — to ta sama osoba.`); }
+      if (w.polaczono) { z.osoba = w.polaczono; toastG(`👤 Połączono z „${n.trim()}” — to ta sama osoba.`, cofnijOsoby); }
       osoby.dane = null; z.nazwa = n.trim(); pokazWyniki(z);
     }, "Nadaj imię — potem znajdziesz tę osobę także wpisując imię w wyszukiwarkę"),
-    przycisk("🙈 Ukryj", async () => { await post("/api/g/osoba/ukryj", {id: z.osoba, tak: true}); widok("osoby"); },
+    przycisk("🙈 Ukryj", async () => { await post("/api/g/osoba/ukryj", {id: z.osoba, tak: true}); widok("osoby"); toastG("Ukryto osobę. Zdjęcia zostają.", cofnijOsoby); },
              "Ukryj tę osobę na liście (np. obcy w tle) — zdjęcia zostają"));
     if (g.razem) f.append(przycisk("＋ Zapisz jako album", () => zapiszJakoAlbum(z.nazwa || "Osoba"), "Nowy album ze zdjęciami tej osoby"));
   } else if (g.widok === "os" && z.typ === "szukaj") {
@@ -1248,7 +1248,8 @@ async function rysujKolekcje() {
 }
 
 // ---------- 👤 osoby: twarze z dysków, grupowane w osoby (wykrywanie w tle, na tym komputerze) ----------
-const osoby = {wyb: new Set(), dane: null, zegar: null, wszystkie: false, uzywane: false};
+const osoby = {wyb: new Set(), dane: null, zegar: null, wszystkie: false, uzywane: false, tryb: false, obcy: null, ost: null, pytanie: null};
+const zmieniaOsoby = () => typeof MOZE_USUWAC !== "undefined" && MOZE_USUWAC;   // w programie i na telefonie z włączonym sterowaniem
 function zostaloTwarzy(st) {   // przegląd całej biblioteki trwa godzinami: mówimy, ile jeszcze, żeby nie wyglądał na zawieszony
   if (!st.liczy_od || st.zrobione < 30) return "";
   const min = (Date.now() / 1000 - st.liczy_od) / st.zrobione * (st.wszystkie - st.zrobione) / 60;
@@ -1271,40 +1272,109 @@ function filtrOsob(f, inf) {
   }
   if (d.pozostale || osoby.wszystkie) f.append(przycisk(osoby.wszystkie ? "Tylko ważne" : `Pokaż wszystkie (+${d.pozostale})`,
     () => { osoby.wszystkie = !osoby.wszystkie; rysujOsoby(); }, "Także osoby z jednego zdjęcia i ukryte"));
-  if (W_PROGRAMIE && osoby.wyb.size >= 2) f.append(przycisk(`🔗 Połącz zaznaczone (${osoby.wyb.size})`, async () => {
-    const w = await post("/api/g/osoba/polacz", {ids: [...osoby.wyb]}); osoby.wyb.clear();
-    toastG("👤 Połączono — to jedna osoba."); if (w.ok) rysujOsoby();
-  }, "Ta sama osoba rozpoznana jako kilka — połącz w jedną", "akt"));
-  if (osoby.wyb.size) f.append(przycisk("Odznacz", () => { osoby.wyb.clear(); rysujOsoby(); }));
+  if (!zmieniaOsoby()) return;
+  const n = osoby.wyb.size, ids = [...osoby.wyb];
+  if (osoby.obcy) {   // podpowiedziani obcy z tła: odznaczasz znajomych, resztę ukrywasz naraz
+    f.append(przycisk(`Ukryj zaznaczone (${n})`, () => zmienOsoby("/api/g/osoba/ukryj", {ids, tak: true}, `Ukryto: ${liczbaOsob(n)}. Zdjęcia zostają.`), "Znikną z listy osób, zdjęcia zostają", "akt"),
+             przycisk("Anuluj", koniecZaznaczaniaOsob));
+    f.children[f.children.length - 2].disabled = !n; return;
+  }
+  if (n) {
+    f.append(przycisk(n > 1 ? `Podpisz jako jedną (${n})` : "Podpisz", podpiszZaznaczone, "Jedno imię dla zaznaczonych twarzy; staną się jedną osobą", "akt"));
+    if (n > 1) f.append(przycisk("Połącz bez imienia", () => zmienOsoby("/api/g/osoba/polacz", {ids}, "Połączono w jedną osobę."), "Ta sama osoba rozpoznana jako kilka"));
+    f.append(przycisk("Ukryj", () => zmienOsoby("/api/g/osoba/ukryj", {ids, tak: true}, `Ukryto: ${liczbaOsob(n)}. Zdjęcia zostają.`), "Zniknie z listy osób, zdjęcia zostają"));
+  }
+  if (n || osoby.tryb) f.append(przycisk(n ? "Odznacz" : "Gotowe", koniecZaznaczaniaOsob, "Esc"));
+  else if (d.osoby.length) {
+    f.append(przycisk("Zaznacz kilka", () => { osoby.tryb = true; $("siatka").classList.add("wybiera"); rysujFiltr(); }, "Potem jedno imię, połączenie albo ukrycie dla wszystkich naraz. Shift+klik zaznacza zakres."),
+             przycisk("Obcy z tła", pokazObcych, "Wskaż przechodniów: małe albo nieostre twarze widziane jednego dnia"));
+    if (d.cofnij) f.append(przycisk("↶ Cofnij", cofnijOsoby, `Cofnij: ${d.cofnij}`));
+  }
+}
+function koniecZaznaczaniaOsob() {
+  const obcy = osoby.obcy; osoby.wyb.clear(); osoby.tryb = false; osoby.obcy = osoby.ost = null; $("siatka").classList.remove("wybiera");
+  if (obcy) rysujOsoby(); else { document.querySelectorAll("#siatka>.k.osoba.wyb").forEach(k => k.classList.remove("wyb")); rysujFiltr(); }
+}
+async function cofnijOsoby() {
+  try { const w = await post("/api/g/osoba/cofnij", {}); toastG(`Cofnięto: ${w.opis}.`); } catch (e) { toastG(e.message); }
+  osoby.dane = null; osoby.pytanie = null; if (g.widok === "osoby") rysujOsoby();
+}
+async function zmienOsoby(adres, dane, tekst) {
+  try { await post(adres, dane); } catch (e) { toastG(e.message); return; }
+  koniecZaznaczaniaOsob(); rysujOsoby(); toastG(tekst, cofnijOsoby);
+}
+async function podpiszZaznaczone() {
+  const ids = [...osoby.wyb], maja = osoby.dane.osoby.filter(o => osoby.wyb.has(o.id) && o.nazwa);
+  const n = await oknoWpisz(ids.length > 1 ? `Kto to? Jedno imię dla ${ids.length} zaznaczonych twarzy:` : "Kto to?", maja.length ? maja[0].nazwa : "", {ok: "Zapisz", pole: (p, ok) => podpowiadajImiona(p, null, ok)});
+  if (n === null || !n.trim()) return;
+  zmienOsoby("/api/g/osoba/nazwa", {ids, nazwa: n.trim()}, `Zapisano: ${n.trim()}`);
+}
+async function pokazObcych() {
+  toastG("Szukam przechodniów…");
+  let l; try { l = (await api("/api/g/osoby", {obcy: 1})).obcy; } catch (e) { toastG(e.message); return; }
+  if (g.widok !== "osoby") return;
+  if (!l.length) { toastG("Nie widzę tu nikogo, kto wygląda na przechodnia."); return; }
+  osoby.obcy = new Set(l); osoby.wyb = new Set(l); osoby.tryb = true;
+  await rysujOsoby(); $("siatka").scrollTop = 0; toastG(`Zaznaczyłem ${l.length}. Stuknij twarz, którą znasz, żeby ją zostawić.`);
 }
 // „Czy to ta sama osoba?” — podobne grupy, których program nie łączy bez pytania (inny wiek, okulary, broda)
-function pytanieOPare(pary) {
-  const box = document.createElement("div"); box.className = "para-pyt";
+const kluczPary = p => p.a + "-" + p.b;
+function pytanieOPare(nowe) {
+  const jest = osoby.pytanie;
+  if (jest) {   // lista narysowana od nowa: to samo pytanie zostaje na ekranie, dochodzą tylko nowe
+    const swieze = new Map(nowe.map(p => [kluczPary(p), p])), stare = jest.pary.filter(p => swieze.has(kluczPary(p))).map(p => swieze.get(kluczPary(p)));
+    const byly = new Set(stare.map(kluczPary)), pierwsza = jest.pary[0] && kluczPary(jest.pary[0]);
+    jest.pary.splice(0, Infinity, ...stare, ...nowe.filter(p => !byly.has(kluczPary(p)) && !jest.odp.has(kluczPary(p))));
+    if ((jest.pary[0] && kluczPary(jest.pary[0])) !== pierwsza || !jest.box.firstChild) jest.pokaz();
+    return jest.box;
+  }
+  const box = document.createElement("div"), pary = [...nowe], odpowiedziane = new Set(); box.className = "para-pyt";
+  let zajete = false;
   const pokaz = () => {
     const p = pary[0];
-    if (!p) { box.remove(); return; }
+    box.hidden = !p; if (!p) { box.replaceChildren(); return; }
     const twarz = (id, o) => {
       const f = document.createElement("figure"), im = new Image(), c = document.createElement("figcaption");
       im.src = url("/api/g/twarz", {id}); im.alt = o.nazwa || "Osoba bez imienia"; im.title = "Pokaż zdjęcia";
       im.onclick = () => pokazWyniki({typ: "osoba", osoba: o.id, nazwa: o.nazwa});
       c.textContent = (o.nazwa ? o.nazwa + ", " : "") + liczbaZdjec(o.n); f.append(im, c); return f;
     };
-    const odp = tak => async () => {
-      try { const w = await post("/api/g/osoba/para", {a: p.a, b: p.b, tak}); if (w.blad) toastG(w.blad); } catch (e) { toastG(e.message); return; }
-      pary.shift();
-      if (tak || !pary.length) rysujOsoby(); else pokaz();
-    };
-    const pomin = () => { pary.push(pary.shift()); pokaz(); };
     const tekst = document.createElement("div"), h = document.createElement("b"), i = document.createElement("span"), a = document.createElement("div");
-    h.textContent = "Czy to ta sama osoba?"; i.textContent = "Twoja odpowiedź łączy albo rozdziela te zdjęcia na stałe.";
-    a.className = "para-odp"; a.append(przycisk("Tak, ta sama", odp(true), "Połącz w jedną osobę", "akt"), przycisk("Nie, różne", odp(false), "Nie pytaj więcej o tę parę"),
-      przycisk("Nie wiem, pokaż zdjęcia", () => porownajOsoby(p, odp(true), odp(false), pomin), "Oba zdjęcia obok siebie, duże, z zaznaczoną twarzą"),
-      przycisk("Pomiń", pomin, "Pokaż następną parę"));
+    h.textContent = "Czy to ta sama osoba?"; i.textContent = matchMedia("(hover:hover)").matches ? "Klawisze: T tak, N nie, spacja pomija, P pokazuje zdjęcia." : "Pomyłkę cofniesz przyciskiem „Cofnij”.";
+    const [tak, nie, pomin, wiecej] = [() => odp(true), () => odp(false), jest_.pomin, () => porownajOsoby(p, () => odp(true), () => odp(false), jest_.pomin)];
+    Object.assign(jest_, {tak, nie, wiecej});
+    a.className = "para-odp"; a.append(przycisk("Tak, ta sama", tak, "Połącz w jedną osobę (T)", "akt"), przycisk("Nie, różne", nie, "Nie pytaj więcej o tę parę (N)"),
+      przycisk("Nie wiem, pokaż zdjęcia", wiecej, "Oba zdjęcia obok siebie, duże, z zaznaczoną twarzą (P)"),
+      przycisk("Pomiń", pomin, "Pokaż następną parę (spacja)"));
     tekst.className = "para-tekst"; tekst.append(h, i, a);
     box.replaceChildren(twarz(p.osoby[0].twarz || p.a, p.osoby[0]), twarz(p.osoby[1].twarz || p.b, p.osoby[1]), tekst);
   };
+  async function odp(tak) {
+    const p = pary[0]; if (!p || zajete) return;
+    zajete = true;
+    try {
+      const w = await post("/api/g/osoba/para", {a: p.a, b: p.b, tak});
+      odpowiedziane.add(kluczPary(p)); pary.shift();
+      if (w.zniknela) {   // połączona osoba może być w następnych pytaniach
+        const n = p.osoby[0].n + p.osoby[1].n, nazwa = p.osoby[0].nazwa || p.osoby[1].nazwa;
+        for (const x of pary) for (const o of x.osoby) if (o.id === w.zniknela || o.id === w.osoba) Object.assign(o, {id: w.osoba, n, nazwa});
+        for (let i = pary.length - 1; i >= 0; i--) if (pary[i].osoby[0].id === pary[i].osoby[1].id) pary.splice(i, 1);
+      }
+      toastG(tak ? "Połączono w jedną osobę." : "Zapamiętano: to różne osoby.", cofnijOsoby);
+    } catch (e) { toastG(e.message); return; } finally { zajete = false; }
+    pokaz();
+    clearTimeout(osoby.poPytaniach); osoby.poPytaniach = setTimeout(() => { if (g.widok === "osoby" && !osoby.wyb.size && !document.querySelector(".imie-pole,.dlg-pyt")) rysujOsoby(); }, pary.length ? 2500 : 0);
+  }
+  const jest_ = osoby.pytanie = {box, pary, pokaz, odp: odpowiedziane, pomin: () => { pary.push(pary.shift()); pokaz(); }};
   pokaz(); return box;
 }
+document.addEventListener("keydown", e => {   // osoby: T / N / spacja / P przy pytaniu, Esc kończy zaznaczanie
+  if (g.widok !== "osoby" || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(e.target.tagName) && !(e.target.closest(".para-pyt") && e.key !== " ") || !$("pelny").hidden || document.querySelector(".dlg-pyt")) return;
+  if (e.key === "Escape" && (osoby.wyb.size || osoby.tryb)) { koniecZaznaczaniaOsob(); return; }
+  const p = osoby.pytanie; if (!p || !p.pary.length || !p.box.isConnected || osoby.wyb.size) return;
+  const a = {t: p.tak, n: p.nie, " ": p.pomin, p: p.wiecej}[e.key.toLowerCase()];
+  if (a) { e.preventDefault(); a(); }
+});
 // dwa duże zdjęcia obok siebie, twarz w ramce; ‹ › to inne zdjęcia tej osoby, klik w zdjęcie = twarz z bliska
 function porownajOsoby(p, tak, nie, pomin) {
   const el = (t, k, x) => { const e = document.createElement(t); if (k) e.className = k; if (x) e.textContent = x; return e; };
@@ -1410,7 +1480,7 @@ function edytujImie(o, el) {
     if (!ok || n === (o.nazwa || "")) { pole.replaceWith(el); return; }
     try {
       const w = await post("/api/g/osoba/nazwa", {id: o.id, nazwa: n});
-      toastG(w.polaczono ? `👤 „${n}” — to ta sama osoba, połączyłem obie grupy zdjęć.` : n ? `👤 Zapisano: ${n}` : "👤 Usunięto imię");
+      toastG(w.polaczono ? `„${n}” to ta sama osoba, połączyłem obie grupy zdjęć.` : n ? `Zapisano: ${n}` : "Usunięto imię", cofnijOsoby);
     } catch (e) { toastG(e.message); }
     rysujOsoby();
   };
@@ -1456,8 +1526,9 @@ async function rysujOsoby() {
       s.firstChild.append(document.createElement("br"), document.createElement("br"), przycisk("👤 Znajdź twarze na zdjęciach", startTwarzy, "", "akt"));
     return;
   }
-  if (W_PROGRAMIE && (d.pary || []).length) nowe.push(pytanieOPare(d.pary));
-  for (const o of d.osoby) {
+  if (zmieniaOsoby() && (d.pary || []).length && !osoby.obcy) nowe.push(pytanieOPare(d.pary));
+  const widac = osoby.obcy ? d.osoby.filter(o => osoby.obcy.has(o.id)) : d.osoby;
+  for (const o of widac) {
     const znak = JSON.stringify([o.id, o.nazwa, o.n, o.twarz, o.ukryta]), byl = stare.get(znak);
     if (byl && !byl.querySelector(".imie-pole")) { byl.classList.toggle("wyb", osoby.wyb.has(o.id)); nowe.push(byl); continue; }
     const k = document.createElement("div"); k.className = "k osoba" + (osoby.wyb.has(o.id) ? " wyb" : ""); k.dataset.osoba = znak;
@@ -1466,24 +1537,28 @@ async function rysujOsoby() {
     const zn = document.createElement("span"); zn.className = "zn-wyb"; zn.textContent = "✓";
     const op = document.createElement("div"); op.className = "op"; op.innerHTML = "<div></div><div class='m'></div>";
     op.children[0].textContent = o.nazwa || "Bez imienia"; op.children[0].className = "imie" + (o.nazwa ? "" : " bez");
-    if (W_PROGRAMIE) {  // ✎ imię wpisujesz od razu pod twarzą; to samo imię co inna osoba = łączymy w jedną
+    if (zmieniaOsoby()) {  // ✎ imię wpisujesz od razu pod twarzą; to samo imię co inna osoba = łączymy w jedną
       op.children[0].title = "Kliknij, żeby wpisać imię. Takie samo imię przy dwóch twarzach = połączę je w jedną osobę.";
-      op.children[0].onclick = e => { e.stopPropagation(); edytujImie(o, op.children[0]); };
+      op.children[0].onclick = e => { if (osoby.tryb || osoby.wyb.size) return; e.stopPropagation(); edytujImie(o, op.children[0]); };
     }
     op.children[1].textContent = liczbaZdjec(o.n) + (o.ukryta ? " · ukryta" : "");
-    k.title = (o.nazwa || "Bez imienia") + " — kliknij: zdjęcia" + (W_PROGRAMIE ? " · Ctrl+klik: zaznacz (do łączenia)" : "");
+    k.title = (o.nazwa || "Bez imienia") + " — kliknij: zdjęcia" + (zmieniaOsoby() ? " · Ctrl+klik albo kółko w rogu: zaznacz" : "");
     k.append(zn, ob, op);
+    const zaznacz = e => {
+      const kaf = [...s.querySelectorAll(":scope>.k.osoba")], i = kaf.indexOf(k), od = osoby.ost === null ? -1 : kaf.findIndex(x => +JSON.parse(x.dataset.osoba)[0] === osoby.ost);
+      const wlacz = !osoby.wyb.has(o.id), zakres = e.shiftKey && od >= 0 ? kaf.slice(Math.min(i, od), Math.max(i, od) + 1) : [k];
+      for (const x of zakres) { const id = JSON.parse(x.dataset.osoba)[0]; osoby.wyb[wlacz ? "add" : "delete"](id); x.classList.toggle("wyb", wlacz); }
+      osoby.ost = o.id; s.classList.toggle("wybiera", osoby.tryb || osoby.wyb.size > 0); rysujFiltr();
+    };
+    if (zmieniaOsoby()) zn.onclick = e => { e.stopPropagation(); zaznacz(e); };
     k.onclick = e => {
-      if (W_PROGRAMIE && (e.ctrlKey || e.metaKey || osoby.wyb.size)) {
-        osoby.wyb.has(o.id) ? osoby.wyb.delete(o.id) : osoby.wyb.add(o.id);
-        k.classList.toggle("wyb", osoby.wyb.has(o.id)); rysujFiltr(); return;
-      }
-      if (o.ukryta && W_PROGRAMIE) post("/api/g/osoba/ukryj", {id: o.id, tak: false}).catch(() => {});
+      if (zmieniaOsoby() && (e.ctrlKey || e.metaKey || e.shiftKey || osoby.wyb.size || osoby.tryb)) { zaznacz(e); return; }
+      if (o.ukryta && zmieniaOsoby()) post("/api/g/osoba/ukryj", {id: o.id, tak: false}).catch(() => {});
       pokazWyniki({typ: "osoba", osoba: o.id, nazwa: o.nazwa});
     };
     nowe.push(k);
   }
-  const wys = s.scrollTop; s.replaceChildren(...nowe); s.scrollTop = wys;
+  const wys = s.scrollTop; s.replaceChildren(...nowe); s.scrollTop = wys; s.classList.toggle("osoby-zm", zmieniaOsoby()); s.classList.toggle("wybiera", osoby.tryb || osoby.wyb.size > 0);
 }
 
 // ---------- 🌳 foldery (jak w Synology Photos): drzewo po lewej, okruszki ścieżki, kafelki podfolderów nad zdjęciami ----------

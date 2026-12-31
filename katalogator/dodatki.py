@@ -283,13 +283,22 @@ def _klatka(sc: str, rodzaj: str, szer: int, wys: int):
 
 
 def _film(pliki: list[tuple[str, str]], cel: str, sekundy: float, muzyka: str | None, szer: int = 1920, wys: int = 1080) -> int:
+    def kroki():
+        for i, (sc, rodz) in enumerate(pliki):
+            try:
+                yield sekundy, _klatka(sc, rodz, szer, wys)
+            except Exception as e:  # noqa: BLE001 — jedno uszkodzone zdjęcie nie psuje filmu
+                LOG.info("Film: pomijam %s: %s", sc, e)
+    return _koduj(kroki(), len(pliki), len(pliki) * sekundy, cel, muzyka, szer, wys)
+
+
+def _koduj(kroki, ile: int, dl: float, cel: str, muzyka: str | None, szer: int, wys: int, od: float = 0.0) -> int:
+    """Film z kroków: (sekundy, obraz) albo ("ruch", kolejne klatki); między krokami przenikanie. `od` — ile postępu już było."""
     from PIL import Image
-    przej, stoi = round(PRZEJSCIE * FPS), max(1, round((sekundy - PRZEJSCIE) * FPS))
+    przej = round(PRZEJSCIE * FPS)
     tmp = cel + ".part"
-    dl = 0.0
     wejscie = ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{szer}x{wys}", "-r", str(FPS), "-i", "pipe:0"]
     if muzyka:   # utwór powtarza się do końca zdjęć; cichnie razem z ostatnim
-        dl = len(pliki) * sekundy
         wejscie += ["-stream_loop", "-1", "-i", muzyka, "-map", "0:v", "-map", "1:a", "-af", f"afade=t=in:d=1,afade=t=out:st={max(0.0, dl - 3):.2f}:d=3",
                     "-c:a", "aac", "-b:a", "192k", "-shortest"]
     p = subprocess.Popen([filmy.ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", *wejscie, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
@@ -299,25 +308,29 @@ def _film(pliki: list[tuple[str, str]], cel: str, sekundy: float, muzyka: str | 
     cz = threading.Thread(target=lambda: bledy.append(p.stderr.read()), daemon=True)
     cz.start()
     uzyte = 0
+
+    def klatka(im) -> None:
+        if _PRZERWIJ.is_set():
+            raise Przerwano
+        p.stdin.write(im if isinstance(im, bytes) else im.tobytes())
     try:
         poprz = Image.new("RGB", (szer, wys))
-        for i, (sc, rodz) in enumerate(pliki):
-            if _PRZERWIJ.is_set():
-                raise Przerwano
-            try:
-                nast = _klatka(sc, rodz, szer, wys)
-            except Exception as e:  # noqa: BLE001 — jedno uszkodzone zdjęcie nie psuje filmu
-                LOG.info("Film: pomijam %s: %s", sc, e)
-                continue
+        for i, (jak, tresc) in enumerate(kroki):
+            klatki = iter(tresc) if jak == "ruch" else None
+            nast = next(klatki) if klatki else tresc
             for k in range(1, przej + 1):
-                p.stdin.write(Image.blend(poprz, nast, k / przej).tobytes())
-            b = nast.tobytes()
-            for _ in range(stoi):
-                p.stdin.write(b)
+                klatka(Image.blend(poprz, nast, k / przej))
+            if klatki:
+                for nast in klatki:  # noqa: B020 — ostatnia klatka ruchu przenika w następny krok
+                    klatka(nast)
+            else:
+                b = nast.tobytes()
+                for _ in range(max(1, round((jak - PRZEJSCIE) * FPS))):
+                    klatka(b)
             poprz, uzyte = nast, uzyte + 1
-            _ustaw(postep=round((i + 1) / len(pliki) * .97, 3))
+            _ustaw(postep=round(od + (1 - od) * (i + 1) / ile * .97, 3))
         for k in range(1, przej + 1):
-            p.stdin.write(Image.blend(poprz, Image.new("RGB", (szer, wys)), k / przej).tobytes())
+            klatka(Image.blend(poprz, Image.new("RGB", (szer, wys)), k / przej))
         p.stdin.close()
         p.wait()
         cz.join(5)
@@ -368,31 +381,60 @@ def muzyka_przyjmij(strumien, dlugosc: int, nazwa: str) -> dict:
 
 
 def film_ze_zdjec(g, ids: list[int], tytul: str, sekundy: float, muzyka: str, cel: str) -> dict:
-    from . import planista
     if not filmy.ffmpeg():
         return {"blad": "Brak składnika ffmpeg. Zainstaluj program z pliku Setup."}
     pliki = [(r["sciezka"], r["rodzaj"]) for r in (g._wiersz(i) for i in ids[:500]) if r]
     if not pliki:
         return {"blad": "Zaznacz zdjęcia do filmu."}
-    m = None
-    if muzyka:
-        m = _pamiec() / os.path.basename(muzyka)
-        if not m.name.startswith("muzyka-") or not m.is_file():
-            return {"blad": "Wybierz muzykę jeszcze raz."}
+    m = _utwor(muzyka)
+    if m == "":
+        return {"blad": "Wybierz muzykę jeszcze raz."}
+    docel = _docelowy(tytul, cel)
+    sekundy = min(12.0, max(1.5, float(sekundy or 4)))
+
+    def praca():
+        return _gotowy_film(docel, _film(pliki, str(docel), sekundy, m))
+    return _start("film", f"Film z {len(pliki)} zdjęć", praca)
+
+
+def film_wyprawy(tytul: str, przygotuj, muzyka: str, cel: str) -> dict:
+    """🎬 Film z wyprawy: `przygotuj(szer, wys)` (w tle) oddaje kroki, długość i ich liczbę."""
+    if not filmy.ffmpeg():
+        return {"blad": "Brak składnika ffmpeg. Zainstaluj program z pliku Setup."}
+    m = _utwor(muzyka)
+    if m == "":
+        return {"blad": "Wybierz muzykę jeszcze raz."}
+    docel = _docelowy(tytul, cel)
+
+    def praca():
+        kroki, dl, ile = przygotuj(1920, 1080)
+        return _gotowy_film(docel, _koduj(kroki, ile, dl, str(docel), m, 1920, 1080, 0.3))
+    return _start("film", f"Film: {tytul}", praca)
+
+
+def _utwor(muzyka: str) -> str | None:
+    """Wgrany plik z muzyką; None = bez muzyki, "" = pliku już nie ma."""
+    if not muzyka:
+        return None
+    m = _pamiec() / os.path.basename(muzyka)
+    return str(m) if m.name.startswith("muzyka-") and m.is_file() else ""
+
+
+def _docelowy(tytul: str, cel: str) -> Path:
+    from . import planista
     folder = Path(cel) / "Filmy" / "Ze zdjęć" if cel and os.path.isdir(cel) else (Path(KATALOG) if KATALOG else Path.home()) / "filmy"
     folder.mkdir(parents=True, exist_ok=True)
     nazwa = planista.czysta_nazwa(" ".join(str(tytul or "").split())[:80] or f"Film {time.strftime('%Y-%m-%d')}")
     docel, i = folder / f"{nazwa}.mp4", 2
     while docel.exists():
         docel, i = folder / f"{nazwa} ({i}).mp4", i + 1
-    sekundy = min(12.0, max(1.5, float(sekundy or 4)))
+    return docel
 
-    def praca():
-        n = _film(pliki, str(docel), sekundy, str(m) if m else None)
-        if PO_ZMIANIE:
-            PO_ZMIANIE([])
-        return {"plik": docel.name, "folder": str(folder), "zdjec": n, "bajty": docel.stat().st_size, "klucz": _wydaj(str(docel))}
-    return _start("film", f"Film z {len(pliki)} zdjęć", praca)
+
+def _gotowy_film(docel: Path, zdjec: int) -> dict:
+    if PO_ZMIANIE:
+        PO_ZMIANIE([])
+    return {"plik": docel.name, "folder": str(docel.parent), "zdjec": zdjec, "bajty": docel.stat().st_size, "klucz": _wydaj(str(docel))}
 
 
 _WYDANE: dict[str, str] = {}   # gotowe filmy do pobrania: klucz → ścieżka (tylko pliki, które sam program zrobił)

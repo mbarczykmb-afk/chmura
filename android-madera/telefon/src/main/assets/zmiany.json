@@ -1,4 +1,10 @@
 [
+  {"wersja": "1.2.0", "data": "2026-12-31", "zmiany": [
+    "Podróże bez internetu: „Zapisz w telefonie” przy wyprawie, a mapy i zdjęcia obejrzysz z ekranu Start także przy wyłączonym komputerze",
+    "Najlepsze zdjęcia z wyprawy wybrane automatycznie i gotowe do wysłania",
+    "Kto był na wyprawie: twarze uczestników i filtr wypraw z wybraną osobą",
+    "Osoby podpiszesz i poprawisz prosto z telefonu (z Katalogatorem 1.77.0 na komputerze)"
+  ]},
   {"wersja": "1.1.2", "data": "2026-12-30", "zmiany": [
     "Menu ma swój odcień, subtelnie oddzielony od zdjęć, tak samo jak na komputerze",
     "Osoby i kolekcje mają podpisy także na telefonie (z Katalogatorem 1.75.0 na komputerze)"

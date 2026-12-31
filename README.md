@@ -174,6 +174,8 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.77.0:** Osoby: można zaznaczyć kilka i podpisać jednym imieniem, odpowiadać na pytania klawiszami T, N i spacją, cofnąć pomyłkę, hurtem ukryć obcych z tła, a wszystko to także z telefonu. Podróże: twarze uczestników i filtr „z kim”, wybór najlepszych zdjęć, film z wyprawy z animowaną mapą oraz wyprawa bez internetu w jednym pliku albo w aplikacji na telefon (od 1.2.0). Nowa karta mówi, czy zdjęcia mają kopię i czy są całe. Podróże po starcie od razu pokazują ostatni znany stan. Menu „Filtry” nie wychodzi już poza okno, a podpisy w wąskim menu mieszczą się w całości.
+
 **1.76.2:** Podróże na telefonie i iPadzie w pionie: każdy dzień ma własną mapkę z trasą, dotknięcie otwiera ją na cały ekran, a mapa całej wyprawy jest nad planem. Po wybraniu dnia mapa pokazuje jego trasę także w zapisanych wyprawach.
 
 **1.76.1:** Przy pytaniu „Czy to ta sama osoba?” przycisk „Nie wiem, pokaż zdjęcia” otwiera oba zdjęcia obok siebie, z twarzą w ramce, zbliżeniem i przeglądaniem innych zdjęć tych osób. Twarze w Osobach wczytują się dużo szybciej, a po wpisaniu imienia lista nie buduje się od nowa.

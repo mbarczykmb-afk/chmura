@@ -112,6 +112,7 @@ async function sekcjaKopii(k) {
   const trwa = stan.biezace && ["kopia", "sprawdzanie"].includes(stan.biezace.nazwa);
   const s = sekcja("💾 Kopia zapasowa i sprawdzanie plików");
   s.id = "ust-kopia";
+  s.append(kartaKopii());
   s.append(el("div", {className: "info", innerHTML: "Druga kopia biblioteki na <b>innym dysku albo NAS-ie</b>: kopiowane są tylko nowe i zmienione pliki, " +
     "a z kopii nic nie znika (zdjęcie skasowane przez pomyłkę zostaje w kopii). Folder „Odłożone” (kosz) jest pomijany."}));
   s.append(wiersz(el("span", {className: "info"}, "Biblioteka: ", el("code", {textContent: k.biblioteka || "— nie wybrano —"}))));
@@ -154,6 +155,27 @@ async function sekcjaKopii(k) {
   } else if (k.sprawdzanie) s.append(el("div", {className: "ok", textContent: "✓ Nie znaleziono uszkodzonych plików."}));
   return s;
 }
+// 🛡 jedna odpowiedź na pytanie „czy moje zdjęcia są bezpieczne?”: znak w menu i karta w Ustawieniach
+let kopiaStan = null;
+const SLOWO_STANU = {ok: "W porządku", uwaga: "Uwaga", blad: "Problem"};
+function kartaKopii() {
+  const k = el("div", {className: "karta-kopii"});
+  const rysuj = () => {
+    const w = kopiaStan; if (!w) { k.textContent = "Sprawdzam stan kopii…"; return; }
+    k.dataset.stan = w.poziom;
+    k.replaceChildren(el("b", {textContent: w.tytul}), el("ul", {}, ...w.punkty.map(p => el("li", {}, el("span", {className: "kk-znak " + p.stan, textContent: SLOWO_STANU[p.stan]}), el("span", {textContent: p.tekst})))),
+      ...(w.licze ? [el("small", {textContent: "Porównuję bibliotekę z kopią…"})] : []));
+  };
+  rysuj(); odswiezKopie().then(rysuj); return k;
+}
+async function odswiezKopie() {
+  try { kopiaStan = await api("/api/kopia/stan"); } catch (e) { return; }
+  const z = $("kopia-znak"); z.hidden = false; z.className = "kopia-znak " + kopiaStan.poziom;
+  $("kopia-btn").title = kopiaStan.tytul + ". " + kopiaStan.punkty.map(p => p.tekst).join(" ");
+  $("kopia-btn").setAttribute("aria-label", "Kopia: " + kopiaStan.tytul);
+}
+$("kopia-btn").onclick = async () => { await otworzUstawienia(); const s = $("ust-kopia"); if (s) s.scrollIntoView({block: "start"}); };
+if (!document.body.classList.contains("zdalnie")) { setTimeout(odswiezKopie, 4000); setInterval(odswiezKopie, 30 * 60000); }   // stan kopii widać tylko na komputerze
 async function startKopii(sciezka) {
   try { await api(sciezka, {}); toast(sciezka.endsWith("start") ? "💾 Kopia ruszyła — postęp na pasku u góry." : "🔍 Sprawdzanie ruszyło — postęp na pasku u góry."); }
   catch (e) { toast(e.message); }
@@ -169,7 +191,7 @@ $("m-ustawienia").onclick = () => otworzUstawienia();
 // koniec kopii / sprawdzania przy otwartym oknie — odśwież sekcję
 naStan.push(() => {
   const trwa = !!(stan.biezace && ["kopia", "sprawdzanie"].includes(stan.biezace.nazwa));
-  if (ust.trwalo && !trwa && ustOtwarte()) rysujUstawienia();
+  if (ust.trwalo && !trwa) { if (ustOtwarte()) rysujUstawienia(); else odswiezKopie(); }
   ust.trwalo = trwa;
 });
 

@@ -161,6 +161,55 @@ def kopiuj(zrodlo: str, cel: str, postep=None, przerwij=None) -> dict:
             "liczba_bledow": len(bledy), "czas": time.time()}
 
 
+def braki(zrodlo: str, cel: str) -> dict:
+    """Czego z biblioteki nie ma w kopii: same nazwy i rozmiary z list folderów, bez czytania plików."""
+    w_kopii = {os.path.normcase(os.path.relpath(sc, cel)): st.st_size for sc, st in _pliki(cel)}
+    plikow = brak = bajty = 0
+    for sc, st in _pliki(zrodlo):
+        plikow += 1
+        if w_kopii.get(os.path.normcase(os.path.relpath(sc, zrodlo))) != st.st_size:
+            brak += 1
+            bajty += st.st_size
+    return {"plikow": plikow, "brak": brak, "bajty": bajty, "czas": time.time(), "biblioteka": zrodlo, "folder": cel}
+
+
+def _temu(czas: float, teraz: float) -> str:
+    dni = int((teraz - czas) // 86400)
+    return "dzisiaj" if dni < 1 else "wczoraj" if dni == 1 else f"{dni} dni temu"
+
+
+def ocena(info: dict, b: dict | None, teraz: float | None = None) -> dict:
+    """Jedna odpowiedź na pytanie „czy moje zdjęcia są bezpieczne?”: poziom ok | uwaga | blad, zdanie i trzy punkty."""
+    teraz = teraz or time.time()
+    p: list[dict] = []
+
+    def d(stan, tekst):
+        p.append({"stan": stan, "tekst": tekst})
+    if not info.get("biblioteka"):
+        return {"poziom": "uwaga", "tytul": "Nie wybrano biblioteki", "punkty": [{"stan": "uwaga", "tekst": "Kopia obejmuje bibliotekę projektu. Wybierz jej folder w Porządkowaniu."}]}
+    o, s = info.get("ostatnia"), info.get("sprawdzanie")
+    if not info.get("folder"):
+        d("blad", "Nie ma kopii: wszystkie pliki biblioteki są tylko w jednym miejscu.")
+    elif not o:
+        d("blad", "Miejsce na kopię jest wybrane, ale kopia jeszcze nie powstała.")
+    else:
+        dni = (teraz - o["czas"]) / 86400
+        d("ok" if dni < 8 else "uwaga" if dni < 31 else "blad", f"Ostatnia kopia: {_temu(o['czas'], teraz)}." + ("" if info.get("dostepny") else " Dysk z kopią jest teraz odłączony."))
+        if o.get("liczba_bledow"):
+            d("uwaga", f"Przy ostatniej kopii nie udało się skopiować plików: {o['liczba_bledow']}.")
+        if b:
+            n = f"{b['plikow']:,}".replace(",", " ")
+            d("uwaga" if b["brak"] else "ok", f"Bez kopii: {b['brak']:,} z {n} plików.".replace(",", " ") if b["brak"] else f"W kopii są wszystkie pliki biblioteki ({n}).")
+    if info.get("problemy"):
+        d("blad", f"Uszkodzone albo zaginione pliki: {info['problemy']}.")
+    elif not s:
+        d("uwaga", "Nie sprawdzono jeszcze, czy pliki dają się odczytać bez błędów.")
+    else:
+        d("ok" if teraz - s["czas"] < 60 * 86400 else "uwaga", f"Pliki sprawdzone {_temu(s['czas'], teraz)}, bez uszkodzeń.")
+    poziom = "blad" if any(x["stan"] == "blad" for x in p) else "uwaga" if any(x["stan"] == "uwaga" for x in p) else "ok"
+    return {"poziom": poziom, "tytul": {"ok": "Zdjęcia są bezpieczne", "uwaga": "Kopia wymaga uwagi", "blad": "Zdjęcia nie są zabezpieczone"}[poziom], "punkty": p}
+
+
 def _sha(sciezka: str, dodaj=None) -> str:
     h = hashlib.sha1()
     with open(sciezka, "rb") as f:

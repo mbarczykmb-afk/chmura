@@ -285,6 +285,46 @@ def test_to_samo_imie_scala_takze_z_polskimi_literami(tmp_path):
     assert db.execute("SELECT nazwa FROM g_osoby WHERE id=4").fetchone()[0] == ""
 
 
+def _obraz_bazy(db):
+    return [[tuple(r) for r in db.execute(s)] for s in ("SELECT id, nazwa, ukryta FROM g_osoby ORDER BY id", "SELECT id, osoba FROM g_twarze ORDER BY id",
+                                                        "SELECT * FROM g_twarze_pary ORDER BY a, b")]
+
+
+def test_kazda_zmiane_w_osobach_mozna_cofnac(tmp_path):
+    db, g = _baza_osob(tmp_path, ["Łukasz", "", "łukasz", "", ""])
+    stany = [_obraz_bazy(db)]
+    for w in (lambda: twarze.nazwij(g, 2, "Łukasz"), lambda: twarze.zdecyduj(g, 4, 5, False), lambda: twarze.zdecyduj(g, 5, 4, True),
+              lambda: twarze.nazwij(g, [1, 5], "Anna"), lambda: twarze.ukryj(g, [1], True)):
+        assert "blad" not in w()
+        stany.append(_obraz_bazy(db))
+    assert stany[-1][0] == [(1, "Anna", 1)]
+    assert twarze.osoby(g, True)["cofnij"].startswith("ukrycie")
+    for s in reversed(stany[:-1]):
+        assert twarze.cofnij(g)["ok"]
+        assert _obraz_bazy(db) == s
+    assert "blad" in twarze.cofnij(g) and twarze.osoby(g)["cofnij"] == ""
+
+
+def test_kilka_zaznaczonych_dostaje_jedno_imie(tmp_path):
+    db, g = _baza_osob(tmp_path, ["", "", "", "Ola"])
+    assert "blad" in twarze.nazwij(g, [1, 2], " ")
+    twarze.nazwij(g, [1, 2], "Zosia")
+    assert [(o["nazwa"], o["n"]) for o in twarze.osoby(g)["osoby"]] == [("Zosia", 2), ("Ola", 1)]
+
+
+def test_obcy_z_tla_to_male_twarze_z_jednego_dnia(tmp_path):
+    db, g = _baza_osob(tmp_path, ["", "", "", "", "Ewa"])
+    db.execute("DELETE FROM g_twarze")
+    def tw(id_, sc, w, o): db.execute("INSERT INTO g_twarze(id,sciezka,x,y,w,h,wynik,wektor,osoba) VALUES (?,?,.1,.1,?,?,.9,x'00',?)", (id_, f"/z/{sc}.jpg", w, w, o))
+    db.execute("UPDATE pliki SET data='2024-06-01 10:00:00'"); db.execute("UPDATE pliki SET data='2024-06-09 10:00:00' WHERE sciezka='/z/3.jpg'")
+    for i, (sc, w, o) in enumerate([(1, .03, 1), (2, .03, 1), (1, .2, 2), (2, .2, 2),     # 1: tło przy dużej twarzy osoby 2
+                                    (2, .03, 3), (3, .03, 3), (4, .04, 4), (5, .04, 4),   # 3: dwa różne dni; 4: mała, ale jedyna na zdjęciu
+                                    (1, .02, 5), (2, .02, 5)], 1):                        # 5: podpisana
+        tw(i, sc, w, o)
+    db.commit()
+    assert twarze.obcy(g) == [1]
+
+
 @pytest.mark.skipif(bool(twarze.dostepne()), reason="brak OpenCV / ONNX Runtime")
 def test_starsze_twarze_oceniane_z_miniatur(tmp_path, monkeypatch):
     db, g = _baza_osob(tmp_path, ["", "Bez imienia"])

@@ -205,3 +205,14 @@ html[data-samodzielnie] .np-menu{display:none}
   body.mapa-dnia-otwarta #map-container>:not(#karta-mapy){display:none}
 }
 @media print{.dz-mapka{display:none!important}}
+
+/* kto był na wyprawie i wybór najlepszych zdjęć */
+.wyp-ludzie{display:flex;align-items:center;gap:9px;margin-top:11px;min-width:0}.wyp-ludzie .twarze{display:flex;flex:none}
+.wyp-ludzie .twarze img{width:30px;height:30px;border-radius:50%;object-fit:cover;border:2px solid var(--kat-panel);background:var(--kat-lin)}.wyp-ludzie .twarze img+img{margin-left:-9px}
+.wyp-ludzie.duze{flex-wrap:wrap;gap:8px;margin-top:16px}.wyp-ludzie.duze button{display:inline-flex;align-items:center;gap:9px;min-height:44px;padding:4px 16px 4px 5px;border:1px solid var(--kat-lin);border-radius:99px;background:none;color:var(--kat-fg);font:600 15px/1.2 var(--kat-font);cursor:pointer}
+.wyp-ludzie.duze button:hover{border-color:var(--kat-akc)}.wyp-ludzie.duze button:focus-visible,.naj-siatka button:focus-visible{outline:3px solid var(--kat-akc);outline-offset:2px}.wyp-ludzie.duze img{width:34px;height:34px;border-radius:50%;object-fit:cover}
+.naj-siatka{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px}.naj-siatka button{position:relative;aspect-ratio:1;padding:0;border:0;border-radius:8px;overflow:hidden;background:var(--kat-lin);cursor:pointer}
+.naj-siatka img{width:100%;height:100%;object-fit:cover;transition:opacity .15s}.naj-siatka button[aria-pressed=false] img{opacity:.22}.naj-siatka button[aria-pressed=false]::after{content:"Bez tego";position:absolute;inset:0;display:grid;place-items:center;color:var(--kat-fg);font:600 14px var(--kat-font)}
+.naj-dol{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;position:sticky;bottom:-20px;padding:12px 0;background:var(--kat-panel,#1b1c1f)}.naj-dol:empty{display:none}.naj-dol a{display:inline-flex;align-items:center;min-height:44px}
+@media (max-width:600px){.naj-siatka{grid-template-columns:repeat(3,1fr)}.naj-dol button{min-height:44px}}
+dialog progress{height:8px;appearance:none;border:0;border-radius:9px;overflow:hidden;background:var(--kat-lin)}dialog progress::-webkit-progress-bar{background:var(--kat-lin)}dialog progress::-webkit-progress-value{background:var(--kat-akc)}dialog progress::-moz-progress-bar{background:var(--kat-akc)}

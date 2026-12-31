@@ -283,6 +283,21 @@ def odpowiedz_get(katalog, rel: str, q: dict, korzenie: list[str], szukaj=None, 
         return ("json", [z for z in zdj if z["filePath"] not in ukryte] if ukryte else zdj)
     if rel == "api/library-counts" and biblioteka:   # liczba zdjęć i okładki wszystkich wypraw naraz
         return ("json", biblioteka.podroze_liczniki(ukryte))
+    if rel == "api/library-best" and biblioteka:     # ⭐ najlepsze zdjęcia wyprawy: pierwsze pytanie zaczyna wybieranie
+        from . import wspomnienia
+        ile = (q.get("ile") or ["24"])[0]
+        return ("json", wspomnienia.najlepsze_w_tle(biblioteka, (q.get("wyprawa") or [""])[0], int(ile) if ile.isdigit() else 24, ukryte or biblioteka.podroze_ukryte()))
+    if rel == "api/library-offline" and biblioteka:  # 📱 wyprawa w jednym pliku: najpierw postęp i klucz, potem sam plik
+        from . import wspomnienia
+        if q.get("plik"):
+            dane = wspomnienia.strona_plik(biblioteka, q["plik"][0])
+            return ("bajty", dane, "text/html; charset=utf-8") if dane else ("brak",)
+        return ("json", wspomnienia.strona_w_tle(biblioteka, (q.get("wyprawa") or [""])[0], ukryte or biblioteka.podroze_ukryte()))
+    if rel == "api/library-twarz" and biblioteka:    # 👤 twarz podpisanej osoby na karcie wyprawy
+        from . import wspomnienia
+        id_ = (q.get("id") or ["0"])[0]
+        dane = wspomnienia.twarz(biblioteka, int(id_) if id_.isdigit() else 0, (q.get("b") or [""])[0], ukryte)
+        return ("bajty", dane, "image/jpeg") if dane else ("brak",)
     if rel == "api/library-mini" and biblioteka:
         try:
             dane = biblioteka.podroze_miniatura(int((q.get("id") or ["0"])[0]), (q.get("b") or [""])[0], bool(q.get("duza")), **({"okladka": True} if (q.get("duza") or [""])[0] == "2" else {}))

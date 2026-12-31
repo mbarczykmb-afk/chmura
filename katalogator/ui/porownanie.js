@@ -35,6 +35,16 @@ $("filtry-btn").onclick = async e => {
     sel.value = bylo === undefined || bylo === null ? "*" : (bylo || "~");
   } catch (er) { toastG(er.message); }
 };
+// rozwijane menu zawsze w całości w oknie: przy szerszym menu bocznym „Filtry” uciekały za lewą krawędź
+function menuWOknie(m) {
+  m.style.translate = m.style.maxHeight = m.style.overflowY = "";
+  if (m.hidden) return;
+  const r = m.getBoundingClientRect(), dx = r.left < 8 ? 8 - r.left : Math.min(0, innerWidth - 8 - r.right);
+  if (dx) m.style.translate = dx + "px";
+  if (r.bottom > innerHeight - 8 && getComputedStyle(m).position !== "fixed") { m.style.maxHeight = Math.max(160, innerHeight - r.top - 8) + "px"; m.style.overflowY = "auto"; }
+}
+document.querySelectorAll(".menu").forEach(m => new MutationObserver(() => menuWOknie(m)).observe(m, {attributes: true, attributeFilter: ["hidden"]}));
+addEventListener("resize", () => document.querySelectorAll(".menu:not([hidden])").forEach(menuWOknie));
 $("filtry-menu").addEventListener("click", e => e.stopPropagation());
 document.addEventListener("click", () => { $("filtry-menu").hidden = true; });
 $("filtr-aparat").onchange = () => { const v = $("filtr-aparat").value; g.aparat = v === "*" ? null : v === "~" ? "" : v; przeladujWidok(); };

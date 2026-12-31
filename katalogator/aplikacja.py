@@ -72,6 +72,8 @@ class Stan:
         autorzy.STAN = self
         self._podroze_blok = threading.Lock()
         self._bez_mini, self._foto_znak, self._foto_wypraw = 0, None, None
+        self._braki_w_tle = threading.Lock()
+        self._foto_w_tle, self._foto_zapisane = threading.Lock(), {}      # liczniki wypraw: ostatni wynik zostaje na dysku
         slady.PO_POBRANIU = lambda: self.podroze_samo(True)
         dodatki.PO_ZMIANIE = self._po_dodatkach
         self.serwer_tel = None
@@ -145,13 +147,41 @@ class Stan:
         """Zdjęcia z Przeglądarki i bibliotek projektów z podanych dni (RRRR-MM-DD) — dla wyprawy w Podróżach."""
         return zdjecia_wypraw.lista(self, od, do, wyprawa)
 
-    def podroze_liczniki(self, ukryte=()) -> dict:
+    def _foto_plik(self, ukryte) -> Path:
+        import hashlib
+        return Path(self.katalog) / "podroze" / f"liczniki{'-' + hashlib.sha1(chr(10).join(sorted(ukryte)).encode()).hexdigest()[:10] if ukryte else ''}.json"
+
+    def podroze_liczniki(self, ukryte=(), z_pamieci: bool = True) -> dict:
+        """Zaraz po starcie: ostatni znany wynik od razu, a prawdziwe liczenie w tle (na zimnym dysku trwało do pół minuty)."""
+        if z_pamieci and not zdjecia_wypraw._indeks.get("sprawdzone"):
+            try:
+                dawne = plik_json.czytaj(self._foto_plik(ukryte))
+            except (OSError, ValueError):
+                dawne = None
+            if isinstance(dawne, dict) and dawne:
+                if self._foto_w_tle.acquire(blocking=False):
+                    def praca() -> None:
+                        try:
+                            self.podroze_liczniki(ukryte, z_pamieci=False)
+                        except Exception:  # noqa: BLE001 — następne zapytanie spróbuje jeszcze raz
+                            LOG.exception("Podróże: liczenie zdjęć w tle")
+                        finally:
+                            self._foto_w_tle.release()
+                    threading.Thread(target=praca, daemon=True, name="podroze-liczniki").start()
+                return {**dawne, "_sprawdzam": True, "_dawne": True}
         w = {**zdjecia_wypraw.liczniki(self, ukryte), "_slady_od": slady.pierwszy_zapis(self.katalog)}     # wyprawa sprzed pierwszego zapisu nie może mieć śladu
         if not zdjecia_wypraw._indeks.get("sprawdzone"):
             return {**w, "_sprawdzam": True}     # aplikacja zapyta jeszcze raz
         if not ukryte and self._foto_znak != zdjecia_wypraw._indeks.get("znak"):      # wynik dla wszystkich wypraw: do okna i raportu
             self._foto_znak, self._foto_wypraw = zdjecia_wypraw._indeks.get("znak"), zdjecia_wypraw.podsumuj(w)
             LOG.info("Podróże, zdjęcia we wszystkich wyprawach: %s", self._foto_wypraw)
+        if w != self._foto_zapisane.get(tuple(sorted(ukryte))):
+            try:
+                self._foto_plik(ukryte).parent.mkdir(parents=True, exist_ok=True)
+                plik_json.zapisz(self._foto_plik(ukryte), w)
+                self._foto_zapisane[tuple(sorted(ukryte))] = w
+            except OSError:
+                LOG.warning("Podróże: nie zapisano liczników")
         return w
 
     def _po_dodatkach(self, usuniete: list[str]) -> None:
@@ -296,6 +326,9 @@ class Stan:
         elif akcja == "dodaj-wyprawy":
             w = wyprawy.dodaj(self.katalog, dane.get("id") or [])
             return w if "blad" in w else {**self.podroze_info(), **w}
+        elif akcja == "film":   # 🎬 mapa trasy i najlepsze zdjęcia; postęp w /api/g/zadanie
+            from . import wspomnienia
+            return wspomnienia.film(self, str(dane.get("id") or ""), dane.get("sekundy") or 3, str(dane.get("muzyka") or ""), dane.get("ile") or 24, dane.get("zdjecia"))
         elif akcja == "usun-wyprawe":
             w = wyprawy.usun(self.katalog, str(dane.get("id") or ""))
             return w if "blad" in w else {**self.podroze_info(), **w}
@@ -647,6 +680,24 @@ class Stan:
                 "dostepny": bool(folder) and os.path.isdir(folder), "ostatnia": ust.get("kopia_ostatnia"),
                 "sprawdzanie": ust.get("sprawdzanie_ostatnie"), "problemy": n, "sprawdzonych_plikow": sumy,
                 "blad_miejsca": kopia.sprawdz_miejsce(self.ustawienia["cel"], folder) if folder else None}
+
+    def kopia_stan(self) -> dict:
+        """🛡 Karta bezpieczeństwa. Porównanie biblioteki z kopią idzie w tle: najwyżej raz na 6 godzin i po każdej kopii."""
+        i = self.kopia_info()
+        b = aktualizacje._ustawienia(self.katalog).get("kopia_braki")
+        if b and (b.get("biblioteka"), b.get("folder")) != (i["biblioteka"], i["folder"]):
+            b = None
+        stare = not b or time.time() - b["czas"] > 6 * 3600 or (i["ostatnia"] or {}).get("czas", 0) > b["czas"]
+        if stare and i["dostepny"] and i["ostatnia"] and i["biblioteka"] and os.path.isdir(i["biblioteka"]) and self._braki_w_tle.acquire(blocking=False):
+            def praca() -> None:
+                try:
+                    aktualizacje.zapisz_ustawienia(self.katalog, kopia_braki=kopia.braki(i["biblioteka"], i["folder"]))
+                except Exception:  # noqa: BLE001 — karta pokaże resztę danych
+                    LOG.exception("Porównanie biblioteki z kopią")
+                finally:
+                    self._braki_w_tle.release()
+            threading.Thread(target=praca, daemon=True, name="kopia-braki").start()
+        return {**kopia.ocena(i, b), "folder": i["folder"], "dostepny": i["dostepny"], "problemy": i["problemy"], "licze": self._braki_w_tle.locked()}
 
     def kopia_ustaw(self, folder: str | None = None, auto: bool | None = None, sprawdzaj_auto: bool | None = None) -> dict:
         k = dict(aktualizacje._ustawienia(self.katalog).get("kopia") or {})
@@ -1992,6 +2043,8 @@ def _handler(stan: Stan, token: str, zamknij):
                     return self._wyslij(b"", "image/jpeg", HTTPStatus.NOT_FOUND)
             if u.path == "/api/kopia":
                 return self._wyslij(stan.kopia_info())
+            if u.path == "/api/kopia/stan":
+                return self._wyslij(stan.kopia_stan())
             if u.path == "/api/kopia/problemy":
                 return self._wyslij({"problemy": stan.kopia_problemy()})
             if u.path == "/api/plan/uwagi":

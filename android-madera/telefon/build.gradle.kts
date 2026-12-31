@@ -8,7 +8,7 @@ android {
     namespace = "pl.katalogator.telefon"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig {
-        applicationId = "pl.katalogator.telefon"; versionCode = 7; versionName = "1.1.2"
+        applicationId = "pl.katalogator.telefon"; versionCode = 8; versionName = "1.2.0"
         minSdk = 26
         targetSdk = 35
     }

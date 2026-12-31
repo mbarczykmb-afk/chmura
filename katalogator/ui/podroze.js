@@ -112,6 +112,9 @@ window.addEventListener("message", e => {
   if (e.origin !== location.origin || e.source !== $("podroze-ramka").contentWindow || !e.data) return;
   if (e.data.typ === "podroze-liczba" && pod.d && pod.d.wyprawy !== +e.data.n) { pod.d.wyprawy = +e.data.n; odswiezPodroze().then(() => { if (!$("podroze-ramka").hidden) pokazRamkePodrozy(); }).catch(() => {}); }   // aplikacja wczytała nowsze dane
   if (e.data.typ === "podroze-brakujace") brakujaceWyprawy();
+  if (e.data.typ === "podroze-film") filmWyprawy(e.data);
+  if (e.data.typ === "podroze-film-przerwij") api("/api/g/zadanie/przerwij", {}).catch(() => {});
+  if (e.data.typ === "podroze-kopiuj") { toast("Przygotowuję zdjęcia…"); api("/api/g/do-schowka?z=przegladarka", {ids: e.data.ids}).then(w => toast(`Skopiowano zdjęcia: ${w.n}. Wklej je Ctrl+V w rozmowie albo wiadomości e-mail.`), x => toast(x.message)); }
   if (e.data.typ === "podroze-slady") pobierzSladyWypraw();
   if (e.data.typ === "podroze-plik" && e.data.plik instanceof Blob) wyslijOsCzasu(e.data.plik);
   if (e.data.typ === "podroze-usun") oknoTak(`Usunąć wyprawę „${e.data.tytul}”?\n\nZdjęcia i ślady GPS zostają. Automat nie doda jej drugi raz.`, {ok: "Usuń"}).then(async t => { if (!t) return;
@@ -119,6 +122,20 @@ window.addEventListener("message", e => {
   if (e.data.typ === "podroze-nazwa") api("/api/podroze", {akcja: "nazwa-wyprawy", id: e.data.id, tytul: e.data.tytul}).then(() => toast("Zapisano nazwę."), x => toast(x.message));
   if (e.data.typ === "podroze-koszty") api("/api/podroze", {koszty: e.data.koszty}).catch(x => toast(x.message));
 });
+// 🎬 film z wyprawy: okno jest w Podróżach, a zlecenie i postęp idą stąd
+async function filmWyprawy(d) {
+  const powiedz = x => $("podroze-ramka").contentWindow.postMessage({typ: "podroze-film-stan", ...x}, location.origin), t = `t=${encodeURIComponent(TOKEN)}`;
+  try {
+    let muzyka = "";
+    if (d.muzyka instanceof Blob) { powiedz({opis: "Przesyłam muzykę"}); const r = await fetch(`/api/g/film-muzyka?nazwa=${encodeURIComponent(d.muzyka.name || "")}&${t}`, {method: "POST", headers: {"X-Token": TOKEN, "Content-Type": "application/octet-stream"}, body: d.muzyka}), j = await r.json(); if (!r.ok) throw new Error(j.blad); muzyka = j.klucz; }
+    await api("/api/podroze", {akcja: "film", id: d.id, sekundy: d.sekundy, muzyka, zdjecia: d.zdjecia || null});
+    for (;;) {
+      const z = await api("/api/g/zadanie"); if (z.trwa) powiedz({opis: "Robię film", postep: z.postep});
+      else { if (z.blad) throw new Error(z.blad); const w = z.wynik; powiedz({gotowy: `/api/g/film-gotowy?k=${w.klucz}&${t}`, plik: w.plik, folder: w.folder, bajty: w.bajty}); if (!trybPodroze) toast(`Film gotowy: ${w.plik}`); return; }
+      await new Promise(ok => setTimeout(ok, 700));
+    }
+  } catch (x) { powiedz({blad: x.message}); }
+}
 // 🥾 „Pobierz ślady GPS” na mapie wyprawy
 async function pobierzSladyWypraw() {
   try {

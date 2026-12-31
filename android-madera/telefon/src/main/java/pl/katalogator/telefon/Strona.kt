@@ -64,6 +64,8 @@ fun EkranStrony(vm: AppVM, adres: AdresStrony, widoczna: Boolean, odswiez: Int, 
                 if (u.scheme == "katalogator") {      // przycisk „Wyślij” na naszej stronie
                     if (u.host == "udostepnij" && z.isForMainFrame && v.url?.let { nasz(Uri.parse(it)) } == true)
                         vm.udostepnij(u.getQueryParameter("ids").orEmpty().split(',').mapNotNull { it.toLongOrNull() }, u.getQueryParameter("z").orEmpty(), u.getQueryParameter("oryg") == "1") { ctx.startActivity(it) }
+                    if (u.host == "zapisz-wyprawe" && z.isForMainFrame && v.url?.let { nasz(Uri.parse(it)) } == true) { fun q(n: String) = u.getQueryParameter(n).orEmpty()
+                        vm.zapiszWyprawe(Wyprawa(q("id"), q("tytul").ifEmpty { "Wyprawa" }, q("kiedy"), q("od"), q("plik"))) }
                     return true
                 }
                 if (nasz(u)) return u.path.isNullOrEmpty() || u.path == "/"       // „/” to pilot — w aplikacji zastępują go zakładki
@@ -108,7 +110,7 @@ fun EkranStrony(vm: AppVM, adres: AdresStrony, widoczna: Boolean, odswiez: Int, 
         if (widoczna) when (val e = etap) {
             Etap.Laduje -> LoadingIndicator(Modifier.align(Alignment.Center).size(64.dp))
             Etap.Gotowa -> {}
-            is Etap.Blad -> BladStrony(adres, e.kod, e.tekst, { proba++ }, ustawienia)
+            is Etap.Blad -> BladStrony(adres, e.kod, e.tekst + if (adres == PODROZE && e.kod == 0 && vm.stan.value.wyprawy.isNotEmpty()) "\n\nWyprawy zapisane w telefonie otworzysz z ekranu Start." else "", { proba++ }, ustawienia)
         }
     }
 }

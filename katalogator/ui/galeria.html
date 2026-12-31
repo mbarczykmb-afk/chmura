@@ -268,6 +268,11 @@ body.pasek-schowany #pasek-pokaz{display:block;position:fixed;top:0;right:14px;z
 .k.osoba .zn-wyb{position:absolute;top:8px;right:12px;width:24px;height:24px;border-radius:50%;background:#38bdf8;color:#04121f;
   display:none;place-items:center;font-weight:800}
 .k.osoba.wyb .zn-wyb{display:grid}
+/* kółko do zaznaczania: na komputerze po najechaniu, w trybie zaznaczania zawsze */
+.osoby-zm .k.osoba .zn-wyb{z-index:2;cursor:pointer}
+.wybiera .k.osoba:not(.wyb) .zn-wyb{display:grid;background:var(--panel);color:transparent;border:2px solid var(--mut)}
+@media (hover:hover){.osoby-zm .k.osoba:not(.wyb):hover .zn-wyb{display:grid;background:var(--panel);color:var(--mut);border:2px solid var(--mut)}}
+.k.osoba{position:relative}.wybiera .k.osoba .imie{pointer-events:none}.wybiera .para-pyt{display:none}.para-pyt[hidden]{display:none}
 .twarze-pasek{height:6px;border-radius:3px;background:color-mix(in srgb,var(--akc) 18%,transparent);overflow:hidden;width:180px;display:inline-block;vertical-align:middle}
 .twarze-pasek i{display:block;height:100%;background:linear-gradient(90deg,#22d3ee,#5b8cff)}
 /* ℹ właściwości pliku — panel z boku podglądu */
@@ -483,7 +488,7 @@ header .znaczek{position:absolute;top:-6px;right:-6px;background:var(--akc);colo
 #tlo .tlo-p{height:6px;border-radius:3px;background:rgba(128,128,128,.25);margin-top:6px;overflow:hidden}
 #tlo .tlo-p i{display:block;height:100%;width:0;background:var(--akc);transition:width .25s}
 #tlo .gotowe{opacity:.75}
-#toast-g button{background:none;border:0;color:var(--akc);font-weight:700;padding:4px 6px}
+#toast-g button{background:none;border:0;color:inherit;font-weight:700;padding:4px 6px;text-decoration:underline;text-underline-offset:3px}
 #lok{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:3500;display:grid;place-items:center;padding:14px}
 #lok[hidden]{display:none}
 #lok .okno{background:var(--bg);border-radius:14px;padding:14px;width:min(760px,100%);max-height:100%;display:flex;flex-direction:column;gap:8px;box-shadow:0 10px 40px rgba(0,0,0,.4)}
