@@ -43,7 +43,7 @@ def test_proba_odtworzenia(tmp_path):
     st = os.stat(k / "a/3.txt")
     (k / "a/3.txt").write_text("PLIK 3" * 50)                       # uszkodzona kopia: ten sam rozmiar i data
     os.utime(k / "a/3.txt", (st.st_atime, st.st_mtime))
-    (z / "a/4.txt").write_text("nowa treść po kopii")                # zmieniony oryginał to nie błąd kopii
+    (z / "a/4.txt").write_text("nowa treść po kopii", encoding="utf-8")                # zmieniony oryginał to nie błąd kopii
     (z / "a/5.txt").unlink()                                          # skasowany w bibliotece: w kopii zostaje i się odtwarza
     w = kopia.proba(db, str(z), str(k))
     assert w["liczba_zlych"] == 1 and w["zle"][0]["plik"].endswith("3.txt") and w["pominiete"] == 1
