@@ -24,7 +24,7 @@ UI_PODROZE = Path(__file__).parent / "ui" / "podroze"
 
 # Pliki danych aplikacji (serwowane z folderu danych); sample-trips.json to jedyny obowiązkowy
 DANE_PLIKI = ("sample-trips.json", "sample-data.js", "user-photos-index.js", "matched_user_photos.json",
-              "user_photos_dec2025.json", "user_photos_zakopane.json", "places_cache.json", "sample-madera.json", "koszty.json")
+              "user_photos_dec2025.json", "user_photos_zakopane.json", "places_cache.json", "sample-madera.json", "koszty.json", "dziennik.json")
 ZDJECIA = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp",
            ".gif": "image/gif", ".bmp": "image/bmp"}   # bez SVG: otwarty wprost mógłby uruchomić skrypt
 _TYPY_STATYCZNE = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
@@ -287,6 +287,10 @@ def odpowiedz_get(katalog, rel: str, q: dict, korzenie: list[str], szukaj=None, 
         from . import wspomnienia
         ile = (q.get("ile") or ["24"])[0]
         return ("json", wspomnienia.najlepsze_w_tle(biblioteka, (q.get("wyprawa") or [""])[0], int(ile) if ile.isdigit() else 24, ukryte or biblioteka.podroze_ukryte()))
+    if rel == "api/library-dziennik" and biblioteka:   # 📖 zapisany dziennik albo ułożony z danych
+        from . import dziennik
+        d = dziennik.pobierz(biblioteka, (q.get("wyprawa") or [""])[0], bool(q.get("nowy")), ukryte)
+        return ("json", d, 404 if "error" in d else 200)
     if rel == "api/library-offline" and biblioteka:  # 📱 wyprawa w jednym pliku: najpierw postęp i klucz, potem sam plik
         from . import wspomnienia
         if q.get("plik"):

@@ -157,8 +157,8 @@ def test_caly_przebieg_filtr_reczne_i_wyprawy(tmp_path, monkeypatch):
 
 def test_kazde_czyszczenie_filtrow_obejmuje_autora():
     from pathlib import Path
-    for plik in ("galeria.py", "aplikacja.py"):
-        for w in (Path(galeria.__file__).parent / plik).read_text(encoding="utf-8").splitlines():
+    for plik in sorted(Path(galeria.__file__).parent.glob("*.py")):
+        for w in plik.read_text(encoding="utf-8").splitlines():
             if re.search(r"_FILTR\.pora = .*None", w):
                 raise AssertionError(w)
             if "_FILTR.pora," in w:

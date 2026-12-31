@@ -902,7 +902,7 @@ function widok(w) {
 function pokazWyniki(zrodlo) {  // wyniki szukania, ulubione, album, tego dnia — w tej samej siatce
   g.zrodlo = zrodlo; g.widok = "os"; g.pliki = []; g.razem = 0;
   $("siatka").innerHTML = '<div class="pusto">Szukam…</div>';
-  uklad(); wczytajPliki().catch(e => { $("siatka").innerHTML = `<div class="pusto">${e.message}</div>`; });
+  uklad(); return wczytajPliki().catch(e => { $("siatka").innerHTML = `<div class="pusto">${e.message}</div>`; });
 }
 $("wiecej-btn").onclick = e => { e.stopPropagation(); $("wiecej-menu").hidden = !$("wiecej-menu").hidden; $("menu").hidden = true; };
 $("wiecej-menu").onclick = () => { $("wiecej-menu").hidden = true; };
@@ -927,6 +927,10 @@ if (W_PROGRAMIE) {
   $("zamknij").onclick = () => window.parent.postMessage("zamknij-galerie", "*");
   // 📖 pomoc programu (okno nadrzędne) — z menu ⋯ i klawiszem F1
   $("menu-pomoc").hidden = false;
+  // zakładki schowane w Ustawieniach idą do „Więcej”; program liczy też, które są używane (tylko na tym komputerze)
+  for (const id of (P.get("ukryte") || "").split(",")) if (/^w-[a-z]+$/.test(id) && $(id)) $("wiecej-menu").append($(id));
+  document.querySelector(".seg.widoki").addEventListener("click", e => { const b = e.target.closest("button[id^='w-']"); if (b && e.isTrusted) window.parent.postMessage("uzycie:" + b.id, location.origin); }, true);
+  document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); window.parent.postMessage("polecenia", location.origin); } });
   $("menu-pomoc").onclick = () => window.parent.postMessage("pomoc:przegladarka", "*");
   document.addEventListener("keydown", e => { if (e.key === "F1") { e.preventDefault(); window.parent.postMessage("pomoc:przegladarka", "*"); } });
   $("na-telefon").onclick = () => telefon(true);
@@ -2471,7 +2475,13 @@ async function start() {
     if (g.widok === "mapa") await pokazMape();
     try { g.dzien = await api("/api/g/tego-dnia"); } catch (e) { g.dzien = null; }
     if (g.widok === "kolekcje") rysujKolekcje();
-    if (P.get("dzien") && !start.byl) { start.byl = true; pokazWyniki({typ: "dzien", md: mdDzis(), dni: 0}); return; }
+    if (!start.byl) {   // wejście z ekranu „Dziś” albo z pola poleceń: od razu to, o co chodziło
+      start.byl = true; const md = P.get("dzien"), q = P.get("szukaj"), w = P.get("widok");
+      if (md) { await pokazWyniki({typ: "dzien", md: /^\d\d-\d\d$/.test(md) ? md : mdDzis(), dni: 0}); const i = g.pliki.findIndex(p => p.id === +P.get("pokaz")); if (i >= 0) pokazPelny(g.pliki, i); return; }
+      if (q) { $("szukaj").value = q; pokazWyniki({typ: "szukaj", q}); return; }
+      if (P.get("nowe")) { pokazWyniki({typ: "po-skanie", kat: "nowe", nazwa: "Dograne"}); return; }
+      if (["osoby", "mapa", "kolekcje", "foldery"].includes(w)) { widok(w); return; }
+    }
     uklad();
   }
   catch (e) { if (e.message !== "Podaj PIN") $("siatka").innerHTML = `<div class="pusto">${e.message}</div>`; }

@@ -332,5 +332,5 @@ setTimeout(() => {
     if (localStorage.getItem("kat_pomoc_info")) return;
     localStorage.setItem("kat_pomoc_info", "1");
   } catch (e) { return; }
-  if (typeof toast === "function") toast("📖 Pomoc jest pod klawiszem F1 (i w menu ?). Najedź myszką na przycisk — zobaczysz, co robi.");
+  if (typeof toast === "function") toast("Pomoc jest pod klawiszem F1 i w menu „Więcej”. Ctrl+K otwiera pole do wszystkiego.");
 }, 4000);

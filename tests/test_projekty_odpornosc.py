@@ -267,13 +267,13 @@ def test_brak_plikow_interfejsu_daje_czytelna_strone(tmp_path, monkeypatch):
     """Zamiast surowego JSON-a „FileNotFoundError … index.html” — strona z instrukcją naprawy (instalacja niepełna)."""
     import http.client
     import threading
-    from katalogator import aktualizacje, aplikacja
+    from katalogator import aktualizacje, aplikacja, obsluga
     (tmp_path / "dane").mkdir()
     aktualizacje.zapisz_ustawienia(tmp_path / "dane", powitanie_widziane=True)
     serwer, url, _ = aplikacja.uruchom_serwer(tmp_path / "dane")
     threading.Thread(target=serwer.serve_forever, daemon=True).start()
     try:
-        monkeypatch.setattr(aplikacja, "UI", tmp_path / "nie-ma-ui")
+        monkeypatch.setattr(obsluga, "UI", tmp_path / "nie-ma-ui")
         host, port = url.split("//")[1].split("/")[0].split(":")
         c = http.client.HTTPConnection(host, int(port), timeout=10)
         c.request("GET", "/?t=" + url.split("t=")[1])

@@ -28,18 +28,45 @@
   };
 
   // ---------- ▶ animacja trasy ----------
-  let anim = null;
+  let anim = null; const napisz = (b, x) => { (b.querySelector("span") || b).textContent = x; };
   function punkty(t) { return (t.days || []).map((d, i) => { let p = (d.path || []).map(x => Array.isArray(x) ? x : [x.lat, x.lon]); if (p.length < 2) p = (d.mountainTracks || []).flatMap(x => (x.polyline || []).map(q => [q.lat, q.lon])); if (p.length < 2) p = (d.events || []).filter(e => e.lat).map(e => [e.lat, e.lon]); return {nr: i + 1, data: d.date, p: p.filter(q => q[0] && q[1])}; }).filter(d => d.p.length); }
   function animuj(b) {
     if (anim) { anim.stop(); return; }
     const dni = punkty(biezaca()), wsz = dni.flatMap(d => d.p.map(p => [p, d])); if (wsz.length < 2 || !map) return showToast("Ta wyprawa nie ma zapisanej trasy.");
     const linia = L.polyline([], {color: "#f59e0b", weight: 5, opacity: .95}).addTo(map), znak = L.circleMarker(wsz[0][0], {radius: 9, color: "#fff", weight: 3, fillColor: "#ea580c", fillOpacity: 1}).addTo(map), napis = el("div", {style: "position:absolute;left:50%;bottom:26px;white-space:nowrap;transform:translateX(-50%);z-index:900;background:rgba(0,0,0,.75);color:#fff;border-radius:99px;padding:7px 16px;font-weight:700"});
-    map.getContainer().append(napis); map.getContainer().scrollIntoView({behavior: "smooth", block: "center"}); map.fitBounds(L.latLngBounds(wsz.map(x => x[0])).pad(.15), {animate: false}); b.textContent = "■ Zatrzymaj";
+    map.getContainer().append(napis); map.getContainer().scrollIntoView({behavior: "smooth", block: "center"}); map.fitBounds(L.latLngBounds(wsz.map(x => x[0])).pad(.15), {animate: false}); napisz(b, "Zatrzymaj");
     const odl = [0]; for (let i = 1; i < wsz.length; i++) { const a = wsz[i - 1][0], c = wsz[i][0]; odl.push(odl[i - 1] + Math.sqrt(Math.hypot(a[0] - c[0], (a[1] - c[1]) * Math.cos(a[0] * Math.PI / 180)))); }   // pierwiastek: lot nie zjada całej animacji
     const ms = Math.min(30000, 6000 + dni.length * 1800); let start = null, i = 0, on = true;
-    anim = {stop() { on = false; anim = null; b.textContent = "▶ Animacja trasy"; setTimeout(() => { linia.remove(); znak.remove(); napis.remove(); }, 1500); }};
+    anim = {stop() { on = false; anim = null; napisz(b, "Animacja trasy"); setTimeout(() => { linia.remove(); znak.remove(); napis.remove(); }, 1500); }};
     const krok = ts => { if (!on) return; start ??= ts; const cel = odl[odl.length - 1] * Math.min(1, (ts - start) / ms); while (i < wsz.length - 1 && odl[i] <= cel) linia.addLatLng(wsz[i++][0]); znak.setLatLng(wsz[i][0]); const d = wsz[i][1]; napis.textContent = `Dzień ${d.nr} · ${new Date(d.data + "T12:00").toLocaleDateString("pl-PL", {day: "numeric", month: "long"})}`; if (ts - start < ms) requestAnimationFrame(krok); else anim.stop(); };
     requestAnimationFrame(krok);
+  }
+
+  // ---------- 📖 dziennik ----------
+  // Program układa tekst z trasy, zdjęć i osób; po poprawkach i zapisaniu widać go przy dniach, w albumie, filmie i bez internetu.
+  let dzienniki = {}; const wczytajDzienniki = async () => { try { const r = await fetch("dziennik.json?t=" + Date.now()); dzienniki = r.ok ? await r.json() : {}; } catch (e) { /* bez dziennika */ } };
+  const dziennikWyprawy = t => dzienniki[dzien(t.startDate)] || null, akapity = (x, k = "dziennik-tekst") => x.split("\n").filter(l => l.trim()).map(l => el("p", {className: k, textContent: l}));
+  window.pokazDziennik = () => {
+    document.querySelectorAll(".dziennik-tekst").forEach(x => x.remove()); const t = biezaca(), d = t && dziennikWyprawy(t); if (!d) return;
+    if (d.wstep) document.getElementById("detail-fakty").after(...akapity(d.wstep));
+    for (const k of document.querySelectorAll(".dz-karta[data-day]")) { const x = t.days[k.dataset.day - 1], txt = x && d.dni[String(x.date).slice(0, 10)]; if (txt) k.querySelector("header").after(...akapity(txt)); }
+  };
+  async function dziennik() {
+    const t = biezaca(), c = el("div", {className: "dziennik-okno"}), o = okno("Dziennik wyprawy", c); let zmienione = false;
+    const rysuj = async nowy => {
+      c.replaceChildren(el("p", {textContent: nowy ? "Układam od nowa…" : "Układam z trasy, zdjęć i osób…"})); let d;
+      try { const r = await fetch(`api/library-dziennik?wyprawa=${encodeURIComponent(t.id)}${nowy ? "&nowy=1" : ""}`); d = await r.json(); if (!r.ok) throw new Error(d.error || d.blad || "Program nie odpowiada."); } catch (e) { c.replaceChildren(el("p", {textContent: e.message})); return; }
+      if (!o.isConnected) return; const rosnij = a => { a.style.height = "auto"; a.style.height = a.scrollHeight + 2 + "px"; };
+      const pole = (v, nazwa) => { const a = el("textarea", {value: v, rows: 1, readOnly: !W_PROGRAMIE, "aria-label": nazwa, placeholder: "Dopisz coś od siebie", oninput: () => { zmienione = true; rosnij(a); }}); return a; };
+      const w = pole(d.wstep, "Wstęp"), dni = d.dni.filter(x => W_PROGRAMIE || x.tekst).map(x => [x.data, pole(x.tekst, x.data)]);
+      const zapisz = W_PROGRAMIE && el("button", {className: "wyp-guzik glowny", textContent: "Zapisz dziennik", onclick: () => { const dane = {data: dzien(t.startDate), wstep: w.value, dni: Object.fromEntries(dni.map(([k, a]) => [k, a.value]))};
+        window.parent.postMessage({typ: "podroze-dziennik", dziennik: dane}, location.origin); dzienniki[dane.data] = dane; zmienione = false; pokazDziennik(); o.close(); o.remove(); }});
+      c.replaceChildren(el("p", {className: "dziennik-info", textContent: d.zapisany ? "Zapisany dziennik. Jest przy dniach wyprawy, w albumie PDF, w filmie i w wersji bez internetu." : W_PROGRAMIE ? "Program ułożył to z trasy, zdjęć i osób. Popraw, co chcesz, i zapisz: wtedy tekst trafi do dni wyprawy, albumu PDF i filmu." : "Tak program opisuje tę wyprawę. Poprawić i zapisać można na komputerze."}),
+        w, ...dni.flatMap(([k, a]) => [el("h3", {textContent: new Date(k + "T12:00").toLocaleDateString("pl-PL", {weekday: "long", day: "numeric", month: "long"}).replace(/^./, x => x.toUpperCase())}), a]),
+        W_PROGRAMIE && el("div", {className: "dziennik-dol"}, zapisz, W_PROGRAMIE && el("button", {className: "wyp-guzik", textContent: "Ułóż od nowa", onclick: () => { if (!zmienione && !d.zapisany || confirm("Zastąpić ten tekst nowym? Zapisany dziennik zmieni się dopiero po „Zapisz dziennik”.")) rysuj(true); }})) || "");
+      c.querySelectorAll("textarea").forEach(rosnij);
+    };
+    await rysuj();
   }
 
   // ---------- 📄 album ----------
@@ -54,10 +81,10 @@
     const o = okno("Album z wyprawy", el("p", {textContent: "Program ułoży okładkę, mapę i zdjęcia dzień po dniu. W oknie drukowania wybierz „Zapisz jako PDF”."}), el("div", {style: "display:flex;gap:8px;margin-top:12px"}, !gotowe && ile, guzik("Przygotuj", async e => {
       e.target.disabled = true; let wsz = gotowe; if (!wsz) { const r = await fetch(`api/library-photos?od=${dzien(t.startDate)}&do=${dzien(t.endDate)}&wyprawa=${encodeURIComponent(t.id ?? "")}`); wsz = r.ok ? await r.json() : []; } if (!wsz.length) { stan.textContent = "W bibliotece nie ma zdjęć z tych dni i miejsc."; e.target.disabled = false; return; }
       const dni = {}; for (const z of wsz) (dni[z.timestamp.slice(0, 10)] ??= []).push(z); const D = Object.keys(dni).sort(), na = gotowe ? Infinity : Math.max(1, Math.floor(+ile.value / D.length)), stron = []; let n = 0, razem = D.reduce((s, d) => s + Math.min(na, dni[d].length), 0);
-      const esc = x => String(x).replace(/[<>&"]/g, c => `&#${c.charCodeAt(0)};`); let okl = null;
+      const esc = x => String(x).replace(/[<>&"]/g, c => `&#${c.charCodeAt(0)};`); let okl = null; await wczytajDzienniki(); const dz = dziennikWyprawy(t) || {}, opisany = x => (x || "").split("\n").filter(l => l.trim()).map(l => `<p class="dz">${esc(l)}</p>`).join("");
       for (const d of D) { const l = dni[d], co = Math.max(1, l.length / na), wyb = Array.from({length: Math.min(na, l.length)}, (_, i) => l[Math.floor(i * co)]), f = []; for (const z of wyb) { stan.textContent = `Przygotowuję zdjęcia: ${++n} z ${razem}`; const m = await zmniejsz(z); if (m) { f.push(m); if (!okl || okl.pion && !m.pion) okl = m; } if (!o.isConnected) return; }
-        const info = (t.days || []).find(x => x.date === d); stron.push(`<section><h2>${new Date(d + "T12:00").toLocaleDateString("pl-PL", {weekday: "long", day: "numeric", month: "long"})}</h2>${info && info.walkDistanceKm ? `<p>${pl(info.walkDistanceKm)} km pieszo</p>` : ""}<div class="f">${f.map(m => `<img class="${m.pion ? "p" : ""}" src="${m.src}">`).join("")}</div></section>`); }
-      const html = `<!doctype html><html lang="pl"><meta charset="utf-8"><title>${esc(t.title)}</title><style>@page{size:A4;margin:12mm}body{font:12pt/1.45 Georgia,serif;margin:0;color:#1c1917}.ok{height:270mm;display:flex;flex-direction:column;justify-content:flex-end;break-after:page;background:#1c1917 center/cover;border-radius:4mm;color:#fff;overflow:hidden;position:relative;-webkit-print-color-adjust:exact;print-color-adjust:exact}.ok img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.ok div{position:relative;padding:60mm 14mm 14mm;background:linear-gradient(transparent,rgba(0,0,0,.8))}h1{font-size:34pt;line-height:1.1;margin:0}h2{font-size:18pt;margin:8mm 0 2mm;break-after:avoid}p{margin:0 0 3mm;color:#57534e}.ok p{color:#fff}.mapka{width:150mm;height:150mm;display:block;margin:6mm auto}.mp{break-after:page}.f{display:flex;flex-wrap:wrap;gap:3mm}.f img{height:62mm;flex:1 1 auto;max-width:100%;object-fit:cover;border-radius:1.5mm;break-inside:avoid}.f img.p{height:84mm;flex:0 1 auto}</style><div class="ok">${okl ? `<img src="${okl.src}">` : ""}<div><h1>${esc(t.title)}</h1><p>${new Date(t.startDate).toLocaleDateString("pl-PL", {day: "numeric", month: "long"})} – ${new Date(t.endDate).toLocaleDateString("pl-PL", {day: "numeric", month: "long", year: "numeric"})}</p></div></div>${mapka(t) ? `<div class="mp"><h2>Trasa</h2><p>${pl(t.stats.walkKm)} km pieszo · ${pl(t.stats.driveKm)} km autem · dni: ${t.stats.days}</p>${mapka(t)}</div>` : ""}${stron.join("")}</html>`;
+        const info = (t.days || []).find(x => x.date === d); stron.push(`<section><h2>${new Date(d + "T12:00").toLocaleDateString("pl-PL", {weekday: "long", day: "numeric", month: "long"})}</h2>${info && info.walkDistanceKm ? `<p>${pl(info.walkDistanceKm)} km pieszo</p>` : ""}${opisany(dz.dni?.[d])}<div class="f">${f.map(m => `<img class="${m.pion ? "p" : ""}" src="${m.src}">`).join("")}</div></section>`); }
+      const html = `<!doctype html><html lang="pl"><meta charset="utf-8"><title>${esc(t.title)}</title><style>@page{size:A4;margin:12mm}body{font:12pt/1.45 Georgia,serif;margin:0;color:#1c1917}.ok{height:270mm;display:flex;flex-direction:column;justify-content:flex-end;break-after:page;background:#1c1917 center/cover;border-radius:4mm;color:#fff;overflow:hidden;position:relative;-webkit-print-color-adjust:exact;print-color-adjust:exact}.ok img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.ok div{position:relative;padding:60mm 14mm 14mm;background:linear-gradient(transparent,rgba(0,0,0,.8))}h1{font-size:34pt;line-height:1.1;margin:0}h2{font-size:18pt;margin:8mm 0 2mm;break-after:avoid}p{margin:0 0 3mm;color:#57534e}.ok p{color:#fff}.dz{color:#1c1917;max-width:165mm}.mapka{width:150mm;height:150mm;display:block;margin:6mm auto}.mp{break-after:page}.f{display:flex;flex-wrap:wrap;gap:3mm}.f img{height:62mm;flex:1 1 auto;max-width:100%;object-fit:cover;border-radius:1.5mm;break-inside:avoid}.f img.p{height:84mm;flex:0 1 auto}</style><div class="ok">${okl ? `<img src="${okl.src}">` : ""}<div><h1>${esc(t.title)}</h1><p>${new Date(t.startDate).toLocaleDateString("pl-PL", {day: "numeric", month: "long"})} – ${new Date(t.endDate).toLocaleDateString("pl-PL", {day: "numeric", month: "long", year: "numeric"})}</p></div></div>${mapka(t) ? `<div class="mp"><h2>Trasa</h2><p>${pl(t.stats.walkKm)} km pieszo · ${pl(t.stats.driveKm)} km autem · dni: ${t.stats.days}</p>${opisany(dz.wstep)}${mapka(t)}</div>` : opisany(dz.wstep)}${stron.join("")}</html>`;
       const ram = el("iframe", {style: "position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0", id: "album-druk"}); document.getElementById("album-druk")?.remove(); document.body.append(ram); ram.srcdoc = html; ram.onload = () => { stan.textContent = "Gotowe. Jeśli okno drukowania się nie otworzyło, kliknij „Drukuj”."; e.target.disabled = false; e.target.textContent = "Drukuj"; e.target.onclick = () => ram.contentWindow.print(); ram.contentWindow.print(); };
     })), stan);
   }
@@ -127,7 +154,18 @@
 
   // ---------- przyciski w szczegółach ----------
   const p = document.getElementById("dod-przyciski"); if (!p) return;
-  const an = guzik("▶ Animacja trasy", () => animuj(an));
-  p.append(an, guzik("⭐ Najlepsze zdjęcia", najlepsze), W_PROGRAMIE ? guzik("🎬 Film z wyprawy", () => filmZWyprawy()) : "",
-    !APKA && guzik("📄 Album PDF", () => album()) || "", guzik(APKA ? "📱 Zapisz w telefonie" : "📱 Bez internetu", bezInternetu, "Wyprawa do oglądania bez połączenia z komputerem"), guzik("💶 Koszty", koszty), W_PROGRAMIE ? guzik("🗑 Usuń wyprawę", () => { const t = biezaca(); window.parent.postMessage({typ: "podroze-usun", id: t.id, tytul: t.title}, location.origin); }) : "");
+  const ikona = n => { const i = el("i", {className: "ikl"}); i.innerHTML = window.ikonaLinii ? ikonaLinii(n) : ""; return i; }, klik = id => () => document.getElementById(id).click();
+  const akcja = (n, t, f, tytul = "") => { const b = el("button", {className: "wyp-guzik", onclick: f, title: tytul}); b.append(ikona(n), el("span", {textContent: t})); return b; };
+  const an = akcja("start", "Animacja trasy", () => { animuj(an); });
+  const lista = el("div", {className: "np-menu-lista wyp-wiecej-lista", hidden: true}), w = akcja("wiecej", "Więcej", e => { e.stopPropagation(); lista.hidden = !lista.hidden; w.setAttribute("aria-expanded", String(!lista.hidden)); });
+  w.setAttribute("aria-haspopup", "true"); document.addEventListener("click", () => { lista.hidden = true; w.setAttribute("aria-expanded", "false"); });
+  const glowne = [akcja("gwiazda", "Najlepsze zdjęcia", najlepsze), akcja("dziennik", "Dziennik", dziennik), W_PROGRAMIE && akcja("film", "Film", () => filmZWyprawy()), !APKA && akcja("dokument", "Album PDF", () => album()),
+    akcja("telefon", APKA ? "Zapisz w telefonie" : "Bez internetu", bezInternetu, "Wyprawa do oglądania bez połączenia z komputerem")];
+  const reszta = [an, akcja("etykieta", "Koszty", koszty), akcja("poczta", "Rezerwacje i vouchery", klik("btn-open-booking-parser")), ...(APKA ? [] : [akcja("mapa", "Zapisz do Google Maps", klik("btn-export-kml")), akcja("statystyki", "Zapisz do Excela", klik("btn-export-csv")),
+    akcja("kalendarz", "Zapisz do kalendarza", klik("btn-export-ics")), akcja("pobierz", "Zapisz plan jako tekst", klik("btn-download-md")), akcja("schowek", "Skopiuj plan", klik("btn-copy-md"))]),
+    W_PROGRAMIE && Object.assign(akcja("kosz", "Usuń wyprawę", () => { const t = biezaca(); window.parent.postMessage({typ: "podroze-usun", id: t.id, tytul: t.title}, location.origin); }), {className: "wyp-guzik zly"})];
+  lista.append(...reszta.filter(Boolean)); p.append(...glowne.filter(Boolean), el("div", {className: "np-menu"}, w, lista));
+  wczytajDzienniki().then(pokazDziennik);
+  // z pola poleceń: „film z Majorki”, „album z Tatr”
+  window.akcjaWyprawy = co => { const b = [...p.querySelectorAll(".wyp-guzik")].find(x => x.textContent === co); if (b) b.click(); };
 })();

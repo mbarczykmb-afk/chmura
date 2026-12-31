@@ -20,8 +20,7 @@ header h1{margin:0;font-size:20px;letter-spacing:-.01em}
 nav{display:flex;gap:4px;margin-left:auto;flex-wrap:wrap}
 nav button{border:0;background:none;padding:7px 13px;border-radius:9px;color:var(--kat-mut);font-weight:600}
 nav button:hover{background:color-mix(in srgb,var(--kat-fg) 6%,transparent);color:var(--kat-fg)}
-nav button[aria-selected=true]{background:var(--akcent);color:#fff}
-html[data-katalogator-motyw=dark] nav button[aria-selected=true]{color:#08130d}
+nav button[aria-selected=true]{background:none;color:var(--kat-fg);font-weight:650;box-shadow:inset 0 -3px 0 var(--akcent);border-radius:9px 9px 0 0}
 main{display:grid;grid-template-columns:minmax(340px,430px) 1fr;min-height:0}
 #lewy{overflow-y:auto;border-right:1px solid var(--kat-lin);padding:14px}
 #mapa{min-height:0;background:var(--kat-lin);z-index:0}

@@ -334,6 +334,30 @@ def _wspolrzedne_pl() -> dict[str, list[tuple[float, float, str]]]:
     return ind
 
 
+PRZYIMKI = {"w", "we", "z", "ze", "na", "do", "nad", "pod", "koło", "kolo", "od", "przy", "u", "i", "oraz"}
+# słowa, które po odmianie trafiałyby we wsie Góry, Las, Jezioro…, a w pytaniu znaczą po prostu to, co znaczą
+_POSPOLITE = {"góry", "góra", "gory", "gora", "las", "lasy", "jezioro", "jeziora", "morze", "plaża", "plaza", "plaże", "park", "miasto", "dom", "rower", "narty",
+              "łódka", "statek", "stół", "obiad", "ognisko", "ogród", "kościół", "zamek", "most", "rzeka", "pole", "pola", "łąka", "szkoła", "praca", "impreza", "wesele"}
+_ODMIANA = [("owie", "ów"), ("owa", "ów"), ("owem", "ów"), ("ego", "e"), ("em", "e"), ("em", ""), ("cie", "t"), ("cie", "ta"), ("dzie", "d"), ("dzie", "da"),
+            ("rze", "ra"), ("rze", "r"), ("niu", "ń"), ("nia", "ń"), ("iu", ""), ("ach", "y"), ("ach", "i"), ("ii", "ia"), ("ki", "ka"), ("gi", "ga"), ("ce", "ka"),
+            ("ni", "nia"), ("ie", "a"), ("ie", ""), ("le", "la"), ("y", "a"), ("i", "a"), ("i", ""), ("u", ""), ("a", ""), ("a", "o"), ("ą", "a"), ("", "y"), ("", "a")]
+
+
+def odmienione(slowo: str) -> dict | None:
+    """Miejsce w przypadku zależnym: „(z) Majorki”, „(w) Krakowie”, „(do) Włoch”. Pytaj tylko o słowo po przyimku."""
+    s = slowo.lower()
+    if len(s) < 4 or s in _POSPOLITE:
+        return None
+    for konc, na in _ODMIANA:
+        if s.endswith(konc):
+            k = s[:len(s) - len(konc)] + na
+            if len(k) >= 3 and k in _POSPOLITE:
+                return None
+            if len(k) >= 3 and (m := szukaj_miejsca(k)):
+                return {**m, "nazwa": m["nazwa"] if m["pl"] else k.capitalize()}
+    return None
+
+
 def szukaj_miejsca(tekst: str) -> dict | None:
     """Wyszukiwarka: „Hel”, „zakopane”, „Włochy”, „Polska” -> {"nazwa", "pl": [(lat, lon, nazwa)], "kraj": kod}."""
     k = " ".join(tekst.lower().split())

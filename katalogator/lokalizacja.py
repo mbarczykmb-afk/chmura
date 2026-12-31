@@ -149,7 +149,10 @@ def zapisz_ocene_tagi(sciezka: str, ocena: int, tagi: list[str]) -> bool:
     return True
 
 
-def _xmp(gps, data: str | None = None) -> bytes:
+_OPIS = re.compile(rb'  <rdf:Description rdf:about="" xmlns:dc=.*?katalogator:Opis="1".*?</rdf:Description>\n', re.S)   # imiona, oceny, tagi (opisy.py)
+
+
+def _xmp(gps, data: str | None = None, opis: str = "") -> bytes:
     """gps: None — bez lokalizacji w pliku, () — lokalizacja usunięta, (lat, lon) — ustawiona; data: ISO albo None."""
     pola = []
     if gps == ():
@@ -169,7 +172,7 @@ def _xmp(gps, data: str | None = None) -> bytes:
             ' <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">\n'
             '  <rdf:Description rdf:about="" xmlns:exif="http://ns.adobe.com/exif/1.0/"\n'
             '    xmlns:katalogator="https://github.com/mbarczykmb-afk/chmura/ns/1.0/"\n'
-            f'    {" ".join(pola)}/>\n'
+            f'    {" ".join(pola)}/>\n{opis}'
             ' </rdf:RDF>\n'
             '</x:xmpmeta>\n<?xpacket end="w"?>\n').encode("utf-8")
 
@@ -200,6 +203,15 @@ def _czytaj_nasz(sciezka: str):
     return gps, (d.group(1).decode() if d else None)
 
 
+def _opis_z_pliku(sciezka: str) -> str:
+    try:
+        with open(_nasz_xmp(sciezka), "rb") as f:
+            m = _OPIS.search(f.read(200_000))
+        return m.group(0).decode("utf-8") if m else ""
+    except OSError:
+        return ""
+
+
 def _usun_nasz_xmp(sciezka: str, tylko: str | None = None) -> None:
     """Usuwa nasz .xmp (albo tylko jego część: „gps” / „data”, gdy druga część zostaje)."""
     try:
@@ -212,13 +224,13 @@ def _usun_nasz_xmp(sciezka: str, tylko: str | None = None) -> None:
         data = None
     else:
         gps = data = None
-    x = _nasz_xmp(sciezka)
+    x, opis = _nasz_xmp(sciezka), _opis_z_pliku(sciezka)
     try:
-        if gps is None and data is None:
+        if gps is None and data is None and not opis:
             if os.path.exists(x):
                 os.remove(x)
         else:
-            _zapisz_tresc(x, _xmp(gps, data))
+            _zapisz_tresc(x, _xmp(gps, data, opis))
     except OSError:
         pass
 
@@ -232,12 +244,12 @@ def _zapisz_tresc(x: str, tresc: bytes) -> None:
 
 def _zapisz_xmp(sciezka: str, lat: float | None, lon: float | None) -> None:
     _, data = _czytaj_nasz(sciezka)  # data ustawiona wcześniej zostaje
-    _zapisz_tresc(_nasz_xmp(sciezka), _xmp(() if lat is None else (lat, lon), data))
+    _zapisz_tresc(_nasz_xmp(sciezka), _xmp(() if lat is None else (lat, lon), data, _opis_z_pliku(sciezka)))
 
 
 def _zapisz_xmp_date(sciezka: str, data: datetime) -> None:
     gps, _ = _czytaj_nasz(sciezka)  # lokalizacja ustawiona wcześniej zostaje
-    _zapisz_tresc(_nasz_xmp(sciezka), _xmp(gps, data.isoformat(timespec="seconds")))
+    _zapisz_tresc(_nasz_xmp(sciezka), _xmp(gps, data.isoformat(timespec="seconds"), _opis_z_pliku(sciezka)))
 
 
 def zapisz_w_pliku(sciezka: str, lat: float | None, lon: float | None) -> None:

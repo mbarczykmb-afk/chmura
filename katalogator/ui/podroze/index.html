@@ -19,8 +19,9 @@
   <script src="/ui/mapa/leaflet.markercluster.js"></script><script src="/ui/mapa/satelita.js"></script>
   <script src="jszip.min.js"></script>
   <link rel="stylesheet" href="motyw.css">
-  <link rel="stylesheet" href="nowe.css?v=20261231_1">
+  <link rel="stylesheet" href="nowe.css?v=20270101_1">
   <link rel="stylesheet" href="szata.css">
+  <link rel="stylesheet" href="jednolite.css?v=20270101_1">
 
   <style>
     body {
@@ -221,9 +222,15 @@
             <button id="btn-load-demo" class="np-poz"><span class="np-ik">✨</span><span><b>Wycieczka ITAKA</b><small>Przykładowa wycieczka z voucherami biura podróży</small></span></button>
           </div>
         </div>
-        <button id="btn-help" class="px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-semibold text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-xl transition border border-slate-700 flex items-center gap-1">
-          <span>❓</span> <span class="hidden md:inline">Pomoc</span>
-        </button>
+        <div class="np-menu np-wiecej">
+          <button id="btn-wiecej" aria-haspopup="true" aria-expanded="false" title="Więcej" aria-label="Więcej"><i class="ikl" data-ik="wiecej"></i></button>
+          <div id="menu-wiecej" class="np-menu-lista" hidden>
+            <button class="np-poz w-programie" data-co="dane"><i class="ikl" data-ik="ustawienia"></i><span><b>Dane i zdjęcia</b><small>Ślady GPS, Strava, oś czasu Google, foldery ze zdjęciami</small></span></button>
+            <button class="np-poz w-programie" data-co="okno"><i class="ikl" data-ik="ekran"></i><span><b>Otwórz w przeglądarce</b><small>Osobne okno, na przykład na drugim monitorze</small></span></button>
+            <button class="np-poz w-programie" data-co="od-nowa"><i class="ikl" data-ik="odswiez"></i><span><b>Wczytaj ponownie</b></span></button>
+            <button class="np-poz" id="btn-help"><i class="ikl" data-ik="pomoc"></i><span><b>Pomoc</b></span></button>
+          </div>
+        </div>
       </div>
     </div>
   </header>
@@ -286,7 +293,7 @@
         </div>
       </div>
 
-      <div style="display:flex;justify-content:flex-end"><button id="dod-porownaj" class="px-3 py-1.5 text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl border border-slate-700">⚖️ Porównaj wyprawy</button></div>
+      <div style="display:flex;justify-content:flex-end"><button id="dod-porownaj" class="px-3 py-1.5 text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl border border-slate-700">Porównaj wyprawy</button></div>
       <!-- Global Stats Overview Bar -->
       <section id="global-stats-bar" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 p-4 rounded-2xl bg-slate-900/80 border border-slate-800 shadow-sm">
         <div class="flex items-center gap-3 p-3 rounded-xl bg-slate-850 border border-slate-800">
@@ -881,20 +888,20 @@
   <!-- Scripts -->
   <script src="/ui/ikony.js"></script>
   <script src="ikony-podroze.js"></script>
-  <script src="katalogator-motyw.js?v=20261231_1"></script>
-  <script src="user-photos-index.js?v=20261231_1"></script>
-  <script src="sample-data.js?v=20261231_1"></script>
-  <script src="czas.js?v=20261231_1"></script>
-  <script src="photo-matcher.js?v=20261231_1"></script>
-  <script src="booking-parser.js?v=20261231_1"></script>
-  <script src="export-manager.js?v=20261231_1"></script>
-  <script src="trasa.js?v=20261231_1"></script>
-  <script src="os-czasu.js?v=20261231_1"></script>
-  <script src="kraje.js?v=20261231_1"></script>
-  <script src="dzien.js?v=20261231_1"></script>
-  <script src="app.js?v=20261231_1"></script>
+  <script src="katalogator-motyw.js?v=20270101_1"></script>
+  <script src="user-photos-index.js?v=20270101_1"></script>
+  <script src="sample-data.js?v=20270101_1"></script>
+  <script src="czas.js?v=20270101_1"></script>
+  <script src="photo-matcher.js?v=20270101_1"></script>
+  <script src="booking-parser.js?v=20270101_1"></script>
+  <script src="export-manager.js?v=20270101_1"></script>
+  <script src="trasa.js?v=20270101_1"></script>
+  <script src="os-czasu.js?v=20270101_1"></script>
+  <script src="kraje.js?v=20270101_1"></script>
+  <script src="dzien.js?v=20270101_1"></script>
+  <script src="app.js?v=20270101_1"></script>
   <script src="nowe.js"></script>
-  <script src="dodatki.js?v=20261231_1"></script>
+  <script src="dodatki.js?v=20270101_1"></script>
 
   <!-- Mobile Segmented Control & Lightbox Enhanced Interactivity -->
   <script>

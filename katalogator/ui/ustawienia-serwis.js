@@ -4,7 +4,7 @@
 async function rysujKontrole(od_razu) {
   const t = $("ust-dziala");
   if (!od_razu && t.dataset.jest) return;
-  t.dataset.jest = 1; t.replaceChildren(el("div", {className: "info", textContent: "Sprawdzam dyski, telefon, kopię i miejsce…"}));
+  t.dataset.jest = 1; rysujSamokontrole(); t.replaceChildren(el("div", {className: "info", textContent: "Sprawdzam dyski, telefon, kopię i miejsce…"}));
   try {
     const k = (await api("/api/diagnostyka")).kontrole, zle = k.filter(x => x.stan !== "ok").length;
     t.replaceChildren(sekcja(zle ? `Do sprawdzenia: ${zle}` : "Wszystko działa", ...k.sort((a, b) => ["blad", "uwaga", "ok"].indexOf(a.stan) - ["blad", "uwaga", "ok"].indexOf(b.stan)).map(x =>
@@ -12,6 +12,34 @@ async function rysujKontrole(od_razu) {
       wiersz(przyc("Sprawdź ponownie", () => rysujKontrole(true)))));
   } catch (e) { t.replaceChildren(el("div", {className: "zle", textContent: e.message})); }
 }
+
+// 🩺 samokontrola: po aktualizacji sama, tutaj na żądanie; przy problemie propozycja powrotu do poprzedniej wersji
+const ZNAK_STANU = {ok: "Działa", uwaga: "Uwaga", blad: "Problem"};
+async function rysujSamokontrole(teraz) {
+  const t = $("ust-samokontrola"); if (!t) return;
+  let k = null;
+  if (teraz) t.replaceChildren(el("div", {className: "info", textContent: "Sprawdzam zdjęcia, osoby, wyprawy i mapy…"}));
+  try { k = teraz ? await api("/api/kontrola", {}) : await api("/api/kontrola"); } catch (e) { t.replaceChildren(el("div", {className: "zle", textContent: e.message})); return; }
+  t.replaceChildren(sekcja("🩺 Samokontrola po aktualizacji",
+    el("div", {className: "info", textContent: k.czas ? `Wersja ${k.wersja}, sprawdzona ${dataCzas(k.czas)}.` : "Po każdej aktualizacji program sam sprawdza, czy zdjęcia, osoby, wyprawy i mapy się wczytują."}),
+    ...(k.punkty || []).map(x => el("div", {className: "kontrola k-" + x.stan}, el("i", {title: ZNAK_STANU[x.stan]}), el("span", {}, el("b", {textContent: x.nazwa}), " · " + x.opis))),
+    wiersz(przyc("Sprawdź teraz", () => rysujSamokontrole(true)), k.powrot && stan.windows && przyc(`Wróć do wersji ${k.powrot}`, () => wrocDoWersji(k.powrot)))));
+}
+async function wrocDoWersji(w) {
+  if (zajety()) return toast("Poczekaj, aż skończy się bieżące zadanie.");
+  if (!await oknoTak(`Wrócić do wersji ${w}?\n\nProgram pobierze poprzedni instalator i zamknie się. Zdjęcia, osoby, wyprawy i ustawienia zostają.`, {ok: "Wróć do " + w})) return;
+  try { await api("/api/aktualizacja/poprzednia", {}); toast("Pobieram poprzednią wersję. Postęp na pasku u góry."); } catch (e) { toast(e.message); }
+}
+// zaraz po aktualizacji: gdy coś się nie wczytuje, baner mówi co i pozwala wrócić
+if (!document.body.classList.contains("zdalnie")) setTimeout(async () => {
+  try {
+    const k = await api("/api/kontrola"), klucz = "kat_kontrola_" + k.wersja;
+    if (k.poziom !== "blad" || !k.po_aktualizacji || lsCzytaj(klucz, "") === String(k.czas)) return;
+    const b = el("div", {id: "baner-kontrola", className: "baner", role: "alert"}, el("span", {textContent: `Po aktualizacji do ${k.wersja} coś nie działa. ` + k.punkty.filter(x => x.stan === "blad").map(x => `${x.nazwa}: ${x.opis}`).join(" ")}),
+      ...(k.powrot && stan.windows ? [przyc(`Wróć do ${k.powrot}`, () => wrocDoWersji(k.powrot), "glowny")] : []), przyc("Zamknij", () => { lsZapisz(klucz, String(k.czas)); b.remove(); }));
+    $("baner-akt").before(b);
+  } catch (e) { /* kontrola jest dodatkiem */ }
+}, 75000);
 
 // szukanie: sekcja zostaje, gdy pasuje jej tekst albo nagłówek grupy
 const bezZnakow = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/gi, "l").toLowerCase();

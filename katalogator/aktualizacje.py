@@ -43,6 +43,10 @@ def wlaczone(katalog: Path) -> bool:
     return _ustawienia(katalog).get("sprawdzaj_aktualizacje", True)
 
 
+def adres_instalatora(wersja: str) -> str:
+    return f"https://github.com/{REPO}/releases/download/v{wersja}/Katalogator-Setup-{wersja}.exe"
+
+
 def _pobierz_info(timeout: float = 6) -> dict:
     req = urllib.request.Request(API, headers={"Accept": "application/vnd.github+json",
                                                "User-Agent": f"Katalogator/{__version__}"})
@@ -75,6 +79,8 @@ def sprawdz(katalog: Path, wymus: bool = False, pobierz=None) -> dict:
     tag = info.get("tag_name") or ""
     wynik["najnowsza"] = tag.lstrip("v")
     wynik["nowa"] = wersja_krotka(tag) > wersja_krotka(__version__)
+    if wynik["nowa"] and not wymus and wynik["najnowsza"] == _ustawienia(katalog).get("pomin_wersje"):
+        wynik["nowa"] = False           # z tej wersji użytkownik wrócił do poprzedniej
     wynik["url_strony"] = info.get("html_url") or wynik["url_strony"]
     wynik["opis"] = (info.get("body") or "")[:1500]
     for a in info.get("assets") or []:

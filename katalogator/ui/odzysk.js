@@ -365,6 +365,5 @@ $("odz-skad").addEventListener("change", odzOdswiez);
 $("odz-typ").addEventListener("click", odzOdswiez);
 document.querySelectorAll('input[name="odz-tryb"]').forEach(r => r.addEventListener("change", odzOdswiez));
 $("odzysk-btn").onclick = otworzOdzysk;
-$("m-odzysk").onclick = otworzOdzysk;
 $("odz-zamknij").onclick = () => { $("okno-odzysk").hidden = true; clearTimeout(odz.zegar); };
 $("okno-odzysk").addEventListener("click", e => { if (e.target.id === "okno-odzysk") $("odz-zamknij").click(); });

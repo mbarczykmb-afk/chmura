@@ -9,7 +9,12 @@ const OPIS_TRYBU = {
 let trybGalerii = false;  // Przeglądarka otwarta nad bieżącym trybem
 let trybUst = false;      // zakładka Ustawienia otwarta nad bieżącym trybem
 let trybPodroze = false;  // zakładka Podróże otwarta nad bieżącym trybem
+let trybDzis = false;      // ekran „Dziś” otwarty nad bieżącym trybem
 let trybWyspa = "";        // „madera” / „majorka” — zakładka wyspy otwarta nad bieżącym trybem
+function zamknijDzis() {
+  if ($("strona-dzis").hidden) return;
+  $("strona-dzis").hidden = true; trybDzis = false; oznaczTryby();
+}
 function zamknijWyspe() {
   if ($("wyspa-nakladka").hidden) return;
   $("wyspa-nakladka").hidden = true; trybWyspa = ""; oznaczTryby();
@@ -25,9 +30,10 @@ function zamknijUstawienia() {  // tu, nie w ustawienia.js — przełącznik dzi
 
 function oznaczTryby() {
   const t = sprzatanie() ? "sprzatanie" : "porzadkowanie";
-  document.querySelectorAll(".tryby button").forEach(b => {
-    const akt = trybUst ? b.dataset.tryb === "ustawienia" : trybWyspa ? b.dataset.tryb === trybWyspa : trybPodroze ? b.dataset.tryb === "podroze"
-      : trybGalerii ? b.dataset.tryb === "przegladarka" : b.dataset.tryb === t;
+  const teraz = trybUst ? "ustawienia" : trybWyspa || (trybPodroze ? "podroze" : trybDzis ? "dzis" : trybGalerii ? "przegladarka" : t);
+  document.body.dataset.czesc = teraz;
+  document.querySelectorAll("[data-tryb]").forEach(b => {
+    const akt = b.dataset.tryb === teraz;
     b.classList.toggle("akt", akt); b.setAttribute("aria-selected", String(akt));
   });
 }
@@ -37,10 +43,11 @@ document.querySelectorAll(".tryby button").forEach(b => {
     const t = b.dataset.tryb;
     if (t === "madera" || t === "majorka") { otworzWyspe(t); return; }
     zamknijWyspe();
+    if (t === "dzis") { otworzDzis(); return; }
     if (t === "ustawienia") { otworzUstawienia(); return; }
     if (t === "podroze") { otworzPodroze(); return; }
     zamknijUstawienia();
-    zamknijPodroze();
+    zamknijPodroze(); zamknijDzis();
     if (t === "przegladarka") { otworzGalerie("przegladarka"); trybGalerii = true; oznaczTryby(); return; }
     if (!$("galeria-nakladka").hidden) { zamknijGalerie(); trybGalerii = false; }
     if ((t === "sprzatanie") === sprzatanie()) { oznaczTryby(); return; }

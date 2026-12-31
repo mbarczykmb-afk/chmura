@@ -15,7 +15,7 @@ function el(tag, wlasc = {}, ...dzieci) {
   return e;
 }
 const sekcja = (tytul, ...tresc) => el("section", {}, el("h3", {textContent: tytul}), ...tresc);
-const wiersz = (...tresc) => el("div", {className: "wiersz"}, ...tresc);
+const wiersz = (...tresc) => el("div", {className: "wiersz"}, ...tresc.filter(Boolean));
 const pole = (tekst, zaznaczone, zmiana, tytul = "") => {
   const c = el("input", {type: "checkbox", checked: !!zaznaczone});
   c.onchange = async () => { try { await zmiana(c.checked); } catch (e) { c.checked = !c.checked; toast(e.message); } };
@@ -26,7 +26,7 @@ const przyc = (tekst, akcja, klasa = "", tytul = "") => el("button", {textConten
 async function otworzUstawienia(czesc) {
   $("pomoc-menu").hidden = true;
   if (!$("galeria-nakladka").hidden) { zamknijGalerie(); trybGalerii = false; }
-  zamknijPodroze(); zamknijWyspe();
+  zamknijPodroze(); zamknijWyspe(); zamknijDzis();
   $("strona-ust").hidden = false; trybUst = true; oznaczTryby();
   scrollTo(0, 0);   // telefon: przewinięta strona zostawiałaby nad ustawieniami kroki i zakładki
   await rysujStroneUstawien();
@@ -58,12 +58,13 @@ async function rysujUstawienia() {
 
   // 🏠 co otwiera się po uruchomieniu
   const segS = el("span", {className: "seg"});
-  for (const [m, n] of [["przegladarka", "🔭 Przeglądarka"], ["wybor", "Ekran wyboru"], ...(d.zdalna ? [["zdalna", "🌍 Biblioteka w domu"]] : [])]) {
+  for (const [m, n] of [["dzis", "Dziś"], ["przegladarka", "Przeglądarka"], ["wybor", "Ekran wyboru"], ...(d.zdalna ? [["zdalna", "🌍 Biblioteka w domu"]] : [])]) {
     segS.append(przyc(n, () => { try { localStorage.setItem("kat_start", m); } catch (e) { /* bez pamięci */ } rysujUstawienia(); },
                       trybStartu() === m ? "akt" : ""));
   }
   t.append(sekcja("🏠 Po uruchomieniu", wiersz(el("span", {className: "info", textContent: "Co pokazać zaraz po starcie programu"}), segS)));
 
+  t.append(sekcjaMenu());
   t.append(sekcja("🧒 Tryb prosty", pole("Pokazuj tylko najważniejsze: Przeglądarka, Sprzątanie, Podróże i wyspy. Porządkowanie, projekty i dostęp z internetu są schowane, nic się nie kasuje",
     document.documentElement.hasAttribute("data-prosty"), async v => ustawProsty(v))));
 
@@ -109,7 +110,7 @@ async function rysujUstawienia() {
 }
 
 async function sekcjaKopii(k) {
-  const trwa = stan.biezace && ["kopia", "sprawdzanie"].includes(stan.biezace.nazwa);
+  const trwa = stan.biezace && ["kopia", "sprawdzanie", "proba"].includes(stan.biezace.nazwa);
   const s = sekcja("💾 Kopia zapasowa i sprawdzanie plików");
   s.id = "ust-kopia";
   s.append(kartaKopii());
@@ -138,6 +139,11 @@ async function sekcjaKopii(k) {
           "Czyta każdy plik i porównuje z zapisaną sumą — wykrywa uszkodzenia dysku i pliki, które zniknęły. Można przerwać i dokończyć później.")));
   s.append(pole("Sprawdzaj bibliotekę samoczynnie raz w tygodniu (w tle, gdy program nic nie robi)", k.sprawdzaj_auto,
                 v => api("/api/kopia/ustaw", {sprawdzaj_auto: v})));
+  const pr = k.proba;
+  s.append(wiersz(el("span", {className: "info", textContent: "Próba odtworzenia: " + (pr ? `${dataCzas(pr.czas)} — ${pr.dobre} z ${pr.sprawdzone} losowych plików zgadza się z oryginałami` : "jeszcze nie było")}),
+    przyc("🧪 Wypróbuj kopię", () => startKopii("/api/kopia/proba"), "", "Odtwarza losowe pliki z kopii do folderu tymczasowego i porównuje je z oryginałami. Niczego nie zmienia.")));
+  if (pr && pr.liczba_zlych) s.append(el("ul", {className: "zle"}, ...pr.zle.map(x => el("li", {textContent: `${x.plik}: ${x.opis}`}))));
+  s.append(pole("Wypróbuj kopię samoczynnie raz w miesiącu", k.proba_auto, v => api("/api/kopia/ustaw", {proba_auto: v})));
   if (trwa) s.append(el("div", {className: "info", textContent: `⏳ ${stan.biezace.tytul} trwa — postęp na pasku u góry okna.`}));
   if (k.problemy) {
     s.append(el("div", {className: "zle", innerHTML: `<b>⚠ Problemy: ${k.problemy}</b>`}));
@@ -171,13 +177,14 @@ function kartaKopii() {
 async function odswiezKopie() {
   try { kopiaStan = await api("/api/kopia/stan"); } catch (e) { return; }
   const z = $("kopia-znak"); z.hidden = false; z.className = "kopia-znak " + kopiaStan.poziom;
+  const w = $("wiecej-znak"); w.hidden = kopiaStan.poziom === "ok"; w.className = z.className;
   $("kopia-btn").title = kopiaStan.tytul + ". " + kopiaStan.punkty.map(p => p.tekst).join(" ");
   $("kopia-btn").setAttribute("aria-label", "Kopia: " + kopiaStan.tytul);
 }
 $("kopia-btn").onclick = async () => { await otworzUstawienia(); const s = $("ust-kopia"); if (s) s.scrollIntoView({block: "start"}); };
 if (!document.body.classList.contains("zdalnie")) { setTimeout(odswiezKopie, 4000); setInterval(odswiezKopie, 30 * 60000); }   // stan kopii widać tylko na komputerze
 async function startKopii(sciezka) {
-  try { await api(sciezka, {}); toast(sciezka.endsWith("start") ? "💾 Kopia ruszyła — postęp na pasku u góry." : "🔍 Sprawdzanie ruszyło — postęp na pasku u góry."); }
+  try { await api(sciezka, {}); toast({start: "💾 Kopia ruszyła", sprawdz: "🔍 Sprawdzanie ruszyło", proba: "🧪 Próba ruszyła"}[sciezka.split("/").pop()] + " — postęp na pasku u góry."); }
   catch (e) { toast(e.message); }
   rysujUstawienia();
 }
@@ -186,11 +193,9 @@ async function problem(x, akcja) {
   catch (e) { toast(e.message); }
   rysujUstawienia();
 }
-$("ust-btn").onclick = () => otworzUstawienia();
-$("m-ustawienia").onclick = () => otworzUstawienia();
 // koniec kopii / sprawdzania przy otwartym oknie — odśwież sekcję
 naStan.push(() => {
-  const trwa = !!(stan.biezace && ["kopia", "sprawdzanie"].includes(stan.biezace.nazwa));
+  const trwa = !!(stan.biezace && ["kopia", "sprawdzanie", "proba"].includes(stan.biezace.nazwa));
   if (ust.trwalo && !trwa) { if (ustOtwarte()) rysujUstawienia(); else odswiezKopie(); }
   ust.trwalo = trwa;
 });
@@ -385,6 +390,27 @@ async function rysujUstPrzeg() {
     poleLs("Panel ℹ Właściwości w podglądzie zdjęcia", "kat_wl", "0"),
     poleLs("Tryb edycji (obrót i edycja na miniaturach)", "kat_edycja", "0"));
   t.append(dy, od, wy, await sekcjaTwarzy());
+  if (TOKEN) t.append(await sekcjaOpisow());
+}
+
+// 🏷 opisy .xmp obok zdjęć: imiona, oceny, tagi i miejsca dla innych programów
+async function sekcjaOpisow() {
+  const s = sekcja("Opisy dla innych programów"); s.id = "ust-opisy";
+  const zrob = d => async () => { try { await api("/api/opisy", d); } catch (e) { toast(e.message); } rysuj(); };
+  const liczba = (n, a, b, c) => `${n.toLocaleString("pl-PL")} ${n === 1 ? a : n % 10 > 1 && n % 10 < 5 && (n % 100 < 12 || n % 100 > 14) ? b : c}`;
+  const rysuj = async () => {
+    let d; try { d = await api("/api/opisy"); } catch (e) { return; }
+    const o = d.ostatnio, st = d.stan;
+    s.replaceChildren(s.firstChild, el("p", {className: "info", textContent: "Zapisuje imiona osób, gwiazdki, tagi i miejsca w małych plikach .xmp obok zdjęć. Czytają je digiKam, darktable i inne programy, więc podpisy zostaną z Tobą także bez Katalogatora. Samych zdjęć nie zmienia, plików .xmp z innych programów nie rusza."}),
+      pole("Dopisuj sam, raz dziennie, gdy coś się zmieni", d.auto, v => zrob({auto: v})()),
+      pole("Także zdjęcia, o których wiadomo tylko, gdzie były zrobione (dużo więcej plików)", d.miejsca, v => zrob({miejsca: v})()),
+      st.trwa ? wiersz(el("span", {className: "info", textContent: st.wszystkie ? `Zapisuję ${st.zrobione.toLocaleString("pl-PL")} z ${st.wszystkie.toLocaleString("pl-PL")}` : "Zbieram opisy…"}), przyc("Przerwij", zrob({akcja: "przerwij"})))
+        : wiersz(przyc("Zapisz opisy", zrob({akcja: "start"}), "glowny-maly"), o && !o.usuwanie ? przyc("Usuń zapisane opisy", () => oknoTak("Usunąć pliki z opisami, które zapisał Katalogator?\n\nZdjęcia, imiona i oceny w programie zostają.", {ok: "Usuń opisy"}).then(t => t && zrob({akcja: "usun"})())) : null),
+      ...(st.blad ? [el("div", {className: "zle", textContent: st.blad})] : []),
+      ...(o && !st.trwa ? [el("div", {className: "info", textContent: `${dataCzas(o.czas)}: ` + (o.usuwanie ? `usunięto ${liczba(o.usuniety, "plik", "pliki", "plików")}.` : `opisy ma ${liczba(o.razem - (o.obcy || 0) - (o.blad || 0), "zdjęcie", "zdjęcia", "zdjęć")}, teraz zapisano ${o.zapisany}.` + (o.obcy ? ` Pominięte, bo mają .xmp z innego programu: ${o.obcy}.` : "") + (o.blad ? ` Nie udało się zapisać: ${o.blad}.` : ""))})] : []));
+    if (st.trwa && ustOtwarte()) setTimeout(rysuj, 1000);
+  };
+  await rysuj(); return s;
 }
 
 // 👤 silnik rozpoznawania twarzy (widok Osoby)

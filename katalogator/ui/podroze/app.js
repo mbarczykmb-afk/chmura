@@ -2479,6 +2479,7 @@ function renderTripDetail(trip) {
     });
   });
 
+  window.pokazDziennik?.();
   setupMapDayFilter(trip, allMapPoints);
   generateMarkdownForTrip(trip);
 
@@ -4025,7 +4026,7 @@ function loadPreparsedTrips(tripsArray) {
   });
 
   const ostatnia = [...detectedTrips].sort((a, b) => b.startDate - a.startDate)[0], podtytul = document.getElementById('stan-podrozy');
-  if (ostatnia && podtytul) podtytul.textContent = `Ostatnia: ${ostatnia.title}`;
+  if (ostatnia && podtytul && !podtytul.dataset.zProgramu) podtytul.textContent = `Ostatnia: ${ostatnia.title}`;
 
   attachPreloadedSampleData();
   updateGlobalStats();
@@ -4040,6 +4041,7 @@ function loadPreparsedTrips(tripsArray) {
       renderCatalogMap();
     }
   }, 250);
+  if (window.W_OKNIE_PROGRAMU) window.parent.postMessage({typ: 'podroze-gotowe'}, location.origin);
 }
 
 // Load Demo Dataset

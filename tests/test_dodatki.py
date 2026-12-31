@@ -175,7 +175,8 @@ def test_telefon_znika_w_polowie_i_wraca(tmp_path, monkeypatch):
     import urllib.request
 
     from katalogator import aplikacja, pilot
-    monkeypatch.setattr(galeria, "CZAS_ODBIORU", 1)
+    from katalogator import galeria_serwer
+    monkeypatch.setattr(galeria_serwer, "CZAS_ODBIORU", 1)
     k = tmp_path / "bib"
     k.mkdir()
     srv, url, stan = aplikacja.uruchom_serwer(tmp_path / "dane")

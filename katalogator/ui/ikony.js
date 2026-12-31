@@ -3,6 +3,9 @@
 "use strict";
 
 const IKONY_LINII = {
+  dzis: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+  motyw: '<circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18z"/>',
+  dziennik: '<path d="M4 19.5V5a2 2 0 0 1 2-2h13a1 1 0 0 1 1 1v16"/><path d="M6 17h14v4H6a2 2 0 0 1 0-4z"/><path d="M8 7h8M8 11h5"/>',
   porzadek: '<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/><path d="M8 10v4"/><path d="M12 10v2"/><path d="M16 10v6"/>',
   sprzatanie: '<path d="m11 10 3 3"/><path d="M6.5 21A3.5 3.5 0 1 0 3 17.5a2.62 2.62 0 0 1-.708 1.792A1 1 0 0 0 3 21z"/><path d="M9.969 17.031 21.378 5.624a1 1 0 0 0-3.002-3.002L6.967 14.031"/>' +
               '<path class="akcent" d="M5 3v4M3 5h4"/>',
@@ -98,6 +101,7 @@ const IKONY_LINII = {
     i.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${k}</svg>`; i.dataset.ok = "1";
   });
   window.wstawIkony = wstaw;
+  window.ikonaLinii = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${IKONY_LINII[k] || ""}</svg>`;
 
   // Emoji na początku napisu przycisku („📅 Data”) → ikona liniowa z tego samego zestawu. Emoji wyglądają inaczej
   // w każdym systemie i nie dają się pokolorować motywem; strzałki i znaki typu ✕ ‹ › ↺ zostają (to zwykłe znaki pisma).

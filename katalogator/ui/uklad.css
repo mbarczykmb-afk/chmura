@@ -16,7 +16,7 @@
   #bok::after{display:none}
   #bok h1{padding:2px 8px 14px;font-size:17px}#bok h1 img{width:28px;height:28px;filter:none}
   #bok h1 .logo-tekst{display:inline!important;background:none;color:var(--fg)}
-  #bok .wersja,#bok .odstep,#bok #odzysk-btn,#bok #ust-btn{display:none!important}      /* Odzyskaj jest w Pomocy, wersja w „O programie” */
+  #bok .wersja,#bok .odstep{display:none!important}      /* wersja w „O programie” */
   #bok .tryby{display:flex;flex-direction:column;flex:1 0 auto;gap:2px;margin:0;padding:0;border:0;background:none;border-radius:0}
   #bok .tr-kreska{display:block;height:1px;margin:10px 12px;background:var(--lin)}
   #bok .tryby button,#bok>button:not(#nagl-schowaj):not(#motyw-btn):not(#zamknij),#bok #pomoc-btn{display:flex;align-items:center;justify-content:flex-start;gap:12px;width:100%;max-width:none;min-height:42px;padding:0 12px!important;
@@ -156,3 +156,59 @@ body.w-programie #pasek>#zamknij{display:none}          /* wychodzi się menu z 
 .kk-znak{flex:none;min-width:84px;font-weight:650;color:#15803d}.kk-znak.uwaga{color:#b45309}.kk-znak.blad{color:var(--blad,#dc2626)}
 :root[data-theme=dark] .kk-znak.ok{color:#4ade80}:root[data-theme=dark] .kk-znak.uwaga{color:#fbbf24}:root[data-theme=dark] .kk-znak.blad{color:#f87171}
 @media (max-width:600px){.karta-kopii li{flex-direction:column;gap:0}}
+
+/* ── Dziś (1.78): data, jedno pole, taśma wspomnień i krótka lista spraw ─────────────────────────────────── */
+#strona-dzis{position:fixed;inset:0;top:var(--nag,0px);z-index:1500;background:var(--bg);overflow-y:auto;overscroll-behavior:contain}
+#strona-dzis[hidden]{display:none}
+.dz{max-width:1080px;margin:0 auto;padding:44px 32px 72px;display:grid;gap:34px;grid-template-columns:minmax(0,1fr)}
+.dz h2{margin:0;font-size:clamp(30px,4.4vw,46px);font-weight:650;font-stretch:84%;letter-spacing:-.015em;line-height:1.05}
+.dz h3{margin:0 0 6px;font-size:17px;font-weight:650}
+.dz section{margin:0;padding:0;border:0;background:none;box-shadow:none;border-radius:0}
+.dz section:empty{display:none}
+.dz-tasma{display:flex;gap:26px;overflow-x:auto;padding:4px 4px 10px;margin:-4px;scrollbar-width:thin;scroll-snap-type:x proximity}
+.dz-tasma figure{margin:0;flex:none;scroll-snap-align:start}
+.dz-tasma figure>div{display:flex;gap:6px}
+.dz-tasma button{padding:0;border:0;background:var(--pod);border-radius:6px;overflow:hidden;height:210px;min-width:120px;position:relative;cursor:pointer;display:block}
+.dz-tasma img{height:100%;width:auto;max-width:420px;display:block;object-fit:cover}
+.dz-tasma button:hover img{filter:brightness(1.07)}
+.dz-film{position:absolute;left:10px;bottom:8px;color:#fff;font-style:normal;text-shadow:0 1px 4px #000}
+.dz-tasma figcaption{padding-top:9px;color:var(--mut);font-size:14px}
+.dz-tasma figcaption b{color:var(--fg);font-size:21px;font-stretch:84%;font-weight:650;margin-right:4px}
+.dz-link{border:0;background:none;padding:4px 0;color:var(--akc);font-weight:600;font-size:14.5px;cursor:pointer}
+.dz-link:hover{text-decoration:underline}:root[data-theme=dark] .dz-link{color:#c9bdff}
+.dz-pusto,.dz-ok{margin:0;color:var(--mut);font-size:15px}.dz-ok b{color:var(--fg)}
+#dz-sprawy ul{list-style:none;margin:0;padding:0}
+#dz-sprawy li{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:16px;align-items:center;padding:15px 2px;border-top:1px solid var(--lin)}
+#dz-sprawy li:first-child{border-top:0}
+#dz-sprawy li div{display:grid;gap:2px}#dz-sprawy li b{font-size:15.5px;font-weight:600}#dz-sprawy li span{color:var(--mut);font-size:14px}
+#dz-sprawy .kopia-znak.info{background:none;box-shadow:inset 0 0 0 2px var(--mut)}
+#dz-sprawy li button{height:40px;min-width:150px;padding:0 18px;border-radius:10px;border:1px solid var(--lin);background:var(--panel);color:var(--fg);font-weight:600;font-size:14px;cursor:pointer}
+#dz-sprawy li button:hover{border-color:var(--mut)}
+#dz-sprawy li button.dz-glowny{background:var(--akc);border-color:var(--akc);color:#fff}
+/* jedno pole do wszystkiego */
+.pole-w{position:relative}
+.pole-w>.ikl{position:absolute;left:18px;top:17px;width:20px;height:20px;color:var(--mut);pointer-events:none}.pole-w>.ikl svg{filter:none!important}
+.pole-w input{width:100%;height:54px;padding:0 18px 0 50px;border:1px solid var(--lin);border-radius:14px;background:var(--panel);color:var(--fg);font-size:17px}
+.pole-w input:focus{outline:2px solid var(--akc);outline-offset:-1px}
+.pole-lista{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:5;background:var(--panel);border:1px solid var(--lin);border-radius:14px;padding:6px;box-shadow:0 18px 48px rgba(0,0,0,.22)}
+.pole-lista[hidden]{display:none}
+.pole-lista button{display:flex;align-items:center;gap:13px;width:100%;min-height:46px;padding:0 12px;border:0;border-radius:9px;background:none;color:var(--fg);text-align:left;font-size:15px;cursor:pointer}
+.pole-lista button[aria-selected=true]{background:var(--akc-miekki)}
+.pole-lista .ikl{width:20px;height:20px;color:var(--mut)!important;flex:none}.pole-lista .ikl svg{filter:none!important}
+.pole-lista img{width:28px;height:28px;border-radius:50%;object-fit:cover;margin:0 -4px}
+.pole-lista b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pole-lista span{margin-left:auto;color:var(--mut);font-size:13px;white-space:nowrap}
+#okno-polecen{width:min(680px,94vw);margin-top:14vh;padding:0;border:0;background:none;overflow:visible}#okno-polecen::backdrop{background:rgba(10,8,20,.45)}
+#okno-polecen .pole-w input{box-shadow:0 18px 48px rgba(0,0,0,.3)}
+/* „Więcej” z boku i zakładki schowane przez użytkownika */
+#bok .tryby button.schowany{display:none!important}
+body:not([data-czesc=porzadkowanie]):not([data-czesc=sprzatanie]) #bok #projekt-btn,body:not([data-czesc=porzadkowanie]) #bok #biblioteka-btn:not(.akt){display:none!important}
+#pomoc-menu hr{border:0;border-top:1px solid var(--lin);margin:6px 8px}
+#pomoc-menu button{display:flex!important;align-items:center;gap:12px;min-height:40px;width:100%;border:0;border-radius:9px;background:none;color:var(--fg);text-align:left;font-size:14px;font-weight:500;padding:0 12px}
+#pomoc-menu button:hover{background:var(--pod)}#pomoc-menu button .ikl{width:18px;height:18px;color:var(--mut)!important}
+#pomoc-menu kbd,#pomoc-menu .kopia-znak{margin-left:auto;position:static!important;box-shadow:none!important}#pomoc-menu{min-width:240px;max-height:calc(100vh - 28px);overflow-y:auto}
+#pomoc-btn{position:relative}
+@media (min-width:761px){#bok .wiecej-w{width:100%}#strona-dzis{left:var(--bok,216px)}#bok #pomoc-btn .kopia-znak{margin-left:auto}.nagl-schowany #bok #pomoc-btn .kopia-znak{position:absolute;top:9px;right:22px;width:7px;height:7px}}
+@media (max-width:760px){#pomoc-btn .kopia-znak{position:absolute;top:4px;right:4px}.wiecej-w{position:relative}}
+.menu-wybor{display:flex!important;align-items:center;gap:10px;min-height:36px}.menu-wybor small{margin-left:auto;color:var(--mut);font-variant-numeric:tabular-nums}
+@media (max-width:600px){.dz{padding:22px 16px 60px;gap:26px}.dz-tasma button{height:160px}.pole-lista span{display:none}
+  #dz-sprawy li{grid-template-columns:10px minmax(0,1fr);align-items:start}#dz-sprawy li>i{margin-top:6px}#dz-sprawy li button{grid-column:2;justify-self:start;min-height:44px}}

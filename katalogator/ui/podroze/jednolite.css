@@ -1,0 +1,43 @@
+/* Jeden wygląd z resztą programu (1.78): te same przyciski, ikony i odstępy co w Przeglądarce. Ładowane na końcu.
+   Zasada: przycisk ma obwódkę i kolor tekstu, akcentem świeci tylko jedna główna czynność; napisy zwykłą wielkością liter. */
+header.sticky,header.sticky>div{background:var(--kat-menu,var(--kat-panel))!important}
+header.sticky{border-bottom:1px solid var(--kat-menu-lin,var(--kat-lin))!important;box-shadow:none!important;backdrop-filter:none!important}
+header.sticky::after{display:none}
+#header-brand>div:first-child,#header-trips-count-badge{display:none!important}
+#header-brand h1{font-size:19px;font-weight:650;letter-spacing:-.01em}#header-brand p{font-size:13px;color:var(--kat-mut)!important}#header-brand{margin:0}
+#header-brand>div{margin-left:0!important}
+#btn-nowe{height:38px;border-radius:10px!important;font-size:14px;font-weight:600;padding:0 14px;box-shadow:none!important;background-image:none!important}
+#btn-wiecej{display:grid;place-items:center;width:40px;height:38px;border:1px solid var(--kat-lin);border-radius:10px;background:var(--kat-panel);color:var(--kat-fg)}
+#btn-wiecej:hover{border-color:var(--kat-mut)}#btn-wiecej .ikl,.np-poz .ikl,.wyp-guzik .ikl{width:18px;height:18px;flex:none;display:inline-flex}.ikl svg{filter:none!important}
+.np-poz{align-items:center;gap:12px}.np-poz .ikl{color:var(--kat-mut)}.np-poz .np-ik .ikl{width:18px;height:18px}.np-poz b{font-weight:600;font-size:14px}.np-poz small{font-size:12px}
+/* przyciski czynności */
+.wyp-guzik{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 14px;border:1px solid var(--kat-lin);border-radius:10px;background:var(--kat-panel);color:var(--kat-fg);font-size:14px;font-weight:550;white-space:nowrap}
+.wyp-guzik:hover{border-color:var(--kat-mut)}.wyp-guzik:focus-visible,#btn-wiecej:focus-visible{outline:2px solid var(--kat-akc);outline-offset:2px}
+.wyp-guzik .ikl{color:var(--kat-mut)}
+.wyp-wiecej-lista{left:0;right:auto;width:250px;bottom:auto}.wyp-wiecej-lista .wyp-guzik{width:100%;border-color:transparent;background:none;height:40px;padding:0 11px;gap:12px;font-weight:500}
+.wyp-wiecej-lista .wyp-guzik:hover{background:var(--kat-lin)}.wyp-wiecej-lista .zly{color:#dc2626}.wyp-wiecej-lista .zly .ikl{color:inherit}
+[data-katalogator-motyw=dark] .wyp-wiecej-lista .zly{color:#f87171}
+/* góra strony wyprawy: wróć i zdjęcia; rezerwacje i zapisywanie do plików są pod „Więcej” */
+#btn-open-booking-parser,#btn-export-dropdown{display:none!important}
+#btn-back-to-catalog,#btn-open-photo-matcher{height:38px;border:1px solid var(--kat-lin)!important;border-radius:10px!important;background:var(--kat-panel)!important;color:var(--kat-fg)!important;box-shadow:none!important;font-weight:550!important;font-size:14px!important;padding:0 14px!important}
+#btn-back-to-catalog:hover,#btn-open-photo-matcher:hover{border-color:var(--kat-mut)!important}
+#badge-photo-count{background:color-mix(in srgb,var(--kat-fg) 10%,transparent)!important;color:var(--kat-fg)!important;font-weight:600!important;font-size:12.5px!important}
+#dod-porownaj{height:38px;border:1px solid var(--kat-lin)!important;border-radius:10px!important;background:var(--kat-panel)!important;font-size:14px!important;font-weight:550!important;padding:0 14px!important}
+/* liczby na liście wypraw: jedna linijka zamiast pięciu ramek z emoji */
+#global-stats-bar{display:flex!important;flex-wrap:wrap;gap:6px 34px;padding:4px 2px!important;border:0!important;background:none!important;box-shadow:none!important}
+#global-stats-bar>div{display:flex!important;flex-direction:row;align-items:baseline;gap:7px;padding:0!important;border:0!important;background:none!important;box-shadow:none!important}
+#global-stats-bar>div>div:first-child:not(:only-child){display:none!important}
+#global-stats-bar>div>div:last-child{display:flex;flex-direction:row-reverse;align-items:baseline;gap:7px}
+#global-stats-bar p,#global-stats-bar span,#global-stats-bar div{text-transform:none!important;letter-spacing:0!important;font-size:15px!important;font-weight:400!important;color:var(--kat-mut)!important;margin:0!important}
+#global-stats-bar [id]{font-size:19px!important;font-weight:650!important;color:var(--kat-fg)!important}
+dialog button.bg-slate-800{height:38px;padding:0 14px;border:1px solid var(--kat-lin);border-radius:10px;background:var(--kat-panel);color:var(--kat-fg);font-size:14px;font-weight:550}
+dialog button.bg-slate-800:hover{border-color:var(--kat-mut)}
+.np-przyc{height:34px;border-radius:10px;background:var(--kat-panel);color:var(--kat-fg);font-size:13.5px;font-weight:550}.np-przyc:hover{background:var(--kat-panel);color:var(--kat-fg);border-color:var(--kat-mut)}
+/* dziennik wyprawy: tekst do czytania, nie formularz */
+.dziennik-tekst{max-width:66ch;font-size:15.5px;line-height:1.6;color:var(--kat-fg);margin:10px 0 0}
+.dz-karta>.dziennik-tekst{margin:2px 0 14px}
+.dziennik-okno textarea{display:block;width:100%;border:1px solid transparent;border-radius:10px;padding:8px 10px;margin:0 -10px;background:none;color:var(--kat-fg);font:inherit;font-size:15.5px;line-height:1.6;resize:none;overflow:hidden}
+.dziennik-okno textarea:hover:not([readonly]){border-color:var(--kat-lin)}.dziennik-okno textarea:focus{border-color:var(--kat-akc);outline:0}
+.dziennik-okno h3{font-size:16px;font-weight:650;margin:18px 0 0}.dziennik-info{color:var(--kat-mut);font-size:14px;margin-bottom:10px;max-width:66ch}
+.dziennik-dol{display:flex;gap:8px;flex-wrap:wrap;position:sticky;bottom:-20px;background:var(--kat-panel);padding:14px 0 16px;margin-top:10px}
+.wyp-guzik.glowny{background:var(--kat-akc);border-color:var(--kat-akc);color:#fff}

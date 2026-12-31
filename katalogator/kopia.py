@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import hashlib
 import os
+import random
 import shutil
 import sqlite3
+import tempfile
 import time
 from pathlib import Path
 
@@ -200,6 +202,14 @@ def ocena(info: dict, b: dict | None, teraz: float | None = None) -> dict:
         if b:
             n = f"{b['plikow']:,}".replace(",", " ")
             d("uwaga" if b["brak"] else "ok", f"Bez kopii: {b['brak']:,} z {n} plików.".replace(",", " ") if b["brak"] else f"W kopii są wszystkie pliki biblioteki ({n}).")
+    pr = info.get("proba") if info.get("folder") and o else None
+    if pr:
+        if pr["liczba_zlych"]:
+            d("blad", f"Próba odtworzenia nieudana: {pr['liczba_zlych']} z {pr['sprawdzone']} plików z kopii jest złych.")
+        else:
+            d("ok" if teraz - pr["czas"] < 62 * 86400 else "uwaga", f"Próba odtworzenia {_temu(pr['czas'], teraz)}: {pr['dobre']} z {pr['sprawdzone']} losowych plików odzyskanych bez błędu.")
+    elif info.get("folder") and o:
+        d("uwaga", "Nie sprawdzono jeszcze, czy z kopii da się odtworzyć zdjęcia.")
     if info.get("problemy"):
         d("blad", f"Uszkodzone albo zaginione pliki: {info['problemy']}.")
     elif not s:
@@ -397,3 +407,89 @@ def napraw_kopie(db: sqlite3.Connection, zrodlo: str, kopia_folder: str, sciezka
     db.execute("DELETE FROM problemy WHERE sciezka=?", (sciezka,))
     db.commit()
     return {"ok": True}
+
+
+# --- próba odtworzenia: czy z kopii naprawdę da się coś odzyskać ---------------------------------------------
+
+PROBA_PLIKOW = 40
+PROBA_BAJTOW = 2 << 30          # razem najwyżej tyle czytamy z kopii (filmy bywają duże)
+PROBA_PLIK = 700 << 20
+
+
+def proba(db: sqlite3.Connection, zrodlo: str, cel: str, ile: int = PROBA_PLIKOW, postep=None, przerwij=None, losuj=None) -> dict:
+    """Odtwarza losowe pliki z kopii do folderu tymczasowego i porównuje je z oryginałami. Niczego nie zmienia ani
+    w bibliotece, ani w kopii; folder tymczasowy znika po próbie."""
+    blad = sprawdz_miejsce(zrodlo, cel)
+    if blad:
+        raise ValueError(blad)
+    if not os.path.isdir(cel):
+        raise ValueError("Dysk z kopią jest niedostępny. Podłącz go i spróbuj ponownie.")
+    losuj = losuj or random.Random()
+    probka: list[tuple[str, int]] = []
+    n = 0
+    for sc, st in _pliki(cel):
+        if przerwij is not None and przerwij.is_set():
+            raise Przerwano()
+        rel = os.path.relpath(sc, cel)
+        if rel.split(os.sep)[0] == FOLDER_POPRZEDNICH or sc.endswith(TMP) or st.st_size > PROBA_PLIK:
+            continue
+        n += 1                                  # losowanie bez trzymania całej listy w pamięci
+        if len(probka) < ile * 3:
+            probka.append((rel, st.st_size))
+        elif (i := losuj.randrange(n)) < ile * 3:
+            probka[i] = (rel, st.st_size)
+        if postep and n % 500 == 0:
+            postep("wybieranie plików", 0, ile, 0)
+    losuj.shuffle(probka)
+    tmp = tempfile.mkdtemp(prefix="katalogator-proba-")
+    zle, dobre, bez_wzorca, bajty = [], 0, 0, 0
+
+    def dodaj(k):
+        nonlocal bajty
+        bajty += k
+        if przerwij is not None and przerwij.is_set():
+            raise Przerwano()
+    try:
+        for rel, rozmiar in probka:
+            if dobre + len(zle) >= ile or bajty > PROBA_BAJTOW:
+                break
+            if shutil.disk_usage(tmp).free < rozmiar + (200 << 20):
+                raise ValueError("Za mało miejsca na dysku systemowym na próbę odtworzenia.")
+            org, do = os.path.join(zrodlo, rel), os.path.join(tmp, "plik" + os.path.splitext(rel)[1])
+            if postep:
+                postep("odtwarzanie", dobre + len(zle), ile, bajty, plik=rel)
+            r = db.execute("SELECT sha, rozmiar FROM sumy WHERE sciezka=?", (org,)).fetchone()
+            try:
+                _kopiuj_plik(os.path.join(cel, rel), do, lambda k: None)
+                sha = _sha(do, dodaj)
+            except Przerwano:
+                raise
+            except OSError as e:
+                zle.append({"plik": rel, "opis": f"nie da się odczytać z kopii: {e.strerror or e}"})
+                continue
+            wzor = r["sha"] if r and r["rozmiar"] == rozmiar else None
+            try:
+                so, sk = os.stat(org), os.stat(os.path.join(cel, rel))
+                if so.st_size != sk.st_size or abs(so.st_mtime - sk.st_mtime) >= 2:
+                    wzor = None                 # oryginał zmieniony po ostatniej kopii: to nie błąd kopii
+                    bez_wzorca += 1
+                    if _otwiera_sie(do):
+                        continue
+                elif wzor != sha:
+                    wzor = _sha(org)
+            except OSError:
+                pass                            # pliku nie ma już w bibliotece, zostaje zapisana suma
+            if wzor and wzor != sha:
+                zle.append({"plik": rel, "opis": "po odtworzeniu różni się od oryginału"})
+                _problem(db, org, "kopia", "Plik odtworzony z kopii różni się od oryginału. „Napraw kopię” skopiuje go jeszcze raz.")
+            elif not _otwiera_sie(do):
+                zle.append({"plik": rel, "opis": "po odtworzeniu się nie otwiera"})
+                _problem(db, org, "kopia", "Zdjęcie odtworzone z kopii się nie otwiera. „Napraw kopię” skopiuje je jeszcze raz.")
+            else:
+                dobre += 1
+            os.remove(do)
+        db.commit()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return {"czas": time.time(), "sprawdzone": dobre + len(zle), "dobre": dobre, "zle": zle[:20], "liczba_zlych": len(zle), "pominiete": bez_wzorca,
+            "w_kopii": n, "bajty": bajty, "folder": cel}

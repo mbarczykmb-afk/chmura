@@ -190,7 +190,7 @@ details.reczne summary{cursor:pointer;margin-bottom:6px}
 .okno-brak{border:1px solid var(--lin);border-radius:16px;background:var(--panel);color:var(--fg);padding:20px 22px;width:min(620px,94vw);max-height:86vh;overflow:auto}.okno-brak::backdrop{background:rgba(0,0,0,.5)}.okno-brak h3{margin:0 0 6px}.brak-poz{display:flex;gap:11px;align-items:flex-start;padding:9px 4px;border-bottom:1px solid var(--lin)}.brak-poz small{display:block}.okno-brak .wiersz,.okno-brak>div+div{margin-top:12px}
 #wyspa-nakladka{position:fixed;inset:0;top:var(--nag,0px);z-index:1500;background:var(--bg)}#wyspa-nakladka iframe{width:100%;height:100%;border:0;display:block}#wyspa-nakladka[hidden],#wyspa-nakladka iframe[hidden]{display:none}
 #podroze-pasek{display:flex;align-items:center;gap:10px;padding:7px 14px;font-size:13.5px;border-bottom:1px solid var(--lin);background:var(--panel)}
-#podroze-pasek b{color:var(--akc)}
+#podroze-pasek[hidden]{display:none}
 #podroze-pasek .info{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #podroze-pasek button{padding:4px 12px}
 #podroze-problem{border-color:#b45309;color:inherit;background:color-mix(in srgb,#f59e0b 22%,transparent);font-weight:600}
@@ -674,6 +674,7 @@ body.zdalnie #zamknij,body.zdalnie #telefon-btn{display:none}
 <header id="bok">
   <h1><img src="/ui/ikona-mala.png" alt=""><span class="logo-tekst">Katalogator</span></h1><span class="wersja" id="wersja"></span>
   <nav class="tryby" role="tablist" aria-label="Części programu">
+    <button role="tab" data-tryb="dzis" title="Dziś: wspomnienia z tego dnia i sprawy, które czekają"><i class="ikl" data-ik="dzis"></i><span class="t"> Dziś</span></button>
     <button role="tab" data-tryb="przegladarka" id="przegladarka-btn" title="Przeglądarka: zdjęcia z dowolnych dysków na osi czasu i mapie — oglądanie (i 🗑 usuwanie, gdy chcesz)"><i class="ikl" data-ik="przegladarka"></i><span class="t"> Przeglądarka</span></button>
     <button role="tab" data-tryb="podroze" title="Podróże: Twoje wyprawy na mapie — trasy GPS, szczyty, rezerwacje, zdjęcia z biblioteki"><i class="ikl" data-ik="podroze"></i><span class="t"> Podróże</span></button>
     <button role="tab" data-tryb="madera" title="Moja Madera: szlaki PR ze statusem, przebyte trasy, ciekawe miejsca i przewodnik — to samo co w aplikacji na telefonie"><i class="ikl" data-ik="madera"></i><span class="t"> Moja Madera</span></button>
@@ -688,23 +689,22 @@ body.zdalnie #zamknij,body.zdalnie #telefon-btn{display:none}
   <button id="zdalna-btn" hidden title="Biblioteka zdjęć w domu — przez most, bez VPN-u (tylko oglądanie)"><span>🌍</span><span class="t"> Dom</span></button>
   <button id="biblioteka-btn" class="tylko-porz" title="Przeglądaj bibliotekę: oś czasu i mapa miejsc; także na telefonie"><i class="ikl" data-ik="biblioteka"></i><span class="t"> Biblioteka</span></button>
   <button id="kosz-btn" title="Kosz: odłożone i usunięte pliki (folder Odłożone) — przywróć albo opróżnij"><i class="ikl" data-ik="kosz"></i><span class="t bok-t"> Kosz</span><span class="kosz-licz" id="kosz-licz" hidden></span></button>
-  <button id="kopia-btn" title="Czy zdjęcia mają kopię i czy są całe"><i class="ikl" data-ik="tarcza"></i><span class="t bok-t"> Kopia</span><span class="kopia-znak" id="kopia-znak" hidden></span></button>
-  <button id="telefon-btn" title="Telefon i iPad: kod QR i PIN, przeglądanie zdjęć, sterowanie programem"><i class="ikl" data-ik="telefon"></i><span class="t bok-t"> Telefon i iPad</span></button>
   <button id="nagl-schowaj" title="Zwęź albo rozwiń menu"><i class="ikl" data-ik="bok"></i></button>
   <button id="motyw-btn" title="Motyw: jasny / ciemny" aria-label="Przełącz motyw jasny / ciemny"></button>
-  <button id="odzysk-btn" title="Odzyskiwanie usuniętych plików — także po opróżnieniu kosza i dawno temu"><i class="ikl" data-ik="odzysk"></i><span class="t"> Odzyskaj</span></button>
-  <button id="ust-btn" title="Ustawienia: wygląd, start z Windows, telefon, kopia zapasowa, aktualizacje"><i class="ikl" data-ik="ustawienia"></i></button>
-  <div style="position:relative">
-    <button id="pomoc-btn" title="Pomoc (F1), zgłaszanie problemów, aktualizacje"><i class="ikl" data-ik="pomoc"></i><span class="t bok-t"> Pomoc</span></button>
+  <div class="wiecej-w">
+    <button id="pomoc-btn" title="Więcej: kopia zdjęć, telefon i iPad, pomoc, aktualizacje" aria-haspopup="true"><i class="ikl" data-ik="wiecej"></i><span class="t bok-t"> Więcej</span><span class="kopia-znak" id="wiecej-znak" hidden></span></button>
     <div class="menu" id="pomoc-menu" hidden>
-      <button id="m-pomoc" title="Instrukcja każdej zakładki z przykładami, skróty klawiszy, pytania (F1)">📖 Pomoc</button>
-      <button id="m-powitanie">👋 Jak zacząć</button>
-      <button id="m-zglos">🐞 Zgłoś problem / wyślij raport…</button>
-      <button id="m-aktualizacje">⟳ Sprawdź aktualizacje</button>
-      <button id="m-ustawienia">⚙ Ustawienia</button>
-      <button id="m-odzysk">🛟 Odzyskaj usunięte pliki</button>
-      <button id="m-o">ℹ O programie</button>
-      <button id="m-motyw-auto">🖥 Motyw jak w systemie Windows</button>
+      <div id="menu-schowane"></div>
+      <button id="kopia-btn" title="Czy zdjęcia mają kopię i czy są całe"><i class="ikl" data-ik="tarcza"></i>Kopia zdjęć<span class="kopia-znak" id="kopia-znak" hidden></span></button>
+      <button id="telefon-btn" title="Kod QR i PIN, przeglądanie zdjęć na telefonie i iPadzie, sterowanie programem"><i class="ikl" data-ik="telefon"></i>Telefon i iPad</button>
+      <button id="odzysk-btn" title="Odzyskiwanie usuniętych plików, także po opróżnieniu kosza i dawno temu"><i class="ikl" data-ik="odzysk"></i>Odzyskaj usunięte</button>
+      <hr>
+      <button id="m-pomoc" title="Instrukcja każdej zakładki z przykładami, skróty klawiszy, pytania"><i class="ikl" data-ik="pomoc"></i>Pomoc<kbd>F1</kbd></button>
+      <button id="m-powitanie"><i class="ikl" data-ik="start"></i>Jak zacząć</button>
+      <button id="m-aktualizacje"><i class="ikl" data-ik="odswiez"></i>Sprawdź aktualizacje</button>
+      <button id="m-zglos"><i class="ikl" data-ik="blad"></i>Zgłoś problem</button>
+      <button id="m-motyw-auto"><i class="ikl" data-ik="motyw"></i>Motyw jak w Windows</button>
+      <button id="m-o"><i class="ikl" data-ik="info"></i>O programie</button>
     </div>
   </div>
   <button id="zamknij" title="Zamyka program"><i class="ikl" data-ik="wylacz"></i><span class="t"> Zamknij</span></button>
@@ -723,6 +723,12 @@ body.zdalnie #zamknij,body.zdalnie #telefon-btn{display:none}
   <div class="krok klik" id="k4"><b>4</b>Porządkowanie</div>
 </nav>
 
+<div id="strona-dzis" hidden><div class="dz">
+  <h2 id="dz-data"></h2>
+  <div id="dz-pole"></div>
+  <section id="dz-wspomnienia" aria-label="Wspomnienia z tego dnia"></section>
+  <section id="dz-sprawy" aria-label="Do zrobienia"></section>
+</div></div>
 <div id="strona-ust" hidden>
   <nav class="ust-spis" aria-label="Części ustawień">
     <input type="search" id="ust-szukaj" placeholder="Szukaj w ustawieniach" aria-label="Szukaj w ustawieniach">
@@ -733,7 +739,7 @@ body.zdalnie #zamknij,body.zdalnie #telefon-btn{display:none}
   <div class="ust-kol">
     <p class="opis" id="ust-na-pc" hidden>Ustawienia programu, telefonu, kopii i kluczy Podróży zmienisz na komputerze. Tutaj są te, które działają też z telefonu i iPada.</p>
     <div id="ust-brak" class="pusto" hidden>Nie ma takiego ustawienia.</div>
-    <section class="ust-grupa" id="ust-g-dziala"><h2>Czy wszystko działa</h2><div class="ust" id="ust-dziala"></div></section>
+    <section class="ust-grupa" id="ust-g-dziala"><h2>Czy wszystko działa</h2><div class="ust" id="ust-dziala"></div><div class="ust" id="ust-samokontrola"></div></section>
     <section class="ust-grupa" id="ust-g-program"><h2>Program</h2>
       <p class="opis">Dotyczy całego Katalogatora, niezależnie od projektu.</p>
       <div class="ust" id="ust-tresc">Wczytuję…</div></section>
@@ -745,11 +751,9 @@ body.zdalnie #zamknij,body.zdalnie #telefon-btn{display:none}
 </div>
 <div id="wyspa-nakladka" hidden><iframe data-w="madera" aria-label="Moja Madera" allow="fullscreen" hidden></iframe><iframe data-w="majorka" aria-label="Moja Majorka" allow="fullscreen" hidden></iframe></div>
 <div id="podroze-nakladka" hidden>
-  <div id="podroze-pasek"><b>✈ Podróże</b><span class="info" id="podroze-opis"></span>
-    <button id="podroze-problem" hidden>⚠ Połącz ponownie ze Stravą</button>
-    <button id="podroze-odswiez" title="Wczytaj aplikację jeszcze raz">⟳</button>
-    <button id="podroze-przegladarka" title="Otwórz w przeglądarce internetowej (pełny ekran, osobne okno)">↗ W przeglądarce</button>
-    <button id="podroze-ust" title="Import danych podróży i foldery ze zdjęciami">⚙ Dane i zdjęcia</button></div>
+  <div id="podroze-pasek" hidden><span class="info" id="podroze-opis"></span>
+    <button id="podroze-problem" hidden>Połącz ponownie ze Stravą</button>
+    <button id="podroze-wroc" hidden>Wróć do wypraw</button></div>
   <div id="podroze-konfig" class="ust-kol" hidden><div class="ust" id="podroze-konfig-tresc"></div></div>
   <iframe id="podroze-ramka" aria-label="Podróże" allow="fullscreen; geolocation" allowfullscreen hidden></iframe>
 </div>
@@ -1339,11 +1343,11 @@ function zamknijGalerie() {
   document.body.classList.remove("galeria-otwarta"); $("biblioteka-btn").classList.remove("akt"); wysokoscNaglowka();
   pokazRaport(true);
 }
-function otworzGalerie(z) {
+function otworzGalerie(z, dod = "") {   // dod: co od razu pokazać, np. "&szukaj=Hel"
   if (typeof zamknijUstawienia === "function") zamknijUstawienia();
-  if (typeof zamknijPodroze === "function") { zamknijPodroze(); zamknijWyspe(); }
+  if (typeof zamknijPodroze === "function") { zamknijPodroze(); zamknijWyspe(); zamknijDzis(); }
   window.scrollTo(0, 0); document.body.classList.add("galeria-otwarta"); wysokoscNaglowka();
-  $("galeria-ramka").src = `/galeria?t=${encodeURIComponent(TOKEN)}&app=1&z=${z}`;
+  $("galeria-ramka").src = `/galeria?t=${encodeURIComponent(TOKEN)}&app=1&z=${z}${dod}${typeof ukryteWGalerii === "function" ? ukryteWGalerii() : ""}`;
   $("zdalna-pasek").hidden = true; $("zdalna-btn").classList.remove("akt");
   $("galeria-nakladka").hidden = false;
   $("biblioteka-btn").classList.toggle("akt", z !== "przegladarka");  // widać, który moduł jest otwarty
@@ -1356,7 +1360,7 @@ let zdalnaLink = "";
 function otworzZdalna(link = zdalnaLink) {
   if (!link) { otworzUstawienia(); return; }
   if (typeof zamknijUstawienia === "function") zamknijUstawienia();
-  if (typeof zamknijPodroze === "function") { zamknijPodroze(); zamknijWyspe(); }
+  if (typeof zamknijPodroze === "function") { zamknijPodroze(); zamknijWyspe(); zamknijDzis(); }
   window.scrollTo(0, 0); document.body.classList.add("galeria-otwarta"); wysokoscNaglowka();
   $("galeria-ramka").src = link;
   $("zdalna-opis").textContent = "zdalnie, tylko oglądanie · " + link.replace(/^https:\/\//, "").replace(/\/?#.*$/, "");
@@ -1927,6 +1931,7 @@ function rysujDup() {
     </div>
   </div>
 </div>
+<script src="/ui/polecenia.js"></script>
 <script src="/ui/sprzatanie.js"></script>
 <script src="/ui/pomoc.js"></script>
 <script src="/ui/pomocnik.js"></script>
@@ -1934,6 +1939,7 @@ function rysujDup() {
 <script src="/ui/ustawienia-serwis.js"></script>
 <script src="/ui/podroze.js"></script>
 <script src="/ui/odzysk.js"></script>
+<script src="/ui/dzis.js"></script>
 <script>
 // Wygląd i skrypty Przeglądarki pobrane z wyprzedzeniem: zakładka otwiera się od razu, nawet gdy dysk ze zdjęciami jest zajęty
 setTimeout(async () => {

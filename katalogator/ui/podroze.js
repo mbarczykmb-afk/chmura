@@ -10,7 +10,7 @@ function motywPodrozy() {
   const cs = getComputedStyle(document.documentElement), v = n => cs.getPropertyValue(n).trim();
   return {typ: "katalogator-motyw", motyw: cs.colorScheme.includes("dark") ? "dark" : "light",
           kolory: {"--kat-bg": v("--bg"), "--kat-panel": v("--panel"), "--kat-fg": v("--fg"), "--kat-mut": v("--mut"),
-                   "--kat-lin": v("--lin"), "--kat-akc": v("--akc"), "--kat-akc-fg": v("--akc-fg")}};
+                   "--kat-lin": v("--lin"), "--kat-akc": v("--akc"), "--kat-akc-fg": v("--akc-fg"), "--kat-menu": v("--menu"), "--kat-menu-lin": v("--menu-lin")}};
 }
 function wyslijMotywPodrozy() {
   const r = $("podroze-ramka");
@@ -20,7 +20,7 @@ function wyslijMotywPodrozy() {
 // 🌴 Moja Madera / Moja Majorka: osobna strona dla każdej wyspy, zostaje załadowana między zakładkami
 const ramkiWysp = () => [...document.querySelectorAll("#wyspa-nakladka iframe")];
 function otworzWyspe(w) {
-  $("pomoc-menu").hidden = true; zamknijUstawienia(); zamknijPodroze();
+  $("pomoc-menu").hidden = true; zamknijUstawienia(); zamknijPodroze(); zamknijDzis();
   if (!$("galeria-nakladka").hidden) { zamknijGalerie(); trybGalerii = false; }
   for (const r of ramkiWysp()) {
     r.hidden = r.dataset.w !== w; if (r.hidden) continue;
@@ -80,18 +80,23 @@ function sekcjaSprawdzenia(d) {
   poz("Trasy GPS", !k.strava && !k.intervals ? "brak połączenia ze Stravą i Intervals.icu" : `${sl.ze_sladem || 0}` + (p.blad || p.problem ? `. ${p.blad || p.komunikat}` : ""));
   w.push(el("h4", {textContent: "Ostatnie sprawdzenie", style: "margin:10px 0 0"}), dl); return w;
 }
+// ile wypraw i kiedy sprawdzono: jedna linijka w nagłówku samych Podróży, zamiast drugiego paska nad nimi
+function opiszPodroze() {
+  const d = pod.d, r = $("podroze-ramka"); if (!d || !r.contentWindow || !r.src) return;
+  r.contentWindow.postMessage({typ: "podroze-opis", tekst: d.wyprawy ? [ileWypraw(d.wyprawy), opisSamo(d)].filter(Boolean).join(", ") : ""}, location.origin);
+}
 function pokazRamkePodrozy() {
   const r = $("podroze-ramka");
   $("podroze-konfig").hidden = true; r.hidden = false;
   if (!pod.zaladowana) { r.src = adresPodrozy(); pod.zaladowana = true; }   // aplikacja zostaje załadowana między zakładkami
   const d = pod.d;
-  $("podroze-opis").textContent = d && d.wyprawy ? [ileWypraw(d.wyprawy), opisSamo(d)].filter(Boolean).join(", ") : "";
-  rysujProblem(d);
+  $("podroze-wroc").hidden = true; rysujProblem(d); $("podroze-opis").textContent = "Strava odrzuciła połączenie, nowe trasy nie trafią do wypraw."; $("podroze-pasek").hidden = $("podroze-problem").hidden;
+  opiszPodroze();
   if (d && (d.samo && d.samo.trwa || d.slady && d.slady.pobieranie && d.slady.pobieranie.trwa)) setTimeout(() => { if (!$("podroze-nakladka").hidden) odswiezPodroze().then(() => { pokazRamkePodrozy(); }).catch(() => {}); }, 4000);
 }
 function pokazKonfiguracjePodrozy() {
   $("podroze-ramka").hidden = true; $("podroze-konfig").hidden = false;
-  $("podroze-opis").textContent = "dane i zdjęcia"; $("podroze-problem").hidden = true;
+  $("podroze-opis").textContent = "Dane i zdjęcia podróży"; $("podroze-problem").hidden = true; $("podroze-pasek").hidden = false; $("podroze-wroc").hidden = !(pod.d && pod.d.ma_dane);
   const t = $("podroze-konfig-tresc"); t.replaceChildren();
   t.append(sekcjaPodrozy(pod.d, async () => { await odswiezPodroze(); pokazKonfiguracjePodrozy(); }));
 }
@@ -99,7 +104,7 @@ async function odswiezPodroze() { pod.d = await api("/api/podroze"); return pod.
 
 async function otworzPodroze() {
   $("pomoc-menu").hidden = true;
-  zamknijUstawienia(); zamknijWyspe();
+  zamknijUstawienia(); zamknijWyspe(); zamknijDzis();
   if (!$("galeria-nakladka").hidden) { zamknijGalerie(); trybGalerii = false; }
   window.scrollTo(0, 0); wysokoscNaglowka();
   $("podroze-nakladka").hidden = false; trybPodroze = true; oznaczTryby();
@@ -111,6 +116,8 @@ async function otworzPodroze() {
 window.addEventListener("message", e => {
   if (e.origin !== location.origin || e.source !== $("podroze-ramka").contentWindow || !e.data) return;
   if (e.data.typ === "podroze-liczba" && pod.d && pod.d.wyprawy !== +e.data.n) { pod.d.wyprawy = +e.data.n; odswiezPodroze().then(() => { if (!$("podroze-ramka").hidden) pokazRamkePodrozy(); }).catch(() => {}); }   // aplikacja wczytała nowsze dane
+  if (e.data.typ === "podroze-gotowe") { opiszPodroze(); pod.gotowa = true; if (pod.poWczytaniu) { $("podroze-ramka").contentWindow.postMessage(pod.poWczytaniu, location.origin); pod.poWczytaniu = null; } }
+  if (e.data.typ === "podroze-menu") { if (e.data.co === "dane") odswiezPodroze().catch(x => toast(x.message)).then(pokazKonfiguracjePodrozy); if (e.data.co === "okno") window.open(adresPodrozy(), "_blank"); if (e.data.co === "od-nowa") $("podroze-ramka").src = adresPodrozy(); }
   if (e.data.typ === "podroze-brakujace") brakujaceWyprawy();
   if (e.data.typ === "podroze-film") filmWyprawy(e.data);
   if (e.data.typ === "podroze-film-przerwij") api("/api/g/zadanie/przerwij", {}).catch(() => {});
@@ -120,6 +127,7 @@ window.addEventListener("message", e => {
   if (e.data.typ === "podroze-usun") oknoTak(`Usunąć wyprawę „${e.data.tytul}”?\n\nZdjęcia i ślady GPS zostają. Automat nie doda jej drugi raz.`, {ok: "Usuń"}).then(async t => { if (!t) return;
     try { pod.d = await api("/api/podroze", {akcja: "usun-wyprawe", id: e.data.id}); pod.zaladowana = false; pokazRamkePodrozy(); toast("Usunięto wyprawę."); } catch (x) { toast(x.message); } });
   if (e.data.typ === "podroze-nazwa") api("/api/podroze", {akcja: "nazwa-wyprawy", id: e.data.id, tytul: e.data.tytul}).then(() => toast("Zapisano nazwę."), x => toast(x.message));
+  if (e.data.typ === "podroze-dziennik") api("/api/podroze", {dziennik: e.data.dziennik}).then(() => toast("Zapisano dziennik."), x => toast(x.message));
   if (e.data.typ === "podroze-koszty") api("/api/podroze", {koszty: e.data.koszty}).catch(x => toast(x.message));
 });
 // 🎬 film z wyprawy: okno jest w Podróżach, a zlecenie i postęp idą stąd
@@ -369,6 +377,4 @@ function sekcjaSlady(d, zmien) {
   return wyniki;
 }
 
-$("podroze-odswiez").onclick = () => { const r = $("podroze-ramka"); if (pod.zaladowana) r.src = adresPodrozy(); };
-$("podroze-przegladarka").onclick = () => window.open(adresPodrozy(), "_blank");
-$("podroze-ust").onclick = async () => { try { await odswiezPodroze(); } catch (e) { toast(e.message); } pokazKonfiguracjePodrozy(); };
+$("podroze-wroc").onclick = pokazRamkePodrozy;

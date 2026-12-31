@@ -410,6 +410,8 @@ def film(stan, id_: str, sekundy: float = 3.0, muzyka: str = "", ile: int = 24, 
             raise RuntimeError("Nie ma zdjęć z tej wyprawy albo dysk ze zdjęciami jest odłączony.")
         dni = trasa(w)
         plan = [("tytul", zdj[len(zdj) // 2])] + ([("mapa", dni)] if sum(len(p) for _, p in dni) > 1 else []) + [("zdjecie", z) for z in zdj]
+        from . import dziennik
+        opis = (dziennik.zapisany(stan.katalog, od) or {}).get("dni", {})   # pierwsze zdanie dnia pod datą
         dlugosc = 3.5 + (min(10.0, 4 + len(dni)) if plan[1][0] == "mapa" else 0) + len(zdj) * sekundy
 
         def kroki():
@@ -427,7 +429,7 @@ def film(stan, id_: str, sekundy: float = 3.0, muzyka: str = "", ile: int = 24, 
                     yield 3.5, _podpis(im, tytul, okres(od, do), True)
                 else:
                     nowy, dzien = x[0][:10] != dzien, x[0][:10]
-                    yield sekundy, _podpis(im, _data(dzien, True)) if nowy else im
+                    yield sekundy, _podpis(im, _data(dzien, True), _zdanie(opis.get(dzien, ""))) if nowy else im
         return kroki(), dlugosc, len(plan)
     return dodatki.film_wyprawy(tytul + f" {od[:4]}", przygotuj, muzyka, stan.ustawienia["cel"])
 
@@ -485,6 +487,11 @@ def strona(stan, id_: str, ile: int = 40, ukryte=(), postep=lambda x: None) -> s
     def foto(i):
         src, data, sz, wy = zdjecia[i]
         return f'<button data-n="{i}" aria-label="Zdjęcie, {_data(data)}, {data[11:16]}"><img src="{src}" width="{sz}" height="{wy}" alt=""></button>'
+    from . import dziennik
+    dz = dziennik.zapisany(stan.katalog, str(w["startDate"])) or {}
+
+    def akapit(t: str) -> str:
+        return "".join(f'<p class="dz">{e(x)}</p>' for x in t.split("\n") if x.strip())
     czesci = []
     opis_dni = {str(d.get("date") or "")[:10]: d for d in w.get("days") or []}
     for nr, d in enumerate(sorted(set(opis_dni) | set(wg)), 1):
@@ -492,10 +499,10 @@ def strona(stan, id_: str, ile: int = 40, ukryte=(), postep=lambda x: None) -> s
         miejsca = list(dict.fromkeys(str(x.get("name") or "").strip() for x in o.get("events") or [] if x.get("type") == "place"))
         miejsca = [m for m in miejsca if m and m.lower() not in ("dom", "odwiedzone miejsce")][:8]
         mapa_d = f'<img class="mapa" src="{_mapa_jpg([dni[i]], 1000, 620, pamiec, i)}" width="1000" height="620" alt="Mapa dnia {nr}">' if i is not None and len(dni[i][1]) > 1 else ""
-        if not (mapa_d or miejsca or wg.get(d)):
+        if not (mapa_d or miejsca or wg.get(d) or dz.get("dni", {}).get(d)):
             continue
         km = float(o.get("walkDistanceKm") or 0)
-        czesci.append(f'<section><h2>{_data(d, True)}</h2>' + (f"<p>{km:.1f} km pieszo</p>".replace(".", ",", 1) if km >= 0.1 else "") + mapa_d
+        czesci.append(f'<section><h2>{_data(d, True)}</h2>' + (f"<p>{km:.1f} km pieszo</p>".replace(".", ",", 1) if km >= 0.1 else "") + akapit(dz.get("dni", {}).get(d, "")) + mapa_d
                       + (f'<p>{e(", ".join(miejsca))}</p>' if miejsca else "") + (f'<div class="f">{"".join(foto(i) for i in wg[d])}</div>' if wg.get(d) else "") + "</section>")
         postep(0.9 + 0.09 * nr / max(1, len(opis_dni)))
     calosc = f'<img class="mapa" src="{_mapa_jpg(dni, 1000, 760, pamiec)}" width="1000" height="760" alt="Mapa całej wyprawy">' if sum(len(p) for _, p in dni) > 1 else ""
@@ -503,7 +510,13 @@ def strona(stan, id_: str, ile: int = 40, ukryte=(), postep=lambda x: None) -> s
         raise RuntimeError("Ta wyprawa nie ma jeszcze ani trasy, ani zdjęć na podłączonych dyskach.")
     okl = next((z[0] for z in zdjecia if z[2] > z[3]), zdjecia[0][0] if zdjecia else "")
     return (_STRONA.replace("{TYTUL}", e(_tytul(w))).replace("{KIEDY}", okres(str(w["startDate"]), str(w.get("endDate") or w["startDate"]))).replace("{FAKTY}", ", ".join(fakty))
-            .replace("{MAPA}", calosc).replace("{DNI}", "".join(czesci)).replace("{OKLADKA}", f'<img class="okl" src="{okl}" alt="">' if okl else ""))
+            .replace("{MAPA}", akapit(dz.get("wstep", "")) + calosc).replace("{DNI}", "".join(czesci)).replace("{OKLADKA}", f'<img class="okl" src="{okl}" alt="">' if okl else ""))
+
+
+def _zdanie(t: str, ile: int = 90) -> str:
+    """Pierwsze zdanie, a gdy za długie na podpis filmu, urwane na słowie."""
+    t = re.split(r"(?<=[.!?])\s", t.replace("\n", " ").strip(), maxsplit=1)[0]
+    return t if len(t) <= ile else t[:ile].rsplit(" ", 1)[0].rstrip(",;:") + "…"
 
 
 def _ile_dni(w: dict) -> str:
@@ -543,7 +556,7 @@ header p,section p{margin:0 0 12px;color:var(--m)}h2{font-size:22px;line-height:
 .f{columns:2;column-gap:8px}@media(min-width:700px){.f{columns:3}}.f button{display:block;width:100%;padding:0;margin:0 0 8px;border:0;background:none;break-inside:avoid;cursor:pointer}.f img{display:block;width:100%;height:auto;border-radius:8px}
 button:focus-visible{outline:3px solid #8b5cf6;outline-offset:2px}dialog{border:0;padding:0;margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;background:#000}dialog img{width:100%;height:100%;object-fit:contain;touch-action:pan-y pinch-zoom}
 dialog button{position:absolute;top:calc(12px + env(safe-area-inset-top));right:12px;min-width:48px;height:48px;border:0;border-radius:24px;background:rgb(0 0 0/.6);color:#fff;font:600 16px system-ui;padding:0 18px}
-</style></head><body>{OKLADKA}<header><h1>{TYTUL}</h1><p>{KIEDY}, {FAKTY}</p>{MAPA}</header>{DNI}<dialog aria-label="Zdjęcie"><img alt=""><button>Zamknij</button></dialog><script>
+.dz{max-width:68ch;line-height:1.6}</style></head><body>{OKLADKA}<header><h1>{TYTUL}</h1><p>{KIEDY}, {FAKTY}</p>{MAPA}</header>{DNI}<dialog aria-label="Zdjęcie"><img alt=""><button>Zamknij</button></dialog><script>
 const d=document.querySelector("dialog"),i=d.querySelector("img"),b=[...document.querySelectorAll("[data-n]")];let n=0,x=null;
 const p=k=>{n=(k+b.length)%b.length;i.src=b[n].firstChild.src;if(!d.open)d.showModal()};b.forEach((e,k)=>e.onclick=()=>p(k));d.querySelector("button").onclick=()=>d.close();
 i.onclick=e=>p(n+(e.clientX<innerWidth/2?-1:1));d.onkeydown=e=>{if(e.key=="ArrowRight")p(n+1);if(e.key=="ArrowLeft")p(n-1)};
