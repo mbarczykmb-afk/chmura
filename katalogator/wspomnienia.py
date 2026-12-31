@@ -35,9 +35,10 @@ def podpisane_twarze(stan, bazy=None) -> dict[str, dict[str, list[tuple]]]:
         d: dict[str, list] = {}
         try:
             twarze.przygotuj(db)
-            for o, nazwa in db.execute("SELECT id, nazwa FROM g_osoby WHERE nazwa != '' AND ukryta=0").fetchall():
-                for t, sc, przod in db.execute("""SELECT t.id, t.sciezka, coalesce(p.przod, 0) FROM g_twarze t INDEXED BY g_twarze_lista
-                                                  LEFT JOIN g_twarze_przod p ON p.id=t.id WHERE t.osoba=?""", (o,)):
+            for o, nazwa, okladka in db.execute("SELECT id, nazwa, okladka FROM g_osoby WHERE nazwa != '' AND ukryta=0").fetchall():
+                for t, sc, przod in db.execute("""SELECT t.id, t.sciezka, CASE WHEN t.id=? THEN 9 ELSE coalesce(p.przod, 0) * (0.2 + 0.8 * coalesce(e.oczy, 0.5)) END
+                                                  FROM g_twarze t INDEXED BY g_twarze_lista LEFT JOIN g_twarze_przod p ON p.id=t.id
+                                                  LEFT JOIN g_twarze_oczy e ON e.id=t.id WHERE t.osoba=?""", (okladka, o)):
                     d.setdefault(sc, []).append((nazwa, t, przod))
         finally:
             db.close()
@@ -46,7 +47,7 @@ def podpisane_twarze(stan, bazy=None) -> dict[str, dict[str, list[tuple]]]:
 
 
 def uczestnicy(zdj: list[tuple], podpisane: dict, ile: int = 12) -> list[dict]:
-    """Osoby ze zdjęć jednej wyprawy: imię, liczba zdjęć i ich najlepsza twarz właśnie z tego wyjazdu."""
+    """Osoby ze zdjęć jednej wyprawy: imię, liczba zdjęć i ich najlepsza twarz (otwarte oczy, na wprost) właśnie z tego wyjazdu."""
     osoby: dict[str, dict] = {}
     for z in zdj:
         for nazwa, t, przod in {x[0].casefold(): x for x in podpisane.get(z[4], {}).get(z[1], ())}.values():
@@ -106,10 +107,11 @@ def _wstepnie(stan, zdj: list[tuple]) -> dict[tuple, float]:
                 for sc, o in db.execute("SELECT sciezka, ocena FROM g_oceny WHERE ocena > 0"):
                     p[k, sc] += (o - 2) * 0.35       # jedna gwiazdka to raczej „słabe”
             for sc in wg[k]:
-                tw = db.execute("""SELECT max(coalesce(p.przod, 0)), max(coalesce(o.nazwa, '') != '') FROM g_twarze t LEFT JOIN g_twarze_przod p ON p.id=t.id
+                tw = db.execute("""SELECT max(coalesce(p.przod, 0)), max(coalesce(o.nazwa, '') != ''), min(coalesce(e.oczy, 0.5))
+                                   FROM g_twarze t LEFT JOIN g_twarze_przod p ON p.id=t.id LEFT JOIN g_twarze_oczy e ON e.id=t.id
                                    LEFT JOIN g_osoby o ON o.id=t.osoba WHERE t.sciezka=? AND coalesce(o.ukryta, 0)=0""", (sc,)).fetchone()
                 if tw and tw[0] is not None:
-                    p[k, sc] += 0.5 * tw[0] + 0.15 * tw[1]
+                    p[k, sc] += 0.5 * tw[0] + 0.15 * tw[1] + 0.2 * (tw[2] >= twarze.OCZY_OTWARTE)     # wszyscy mają otwarte oczy
         finally:
             db.close()
     return p

@@ -174,6 +174,8 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.78.1:** 👤 **Osoby: miniatury z otwartymi oczami i własny wybór.** Program sprawdza teraz na każdej twarzy, czy oczy są otwarte, i na miniaturę osoby bierze taką, która ma otwarte oczy i patrzy na wprost. Twarze znalezione wcześniej ocenia w tle z zapisanych miniatur, bez ponownego czytania zdjęć, a lista osób poprawia się sama. Miniaturę można też wskazać samemu: ołówek na kółku osoby albo „Zmień miniaturę” po wejściu w jej zdjęcia, także na telefonie i iPadzie. Wybór zostaje po połączeniu osób i ponownym skanie, można go cofnąć albo wrócić do wyboru programu. Otwarte oczy liczą się też przy uczestnikach wypraw i najlepszych zdjęciach w Podróżach.
+
 **1.78.0:** Nowy ekran „Dziś”: zdjęcia sprzed lat z tego dnia i sprawy, które czekają na Ciebie. Jedno pole do wszystkiego (Ctrl+K): wpisz „Anna na plaży 2024”, „zrób kopię” albo „film z Majorki”. Podróże: „Dziennik” układa opis wyprawy z trasy, zdjęć i osób; po poprawkach trafia do dni, albumu PDF, filmu i wersji bez internetu. Imiona, oceny, tagi i miejsca można zapisać w plikach .xmp obok zdjęć, żeby czytały je inne programy (Ustawienia, „Opisy dla innych programów”); zdjęć to nie zmienia. Mniej przycisków: rzadziej używane są pod „Więcej”, a zakładki, których nie potrzebujesz, można schować. Program sprawdza kopię, odtwarzając z niej próbkę zdjęć, a po aktualizacji sprawdza sam siebie i w razie kłopotu proponuje powrót do poprzedniej wersji.
 
 **1.77.0:** Osoby: można zaznaczyć kilka i podpisać jednym imieniem, odpowiadać na pytania klawiszami T, N i spacją, cofnąć pomyłkę, hurtem ukryć obcych z tła, a wszystko to także z telefonu. Podróże: twarze uczestników i filtr „z kim”, wybór najlepszych zdjęć, film z wyprawy z animowaną mapą oraz wyprawa bez internetu w jednym pliku albo w aplikacji na telefon (od 1.2.0). Nowa karta mówi, czy zdjęcia mają kopię i czy są całe. Podróże po starcie od razu pokazują ostatni znany stan. Menu „Filtry” nie wychodzi już poza okno, a podpisy w wąskim menu mieszczą się w całości.
@@ -617,6 +619,8 @@ py -m katalogator raport
 py -m katalogator galeria --folder Z:\Biblioteka --pin 1234   # galeria dla telefonu (serwer)
 ```
 </details>
+
+Ocena, czy oczy są otwarte: model OCEC-S (https://github.com/PINTO0309/ocec, licencja MIT, © 2025 Katsuya Hyodo).
 
 ffmpeg (https://ffmpeg.org, licencja GPL) — kompilacja z pakietu imageio-ffmpeg, dołączana do instalatora jako
 osobny program `ffmpeg\ffmpeg.exe` (podgląd i miniatury filmów).

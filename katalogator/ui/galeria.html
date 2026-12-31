@@ -269,6 +269,15 @@ body.pasek-schowany #pasek-pokaz{display:block;position:fixed;top:0;right:14px;z
   display:none;place-items:center;font-weight:800}
 .k.osoba.wyb .zn-wyb{display:grid}
 /* kółko do zaznaczania: na komputerze po najechaniu, w trybie zaznaczania zawsze */
+.k.osoba .zn-min{position:absolute;top:calc(78% - 62px);right:14%;width:32px;height:32px;border-radius:50%;display:none;place-items:center;padding:0;border:1px solid var(--lin);background:var(--panel);color:var(--fg);cursor:pointer;z-index:2}
+.k.osoba .zn-min:hover{border-color:var(--akc);color:var(--akc)}.wybiera .k.osoba .zn-min{display:none!important}
+@media (hover:hover){.k.osoba:hover .zn-min,.k.osoba:focus-within .zn-min{display:grid}}
+.dlg-pyt .okno.min-wybor{width:min(720px,94vw);max-width:none;max-height:min(86vh,820px);display:flex;flex-direction:column}.min-opis{margin:0 0 12px;color:var(--mut);font-size:13px;text-align:left}
+.min-siatka{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:10px;overflow:auto;padding:4px;flex:1;min-height:120px;align-content:start}
+.min-siatka button{border:0;background:none;padding:0;cursor:pointer;color:var(--mut);font:inherit;font-size:11.5px;min-width:0}
+.min-siatka img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:50%;border:2px solid var(--lin);background:var(--pod,var(--panel))}
+.min-siatka span{display:block;margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.min-siatka button:hover img,.min-siatka button:focus-visible img{border-color:var(--akc)}.min-siatka .wybrana img{border-color:var(--akc);box-shadow:0 0 0 3px var(--akc-miekki)}.min-siatka .wybrana{color:var(--fg);font-weight:600}
 .osoby-zm .k.osoba .zn-wyb{z-index:2;cursor:pointer}
 .wybiera .k.osoba:not(.wyb) .zn-wyb{display:grid;background:var(--panel);color:transparent;border:2px solid var(--mut)}
 @media (hover:hover){.osoby-zm .k.osoba:not(.wyb):hover .zn-wyb{display:grid;background:var(--panel);color:var(--mut);border:2px solid var(--mut)}}

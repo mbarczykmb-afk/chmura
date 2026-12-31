@@ -1087,6 +1087,7 @@ function rysujFiltr() {
       if (w.polaczono) { z.osoba = w.polaczono; toastG(`👤 Połączono z „${n.trim()}” — to ta sama osoba.`, cofnijOsoby); }
       osoby.dane = null; z.nazwa = n.trim(); pokazWyniki(z);
     }, "Nadaj imię — potem znajdziesz tę osobę także wpisując imię w wyszukiwarkę"),
+    przycisk("Zmień miniaturę", () => wybierzMiniature({id: z.osoba, nazwa: z.nazwa === "Bez imienia" ? "" : z.nazwa}), "Wybierz, która twarz ma być na liście osób"),
     przycisk("🙈 Ukryj", async () => { await post("/api/g/osoba/ukryj", {id: z.osoba, tak: true}); widok("osoby"); toastG("Ukryto osobę. Zdjęcia zostają.", cofnijOsoby); },
              "Ukryj tę osobę na liście (np. obcy w tle) — zdjęcia zostają"));
     if (g.razem) f.append(przycisk("＋ Zapisz jako album", () => zapiszJakoAlbum(z.nazwa || "Osoba"), "Nowy album ze zdjęciami tej osoby"));
@@ -1285,6 +1286,7 @@ function filtrOsob(f, inf) {
   }
   if (n) {
     f.append(przycisk(n > 1 ? `Podpisz jako jedną (${n})` : "Podpisz", podpiszZaznaczone, "Jedno imię dla zaznaczonych twarzy; staną się jedną osobą", "akt"));
+    if (n === 1) f.append(przycisk("Zmień miniaturę", () => { const o = osoby.dane.osoby.find(x => x.id === ids[0]); koniecZaznaczaniaOsob(); if (o) wybierzMiniature(o); }, "Wybierz, która twarz ma być na liście"));
     if (n > 1) f.append(przycisk("Połącz bez imienia", () => zmienOsoby("/api/g/osoba/polacz", {ids}, "Połączono w jedną osobę."), "Ta sama osoba rozpoznana jako kilka"));
     f.append(przycisk("Ukryj", () => zmienOsoby("/api/g/osoba/ukryj", {ids, tak: true}, `Ukryto: ${liczbaOsob(n)}. Zdjęcia zostają.`), "Zniknie z listy osób, zdjęcia zostają"));
   }
@@ -1379,6 +1381,36 @@ document.addEventListener("keydown", e => {   // osoby: T / N / spacja / P przy 
   const a = {t: p.tak, n: p.nie, " ": p.pomin, p: p.wiecej}[e.key.toLowerCase()];
   if (a) { e.preventDefault(); a(); }
 });
+// miniatura osoby: program proponuje twarze z otwartymi oczami, a Ty możesz wskazać dowolną
+function wybierzMiniature(o) {
+  const el = (t, k, x) => { const e = document.createElement(t); if (k) e.className = k; if (x) e.textContent = x; return e; };
+  const guzik = (t, k, akcja) => { const b = el("button", k, t); b.type = "button"; b.onclick = akcja; return b; };
+  const tlo = el("div", "dlg-pyt"), okno = el("div", "okno min-wybor"), siatka = el("div", "min-siatka"), dol = el("div", "pyt-dol"), przed = document.activeElement;
+  tlo.setAttribute("role", "dialog"); tlo.setAttribute("aria-modal", "true"); tlo.setAttribute("aria-label", "Miniatura osoby");
+  const zamknij = () => { document.removeEventListener("keydown", klaw, true); tlo.remove(); if (przed && przed.isConnected) przed.focus({preventScroll: true}); };
+  const klaw = e => { if (e.key === "Escape") { e.preventDefault(); zamknij(); } e.stopPropagation(); };
+  const zapisz = async twarz => {
+    try { await post("/api/g/osoba/miniatura", {id: o.id, twarz}); } catch (e) { toastG(e.message); return; }
+    zamknij(); toastG(twarz ? "Zmieniono miniaturę." : "Miniaturę znowu wybiera program.", cofnijOsoby); osoby.dane = g.widok === "osoby" ? osoby.dane : null; if (g.widok === "osoby") rysujOsoby();
+  };
+  const sam = guzik("Niech wybiera program", "pyt-nie", () => zapisz(0)), wiecej = guzik("Pokaż więcej", "pyt-nie", () => doczytaj()); sam.hidden = wiecej.hidden = true;
+  let ile = 0;
+  const doczytaj = async () => {
+    wiecej.disabled = true;
+    let d; try { d = await api("/api/g/osoba-twarze", {id: o.id, wybor: 1, od: ile}); } catch (e) { siatka.textContent = e.message; return; }
+    if (!ile) siatka.replaceChildren(...(d.twarze.length ? [] : [el("p", "", "Nie ma już zdjęć tej osoby.")]));
+    for (const t of d.twarze) {
+      const b = guzik("", t.id === d.wybrana ? "wybrana" : "", () => zapisz(t.id)), im = new Image(), kiedy = t.data ? new Date(t.data.slice(0, 10) + "T12:00").toLocaleDateString("pl-PL", {month: "long", year: "numeric"}) : "";
+      im.src = url("/api/g/twarz", {id: t.id}); im.alt = ""; im.loading = "lazy"; b.ariaLabel = `Twarz${kiedy ? ", " + kiedy : ""}${t.id === d.wybrana ? ", wybrana" : ""}`; b.append(im, el("span", "", kiedy)); siatka.append(b);
+    }
+    if (!ile && siatka.querySelector("button")) siatka.querySelector("button").focus({preventScroll: true});
+    ile += d.twarze.length; sam.hidden = !d.wybrana; wiecej.hidden = ile >= d.razem; wiecej.disabled = false;
+  };
+  const gl = el("div", "por-gl"); gl.append(el("div", "pyt-tekst", o.nazwa ? `Miniatura: ${o.nazwa}` : "Miniatura osoby"), guzik("✕", "por-x", zamknij)); gl.lastChild.ariaLabel = gl.lastChild.title = "Zamknij";
+  siatka.append(el("p", "", "Wczytuję…")); dol.append(sam, wiecej);
+  okno.append(gl, el("p", "min-opis", "Kliknij twarz, która ma być na liście. Najpierw te na wprost i z otwartymi oczami."), siatka, dol); tlo.append(okno); tlo.onmousedown = e => { if (e.target === tlo) zamknij(); };
+  document.addEventListener("keydown", klaw, true); document.body.append(tlo); gl.lastChild.focus({preventScroll: true}); doczytaj();
+}
 // dwa duże zdjęcia obok siebie, twarz w ramce; ‹ › to inne zdjęcia tej osoby, klik w zdjęcie = twarz z bliska
 function porownajOsoby(p, tak, nie, pomin) {
   const el = (t, k, x) => { const e = document.createElement(t); if (k) e.className = k; if (x) e.textContent = x; return e; };
@@ -1516,6 +1548,10 @@ async function rysujOsoby() {
     osoby.zegar = setTimeout(odswiez, 2500);
   };
   if (d.stan && d.stan.trwa) osoby.zegar = setTimeout(odswiez, 2500);
+  else if (d.ocenia) {   // program ocenia właśnie, na których zdjęciach oczy są otwarte: miniatury poprawiają się same
+    const jeszcze = () => { if (g.widok !== "osoby" || osoby.dane !== d) return; if (osoby.wyb.size || osoby.tryb || document.querySelector(".imie-pole,.dlg-pyt")) osoby.zegar = setTimeout(jeszcze, 5000); else rysujOsoby(); };
+    osoby.zegar = setTimeout(jeszcze, osoby.ocenia = Math.min(30000, (osoby.ocenia || 2500) * 2));
+  } else osoby.ocenia = 0;
   rysujFiltr();
   // kafelki, w których nic się nie zmieniło, zostają: po wpisaniu imienia nie wczytujemy od nowa tysięcy twarzy
   const stare = new Map([...s.querySelectorAll(":scope>.k.osoba")].map(k => [k.dataset.osoba, k])), nowe = [];
@@ -1548,6 +1584,10 @@ async function rysujOsoby() {
     op.children[1].textContent = liczbaZdjec(o.n) + (o.ukryta ? " · ukryta" : "");
     k.title = (o.nazwa || "Bez imienia") + " — kliknij: zdjęcia" + (zmieniaOsoby() ? " · Ctrl+klik albo kółko w rogu: zaznacz" : "");
     k.append(zn, ob, op);
+    if (zmieniaOsoby()) {
+      const m = document.createElement("button"); m.type = "button"; m.className = "zn-min"; m.title = m.ariaLabel = `Zmień miniaturę: ${o.nazwa || "bez imienia"}`; m.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
+      m.onclick = e => { e.stopPropagation(); wybierzMiniature(o); }; k.append(m);
+    }
     const zaznacz = e => {
       const kaf = [...s.querySelectorAll(":scope>.k.osoba")], i = kaf.indexOf(k), od = osoby.ost === null ? -1 : kaf.findIndex(x => +JSON.parse(x.dataset.osoba)[0] === osoby.ost);
       const wlacz = !osoby.wyb.has(o.id), zakres = e.shiftKey && od >= 0 ? kaf.slice(Math.min(i, od), Math.max(i, od) + 1) : [k];

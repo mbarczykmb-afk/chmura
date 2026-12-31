@@ -214,7 +214,7 @@ def obsluz_api(g: Galeria, sciezka: str, q: dict, okno: bool = False):
         if sciezka == "/api/g/twarze-pliku":
             return twarze.twarze_pliku(g, i("id")), None
         if sciezka == "/api/g/osoba-twarze":   # „Nie wiem, pokaż zdjęcia” przy „Czy to ta sama osoba?”
-            return twarze.twarze_osoby(g, i("id"), i("twarz")), None
+            return (twarze.twarze_do_wyboru(g, i("id"), i("od")) if q.get("wybor") else twarze.twarze_osoby(g, i("id"), i("twarz"))), None
         return g.osoba(i("id"), i("od"), min(i("ile", 200), 500)), None
     if sciezka == "/api/g/plik":
         return g.plik(i("id")) or {"blad": "nie ma takiego pliku"}, None
@@ -375,6 +375,8 @@ def obsluz_post(g: Galeria, sciezka: str, dane: dict) -> dict | None:
             return twarze.zdecyduj(g, int(dane.get("a") or 0), int(dane.get("b") or 0), bool(dane.get("tak")))
         if sciezka == "/api/g/osoba/ukryj":
             return twarze.ukryj(g, ids or o, bool(dane.get("tak", True)))
+        if sciezka == "/api/g/osoba/miniatura":
+            return twarze.ustaw_miniature(g, o, int(dane.get("twarz") or 0))
         if sciezka == "/api/g/osoba/cofnij":
             return twarze.cofnij(g)
         if sciezka == "/api/g/twarz/odlacz":

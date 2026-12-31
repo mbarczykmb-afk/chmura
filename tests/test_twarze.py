@@ -4,6 +4,7 @@ import shutil
 import time
 from pathlib import Path
 
+from PIL import Image
 import pytest
 
 np = pytest.importorskip("numpy")
@@ -329,10 +330,11 @@ def test_obcy_z_tla_to_male_twarze_z_jednego_dnia(tmp_path):
 def test_starsze_twarze_oceniane_z_miniatur(tmp_path, monkeypatch):
     db, g = _baza_osob(tmp_path, ["", "Bez imienia"])
     db.execute("UPDATE g_twarze SET miniatura=x'01' WHERE id=1"); db.commit()
-    prawdziwa = twarze._przod_z_miniatury
-    monkeypatch.setattr(twarze, "_przod_z_miniatury", lambda det, dane, *a: .8 if dane == b"\x01" else prawdziwa(det, dane, *a))
+    prawdziwa = twarze._oceny_z_miniatury
+    monkeypatch.setattr(twarze, "_oceny_z_miniatury", lambda det, oczy, dane, *a: (.8, .9) if dane == b"\x01" else prawdziwa(det, oczy, dane, *a))
     twarze.policz_na_wprost(g, w_tle=False)
     assert dict(db.execute("SELECT id, przod FROM g_twarze_przod").fetchall()) == {1: .8, 2: 0}   # druga nie ma miniatury
+    assert dict(db.execute("SELECT id, oczy FROM g_twarze_oczy").fetchall()) == {1: .9, 2: 0}
     assert db.execute("SELECT COUNT(*) FROM g_osoby WHERE nazwa!=''").fetchone()[0] == 0
 
 
@@ -362,3 +364,37 @@ def test_miniatura_twarzy_pyta_o_jeden_plik(tmp_path):
     assert twarze.miniatura_twarzy(g, 2) is None          # zdjęcie spoza zakresu (np. ukryty album)
     for z in (z for z in zapytania if z.startswith("SELECT")):
         assert not any(r[3].startswith("SCAN") for r in db.execute("EXPLAIN QUERY PLAN " + z)), z
+
+
+def test_miniatura_tylko_z_otwartymi_oczami():
+    # (id, na wprost, pewność, data, oczy)
+    t = [(1, .9, .9, "2024-01-01", .02), (2, .6, .9, "2020-01-01", .95), (3, .1, .9, "2025-01-01", .99), (4, .7, .9, "2019-01-01", .7)]
+    assert twarze._wybierz_twarz(t, 4) == 2                      # zamknięte oczy przegrywają mimo lepszego ustawienia głowy
+    assert twarze._wybierz_twarz(t, 30) == 2                     # duża grupa: najnowsza dobra z otwartymi; profil (3) odpada
+    assert twarze._wybierz_twarz([(1, .9, .9, "2024", .0), (2, .7, .9, "2024", .4)], 2) == 2      # nikt na pewno: najbardziej otwarte
+    assert twarze._wybierz_twarz([(1, .9, .9, "2024", None), (2, .7, .9, "2024", None)], 2) == 1  # jeszcze nie ocenione
+    oczy = twarze._Oczy()
+    assert 0 <= oczy.ocen(Image.new("RGB", (160, 160), "#caa"), [50, 70, 100, 70, 75, 95, 55, 120, 95, 120]) <= 1
+
+
+def test_wybrana_miniatura_zostaje_i_mozna_ja_cofnac(tmp_path):
+    db, g = _baza_osob(tmp_path, ["Ola", "", ""])
+    db.execute("UPDATE g_twarze SET osoba=1 WHERE id IN (2)")
+    db.executemany("INSERT INTO g_twarze_przod VALUES (?,?)", [(1, .9), (2, .5), (3, .9)]); db.executemany("INSERT INTO g_twarze_oczy VALUES (?,?)", [(1, .9), (2, .1), (3, .9)]); db.commit()
+    mini = lambda: {o["id"]: o["twarz"] for o in twarze.osoby(g, True)["osoby"]}  # noqa: E731
+    assert mini()[1] == 1
+    w = twarze.twarze_do_wyboru(g, 1)
+    assert [t["id"] for t in w["twarze"]] == [1, 2] and w["razem"] == 2 and w["wybrana"] is None
+    assert "blad" in twarze.ustaw_miniature(g, 1, 3)               # twarz innej osoby
+    assert twarze.ustaw_miniature(g, 1, 2)["ok"] and mini()[1] == 2 and twarze.twarze_do_wyboru(g, 1)["wybrana"] == 2
+    assert twarze._do_pytania(db, 1, 1)["twarz"] == 2
+    assert twarze.polacz(g, [3, 1])["osoba"] == 1 and mini()[1] == 2    # po połączeniu wybór zostaje
+    twarze.cofnij(g); assert mini()[1] == 2
+    assert twarze.cofnij(g)["opis"] == "zmiana miniatury" and mini()[1] == 1
+    twarze.ustaw_miniature(g, 1, 2)
+    # zdjęcie zmienione na dysku i czytane od nowa: ta sama twarz dalej jest miniaturą
+    db.execute("UPDATE g_twarze SET x=.1, y=.1, w=.2, h=.2 WHERE id=2"); db.commit()
+    twarze._zapisz_twarze(db, "/z/2.jpg", [{"x": .11, "y": .1, "w": .2, "h": .2, "wynik": .9, "wektor": b"1234", "miniatura": b"", "przod": .5, "oczy": .1}], 1)
+    db.commit()
+    nowa = db.execute("SELECT id FROM g_twarze WHERE sciezka='/z/2.jpg' ORDER BY id DESC").fetchone()[0]
+    assert mini()[1] == nowa and db.execute("SELECT x FROM g_twarze WHERE id=?", (nowa,)).fetchone()[0] == .11

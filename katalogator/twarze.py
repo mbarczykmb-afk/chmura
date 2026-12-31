@@ -32,6 +32,7 @@ LOG = logging.getLogger("katalogator.twarze")
 
 DANE = Path(__file__).with_name("dane") / "twarze"
 MODEL_WYKRYWANIA = DANE / "face_detection_yunet_2023mar.onnx"
+MODEL_OCZU = DANE / "oczy_ocec_s.onnx"     # OCEC-S (PINTO0309, MIT): czy oko jest otwarte
 MODEL_ROZPOZNAWANIA = "face_recognition_sface_2021dec.onnx"
 URL_ROZPOZNAWANIA = ("https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/"
                      "face_recognition_sface/face_recognition_sface_2021dec.onnx")
@@ -72,6 +73,7 @@ CREATE INDEX IF NOT EXISTS g_twarze_sciezka ON g_twarze(sciezka);
 DROP INDEX IF EXISTS g_twarze_osoba;
 CREATE INDEX IF NOT EXISTS g_twarze_lista ON g_twarze(osoba, wynik, sciezka);
 CREATE TABLE IF NOT EXISTS g_twarze_przod (id INTEGER PRIMARY KEY, przod REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS g_twarze_oczy (id INTEGER PRIMARY KEY, oczy REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS g_twarze_pary (a INTEGER NOT NULL, b INTEGER NOT NULL, ta_sama INTEGER NOT NULL, PRIMARY KEY (a, b));
 CREATE TABLE IF NOT EXISTS g_twarze_meta (klucz TEXT PRIMARY KEY, wartosc TEXT);
 CREATE TABLE IF NOT EXISTS g_twarze_cofnij (id INTEGER PRIMARY KEY AUTOINCREMENT, opis TEXT NOT NULL, dane TEXT NOT NULL);
@@ -282,6 +284,41 @@ def _jakosc(przod: float, wycinek) -> float:
     return przod * (0.5 + 0.5 * min(1.0, max(wycinek.size) / 130)) * (0.6 + 0.4 * min(1.0, ostrosc / 150))
 
 
+OCZY_OTWARTE = 0.5    # od tylu oboje oczu na pewno otwarte; poniżej bywają też otwarte, ale zmrużone, w cieniu albo za ciemnymi szkłami
+_WYCINKI_OKA = ((0.6, 0.3), (0.75, 0.35), (0.9, 0.45))   # szerokość i wysokość w odległościach między oczami; średnia z trzech jest pewniejsza
+
+
+class _Oczy:
+    """0–1: czy oboje oczu są otwarte (gorsze z dwojga). Liczone z miniatury 160 px i punktów oczu."""
+
+    def __init__(self):
+        import cv2
+        import numpy as np
+        # z pamięci, nie ze ścieżki: OpenCV w Windows nie otwiera ścieżek z polskimi literami
+        self.cv2, self.siec = cv2, cv2.dnn.readNetFromONNX(np.frombuffer(MODEL_OCZU.read_bytes(), np.uint8))
+
+    def ocen(self, rgb, pkt) -> float:
+        import numpy as np
+        p = np.asarray(pkt, np.float64).reshape(5, 2)[:2]
+        d = float(np.hypot(*(p[1] - p[0])))
+        if d < 6:
+            return 0.0
+        u, obraz = (p[1] - p[0]) / d, np.asarray(rgb)
+        obrot, oczy = np.array([[u[0], u[1]], [-u[1], u[0]]]), []
+        for szer, wys in _WYCINKI_OKA:
+            a = np.diag([40 / (szer * d), 24 / (wys * d)]) @ obrot
+            for q in p:
+                m = np.hstack([a, (np.array([20.0, 12.0]) - a @ q)[:, None]])
+                oczy.append(self.cv2.warpAffine(obraz, m, (40, 24), flags=self.cv2.INTER_LINEAR, borderMode=self.cv2.BORDER_REPLICATE))
+        self.siec.setInput(np.stack(oczy).astype(np.float32).transpose(0, 3, 1, 2) / 255)
+        return float(self.siec.forward().reshape(-1, 2).mean(0).min())
+
+    def z_twarzy(self, wyc, pkt, x0: float, y0: float, skala: float) -> float:
+        """Jak `ocen`, gdy punkty są w pikselach dużego zdjęcia: (x0, y0) to róg wycinka, a `skala` jego zmniejszenie."""
+        import numpy as np
+        return self.ocen(wyc, (np.asarray(pkt, np.float64).reshape(5, 2) - [x0, y0]) * skala)
+
+
 def _obraz(sciezka: str):
     """Zdjęcie jako tablica BGR (OpenCV), zmniejszone do BOK, z obrotem z EXIF."""
     import numpy as np
@@ -299,6 +336,7 @@ class _Silnik:
     def __init__(self, model_rozp: Path):
         import cv2
         self.cv2 = cv2
+        self.oczy = _Oczy()
         self.det = cv2.FaceDetectorYN.create(str(MODEL_WYKRYWANIA), "", (320, 320), PEWNOSC, 0.3, 50)
         self.rec = cv2.FaceRecognizerSF.create(str(model_rozp), "")
 
@@ -317,9 +355,11 @@ class _Silnik:
             cecha /= (np.linalg.norm(cecha) or 1.0)
             m = max(fw, fh) * 0.25  # wycinek z marginesem — miniatura w widoku „Osoby”
             wyc = rgb.crop((max(0, int(x - m)), max(0, int(y - m)), min(w, int(x + fw + m)), min(h, int(y + fh + m))))
+            szer = wyc.width
             wyc.thumbnail((160, 160))
             buf = io.BytesIO(); wyc.save(buf, "JPEG", quality=85)
             out.append({"x": x / w, "y": y / h, "w": fw / w, "h": fh / h, "wynik": float(f[14]),
+                        "oczy": self.oczy.z_twarzy(wyc, f[4:14], max(0, int(x - m)), max(0, int(y - m)), wyc.width / max(1, szer)),
                         "przod": _jakosc(na_wprost(f[4:14]), wyc),
                         "wektor": cecha.tobytes(), "miniatura": buf.getvalue()})
         return out
@@ -339,6 +379,7 @@ class _SilnikArcFace:
         # przegląd całej biblioteki trwa godzinami — zostawiamy część procesora, żeby dało się normalnie pracować
         opcje.intra_op_num_threads = max(1, (os.cpu_count() or 2) // 2)
         opcje.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        self.oczy = _Oczy()
         self.det = ort.InferenceSession(_model_szybki(kat / "det_10g.onnx"), opcje, providers=["CPUExecutionProvider"])
         self.rec = ort.InferenceSession(_model_szybki(kat / self.PLIK), opcje, providers=["CPUExecutionProvider"])
         self._kotwice: dict = {}
@@ -392,9 +433,11 @@ class _SilnikArcFace:
                 continue
             m = max(fw, fh) * 0.25
             wyc = rgb.crop((max(0, int(x - m)), max(0, int(y - m)), min(w, int(x + fw + m)), min(h, int(y + fh + m))))
+            szer = wyc.width
             wyc.thumbnail((160, 160))
             buf = io.BytesIO(); wyc.save(buf, "JPEG", quality=85)
             out.append({"x": x / w, "y": y / h, "w": fw / w, "h": fh / h, "wynik": wynik,
+                        "oczy": self.oczy.z_twarzy(wyc, pkt, max(0, int(x - m)), max(0, int(y - m)), wyc.width / max(1, szer)),
                         "przod": _jakosc(na_wprost(pkt), wyc),
                         "wektor": self._cecha(bgr, pkt).tobytes(), "miniatura": buf.getvalue()})
         return out
@@ -421,6 +464,9 @@ def _zapisz_twarze(db, sc: str, lista: list[dict], dim: int) -> None:
     stare = db.execute("SELECT id, x, y, w, h, osoba, reczna, length(wektor) dl FROM g_twarze WHERE sciezka=?",
                        (sc,)).fetchall()
     inne = [r for r in stare if r["dl"] != dim * 4]
+    # zdjęcie czytane od nowa tym samym silnikiem: wybrana miniatura osoby przechodzi na tę samą twarz
+    okladki = [(r, o[0]) for r in stare if r["dl"] == dim * 4 and not r["reczna"]
+               for o in db.execute("SELECT id FROM g_osoby WHERE okladka=?", (r["id"],)).fetchall()]
     db.execute("DELETE FROM g_twarze WHERE sciezka=? AND reczna=0 AND length(wektor)=?", (sc, dim * 4))
     uzyte = set()
     for t in lista:
@@ -434,6 +480,12 @@ def _zapisz_twarze(db, sc: str, lista: list[dict], dim: int) -> None:
                                                            t["miniatura"], osoba, reczna)).lastrowid
         if t.get("przod") is not None:
             db.execute("INSERT OR REPLACE INTO g_twarze_przod VALUES (?,?)", (nowa, t["przod"]))
+        if t.get("oczy") is not None:
+            db.execute("INSERT OR REPLACE INTO g_twarze_oczy VALUES (?,?)", (nowa, t["oczy"]))
+        for r, o in okladki:
+            if _iou((t["x"], t["y"], t["w"], t["h"]), (r["x"], r["y"], r["w"], r["h"])) >= 0.5:
+                db.execute("UPDATE g_osoby SET okladka=? WHERE id=?", (nowa, o))
+                db.execute("UPDATE g_twarze SET osoba=coalesce(osoba, ?) WHERE id=?", (o, nowa))
         if stara is not None:
             db.execute("UPDATE g_osoby SET okladka=? WHERE okladka=?", (nowa, stara))
             for k_ in ("a", "b"):   # Twoje „ta sama / różne osoby” przechodzi na nową twarz
@@ -521,7 +573,7 @@ _PRZOD_TRWA: set[str] = set()
 
 
 def policz_na_wprost(galeria, w_tle: bool = True) -> None:
-    """Twarze znalezione przez starsze wersje: ustawienie głowy liczymy z miniatur zapisanych w bazie, bez czytania zdjęć."""
+    """Twarze znalezione przez starsze wersje: ustawienie głowy i oczy oceniamy z miniatur zapisanych w bazie, bez czytania zdjęć."""
     k = str(galeria.baza)
     if dostepne():
         return
@@ -539,22 +591,34 @@ def policz_na_wprost(galeria, w_tle: bool = True) -> None:
                 przygotuj(db)
                 if db.execute("SELECT 1 FROM g_osoby WHERE nazwa='Bez imienia'").fetchone():   # okno ✎ Imię podpowiadało ten napis jako imię
                     db.execute("UPDATE g_osoby SET nazwa='' WHERE nazwa='Bez imienia'"); db.commit()
-                # najpierw osoby z największą liczbą twarzy — te widać na górze listy
-                kolejka = [r[0] for r in db.execute(
-                    """SELECT t.id FROM g_twarze t INDEXED BY g_twarze_lista
-                       JOIN (SELECT osoba, COUNT(*) n FROM g_twarze INDEXED BY g_twarze_lista WHERE osoba > 0 GROUP BY osoba) s ON s.osoba = t.osoba
-                       WHERE t.id NOT IN (SELECT id FROM g_twarze_przod) ORDER BY s.n DESC, t.osoba, t.id""")]
+                wg: dict[int, list] = {}
+                for o, id_, przod, gotowe in db.execute(
+                    """SELECT t.osoba, t.id, p.przod, e.id FROM g_twarze t INDEXED BY g_twarze_lista LEFT JOIN g_twarze_przod p ON p.id=t.id
+                       LEFT JOIN g_twarze_oczy e ON e.id=t.id WHERE t.osoba > 0"""):
+                    wg.setdefault(o, []).append((-(przod if przod is not None else 1), id_, przod is not None, gotowe is not None))
+                # najpierw po 20 najlepszych twarzy każdej osoby (od tych z największą liczbą zdjęć): miniatury poprawiają się od razu
+                kolejka = []
+                for l_ in wg.values():
+                    kolejka += [(i // 20, -len(l_), id_, p) for i, (_, id_, p, e) in enumerate(sorted(l_)) if not (p and e)]
+                kolejka.sort()
+                z_przodem = {x[2] for x in kolejka if x[3]}
+                kolejka = [x[2] for x in kolejka]
                 if not kolejka:
                     return
+                oczy = _Oczy()
                 t0, det = time.time(), cv2.FaceDetectorYN.create(str(MODEL_WYKRYWANIA), "", (160, 160), 0.5, 0.3, 20)
                 for i in range(0, len(kolejka), 200):
-                    czesc, wyn = kolejka[i:i + 200], []
+                    czesc, wyn, wyn_o = kolejka[i:i + 200], [], []
                     for id_, dane in db.execute(f"SELECT id, miniatura FROM g_twarze WHERE id IN ({','.join('?' * len(czesc))})", czesc).fetchall():
-                        wyn.append((id_, _przod_z_miniatury(det, dane, cv2, np)))
+                        przod, o_ = _oceny_z_miniatury(det, oczy, dane, np)
+                        wyn_o.append((id_, o_))
+                        if id_ not in z_przodem:
+                            wyn.append((id_, przod))
                     db.executemany("INSERT OR REPLACE INTO g_twarze_przod VALUES (?,?)", wyn)
+                    db.executemany("INSERT OR REPLACE INTO g_twarze_oczy VALUES (?,?)", wyn_o)
                     db.commit()
                     time.sleep(0.05)  # program ma w tym czasie działać normalnie
-                LOG.info("Osoby: ustawienie twarzy policzone (%d) w %.0f s", len(kolejka), time.time() - t0)
+                LOG.info("Osoby: ustawienie twarzy i oczy ocenione (%d) w %.0f s", len(kolejka), time.time() - t0)
             finally:
                 db.close()
         except Exception:  # noqa: BLE001 — bez tego zostaje najwyraźniejsza twarz, jak dotąd
@@ -568,7 +632,8 @@ def policz_na_wprost(galeria, w_tle: bool = True) -> None:
         praca()
 
 
-def _przod_z_miniatury(det, dane, cv2, np) -> float:
+def _oceny_z_miniatury(det, oczy, dane, np) -> tuple[float, float]:
+    """(na wprost, oczy otwarte) z miniatury zapisanej w bazie."""
     try:
         with Image.open(io.BytesIO(dane)) as im:
             im = im.convert("RGB")
@@ -577,11 +642,11 @@ def _przod_z_miniatury(det, dane, cv2, np) -> float:
             det.setInputSize((bgr.shape[1], bgr.shape[0]))
             _, wyn = det.detect(bgr)
             if wyn is None or not len(wyn):
-                return 0.0
+                return 0.0, 0.0
             f = max(wyn, key=lambda x: x[2] * x[3])
-            return _jakosc(na_wprost(f[4:14]), im)
+            return _jakosc(na_wprost(f[4:14]), im), oczy.ocen(bgr[:, :, ::-1].copy(), f[4:14])
     except Exception:  # noqa: BLE001 — uszkodzona miniatura
-        return 0.0
+        return 0.0, 0.0
 
 
 def _praca(galeria) -> None:
@@ -902,7 +967,8 @@ def uporzadkuj(db, postep=lambda *_: None, silnik: str | None = None) -> dict:
         zmiany += [(cel, int(ids[n])) for n in lista if not reczne[n] and stare[n] != cel]
     db.executemany("UPDATE g_twarze SET osoba=? WHERE id=?", zmiany)
     db.execute("DELETE FROM g_osoby WHERE nazwa='' AND ukryta=0 AND id NOT IN (SELECT osoba FROM g_twarze WHERE osoba IS NOT NULL)")
-    db.execute("DELETE FROM g_twarze_przod WHERE id NOT IN (SELECT id FROM g_twarze)")
+    for t_ in ("g_twarze_przod", "g_twarze_oczy"):
+        db.execute(f"DELETE FROM {t_} WHERE id NOT IN (SELECT id FROM g_twarze)")
     db.execute("UPDATE g_osoby SET okladka=NULL WHERE okladka IS NOT NULL AND okladka NOT IN (SELECT id FROM g_twarze WHERE osoba=g_osoby.id)")
     db.execute("INSERT OR REPLACE INTO g_twarze_meta VALUES ('grupowanie', ?)", (f"{GRUPOWANIE}/{silnik}",))
     db.execute("INSERT OR REPLACE INTO g_twarze_meta VALUES ('propozycje', ?)",
@@ -946,10 +1012,11 @@ def _propozycje(w, ids, grupy, osoby_grup, zdj, rozne, znane, prog: float, ile: 
 
 def _do_pytania(db, osoba: int, twarz: int) -> dict:
     """Liczba zdjęć i miniatura do pytania o parę: ta sama, którą osoba ma na liście."""
-    l_ = db.execute("""SELECT t.id, p.przod, t.wynik, (SELECT data FROM pliki WHERE sciezka=t.sciezka), t.sciezka
-                       FROM g_twarze t INDEXED BY g_twarze_lista LEFT JOIN g_twarze_przod p ON p.id=t.id WHERE t.osoba=?""", (osoba,)).fetchall()
-    n = len({r[4] for r in l_})
-    return {"n": n, "twarz": _wybierz_twarz([tuple(r)[:4] for r in l_], n) or twarz}
+    l_ = db.execute("""SELECT t.id, p.przod, t.wynik, (SELECT data FROM pliki WHERE sciezka=t.sciezka), e.oczy, t.sciezka
+                       FROM g_twarze t INDEXED BY g_twarze_lista LEFT JOIN g_twarze_przod p ON p.id=t.id LEFT JOIN g_twarze_oczy e ON e.id=t.id
+                       WHERE t.osoba=?""", (osoba,)).fetchall()
+    n, wybrana = len({r[5] for r in l_}), (db.execute("SELECT okladka FROM g_osoby WHERE id=?", (osoba,)).fetchone() or [None])[0]
+    return {"n": n, "twarz": wybrana if wybrana in {r[0] for r in l_} else _wybierz_twarz([tuple(r)[:5] for r in l_], n) or twarz}
 
 
 def propozycje(galeria, ile: int = 12) -> list[dict]:
@@ -1067,6 +1134,7 @@ def _scal(db, z: _zmiana, ids: list[int], cel: int | None = None) -> int:
         if all(t):
             z.para(t[0][0], t[1][0], 1)
         z.twarze_osoby(i)
+        db.execute("UPDATE g_osoby SET okladka=coalesce(okladka, (SELECT okladka FROM g_osoby WHERE id=?)) WHERE id=?", (i, cel))
         db.execute("UPDATE g_twarze SET osoba=? WHERE osoba=?", (cel, i))
         db.execute("DELETE FROM g_osoby WHERE id=?", (i,))
     return cel
@@ -1102,8 +1170,13 @@ DOBRA_TWARZ = 0.75   # „dobra” = co najmniej tyle jakości najlepszej twarzy
 
 
 def _wybierz_twarz(twarze_osoby: list[tuple], zdjec: int) -> int | None:
-    """Miniatura osoby z listy (id, na wprost albo None, pewność, data): patrzy w obiektyw, a w dużej grupie jest też najnowsza."""
-    ocenione = [t for t in twarze_osoby if t[1] is not None]
+    """Miniatura osoby z listy (id, na wprost albo None, pewność, data, oczy albo None): otwarte oczy, patrzy w obiektyw,
+    a w dużej grupie jest też najnowsza. Gdy nikt nie ma na pewno otwartych oczu, najlepsza z tego, co jest."""
+    oczy = [t for t in twarze_osoby if len(t) > 4 and t[4] is not None and t[1] is not None]
+    otwarte = [(t[0], t[1] * (0.2 + 0.8 * t[4]), *t[2:]) for t in oczy if t[4] >= OCZY_OTWARTE and t[1] >= 0.15]   # im pewniej otwarte, tym lepiej
+    if oczy and not otwarte and (naj := max(oczy, key=lambda t: (t[1] * (0.2 + 0.8 * t[4]), t[0])))[1] > 0:
+        return naj[0]
+    ocenione = otwarte or [t for t in twarze_osoby if t[1] is not None]
     if not ocenione or max(t[1] for t in ocenione) <= 0:
         return max(twarze_osoby, key=lambda t: (t[2] or 0, t[0]))[0] if twarze_osoby else None
     naj = max(ocenione, key=lambda t: (t[1], t[2] or 0, t[0]))
@@ -1122,12 +1195,12 @@ def osoby(galeria, wszystkie: bool = False) -> dict:
         # sam indeks g_twarze_lista: tabela trzyma wektory i miniatury (setki MB), a z zimnego dysku czytała się kilkanaście sekund
         daty = dict(db.execute(f"SELECT sciezka, data FROM pliki WHERE rodzaj='zdjecie' {w}", arg).fetchall())
         grupy: dict[int, tuple[list, set]] = {}
-        for o, id_, wynik, sc, przod in db.execute(
-                """SELECT t.osoba, t.id, t.wynik, t.sciezka, p.przod FROM g_twarze t INDEXED BY g_twarze_lista
-                   LEFT JOIN g_twarze_przod p ON p.id = t.id WHERE t.osoba > 0"""):
+        for o, id_, wynik, sc, przod, oczy in db.execute(
+                """SELECT t.osoba, t.id, t.wynik, t.sciezka, p.przod, e.oczy FROM g_twarze t INDEXED BY g_twarze_lista
+                   LEFT JOIN g_twarze_przod p ON p.id = t.id LEFT JOIN g_twarze_oczy e ON e.id = t.id WHERE t.osoba > 0"""):
             if sc in daty:
                 l_, pliki_ = grupy.setdefault(o, ([], set()))
-                l_.append((id_, przod, wynik, daty[sc])); pliki_.add(sc)
+                l_.append((id_, przod, wynik, daty[sc], oczy)); pliki_.add(sc)
         opisy = db.execute("SELECT id, nazwa, ukryta, okladka FROM g_osoby").fetchall()
         przejrzane = db.execute("SELECT COUNT(*) FROM g_twarze_pliki").fetchone()[0]
         ost = db.execute("SELECT opis FROM g_twarze_cofnij ORDER BY id DESC LIMIT 1").fetchone()
@@ -1135,12 +1208,12 @@ def osoby(galeria, wszystkie: bool = False) -> dict:
         db.close()
     zdjec = len(daty)
     lista = [{"id": r["id"], "nazwa": r["nazwa"], "n": len(grupy[r["id"]][1]), "ukryta": bool(r["ukryta"]),
-              "twarz": r["okladka"] or _wybierz_twarz(grupy[r["id"]][0], len(grupy[r["id"]][1]))} for r in opisy if r["id"] in grupy]
+              "twarz": r["okladka"] if r["okladka"] and any(t[0] == r["okladka"] for t in grupy[r["id"]][0]) else _wybierz_twarz(grupy[r["id"]][0], len(grupy[r["id"]][1]))} for r in opisy if r["id"] in grupy]
     lista.sort(key=lambda o: (not o["nazwa"], -o["n"]))
     widoczne = [o for o in lista if not o["ukryta"] and (o["nazwa"] or o["n"] >= 2)]
     return {"osoby": lista if wszystkie else widoczne, "pozostale": len(lista) - len(widoczne),
             "przejrzane": min(przejrzane, zdjec), "zdjec": zdjec, "stan": stan(galeria.baza), "niedostepne": dostepne(),
-            "cofnij": ost[0] if ost else ""}
+            "cofnij": ost[0] if ost else "", "ocenia": str(galeria.baza) in _PRZOD_TRWA}
 
 
 def miniatura_twarzy(galeria, id_: int) -> bytes | None:
@@ -1200,6 +1273,42 @@ def twarze_osoby(galeria, osoba: int, pierwsza: int = 0, ile: int = 40) -> dict:
     finally:
         db.close()
     return {"zdjecia": out}
+
+
+def twarze_do_wyboru(galeria, osoba: int, od: int = 0, ile: int = 60) -> dict:
+    """Miniatury do wyboru dla osoby: najpierw z otwartymi oczami i na wprost."""
+    db = galeria._db()
+    try:
+        przygotuj(db)
+        w, arg = galeria._warunek()
+        daty = {}
+        l_ = db.execute("""SELECT t.id, t.sciezka, p.przod, e.oczy FROM g_twarze t INDEXED BY g_twarze_lista LEFT JOIN g_twarze_przod p ON p.id=t.id
+                           LEFT JOIN g_twarze_oczy e ON e.id=t.id WHERE t.osoba=?""", (int(osoba),)).fetchall()
+        for sc in {r["sciezka"] for r in l_}:
+            r = db.execute(f"SELECT data FROM pliki WHERE sciezka=? AND rodzaj='zdjecie' {w}", [sc, *arg]).fetchone()
+            if r:
+                daty[sc] = r[0] or ""
+        wybrana = (db.execute("SELECT okladka FROM g_osoby WHERE id=?", (int(osoba),)).fetchone() or [None])[0]
+    finally:
+        db.close()
+    l_ = [r for r in l_ if r["sciezka"] in daty]
+    l_.sort(key=lambda r: ((r["oczy"] or 0) < OCZY_OTWARTE or (r["przod"] or 0) < 0.15, -(r["przod"] or 0) * (0.2 + 0.8 * (r["oczy"] or 0)), r["id"]))
+    return {"twarze": [{"id": r["id"], "data": daty[r["sciezka"]]} for r in l_[max(0, od):max(0, od) + ile]], "razem": len(l_),
+            "wybrana": wybrana if any(r["id"] == wybrana for r in l_) else None}
+
+
+def ustaw_miniature(galeria, osoba: int, twarz: int) -> dict:
+    """Miniatura wybrana przez Ciebie; twarz=0: program znowu wybiera sam."""
+    db = galeria._db()
+    try:
+        przygotuj(db)
+        if twarz and not db.execute("SELECT 1 FROM g_twarze WHERE id=? AND osoba=?", (int(twarz), int(osoba))).fetchone():
+            return {"blad": "Tej twarzy nie ma już u tej osoby."}
+        with _zmiana(db, "zmiana miniatury", [int(osoba)]):
+            db.execute("UPDATE g_osoby SET okladka=? WHERE id=?", (int(twarz) or None, int(osoba)))
+    finally:
+        db.close()
+    return {"ok": True}
 
 
 def sciezki_osoby_sql() -> str:
