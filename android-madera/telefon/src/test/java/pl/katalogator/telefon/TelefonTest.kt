@@ -217,6 +217,11 @@ class EkranyTelefonuTest {
         } } }
         val o = r.onNodeWithTag("strony").captureToImage().toPixelMap(); assertEquals(androidx.compose.ui.graphics.Color.Red, o[o.width / 2, o.height / 2])
     }
+    @Test fun wycieczki() { val vm = start(s = Stan(polaczony = true, droga = "sieć domowa", wersjaKomputera = "1.79.0")); zrzut("18-start-wycieczki"); r.onNodeWithText("Wycieczki").performScrollTo().performClick(); r.onNodeWithText("strona ui/trasy/index.html").assertExists(); zrzut("19-wycieczki")
+        assertEquals("Bieganie, 8 km na zachód.gpx", PlikTrasy.nazwa("Bieganie, 8 km na zachód", "gpx")); assertEquals(".._x_y_.fit".trim('.'), PlikTrasy.nazwa("../x\\y?", "fit"))
+        assertTrue(Polozenie.doStrony(null).contains("blad")); assertEquals("window.katGps&&katGps({lat:50.123457,lon:-16.500000,dokl:8})", Polozenie.doStrony(android.location.Location("t").apply { latitude = 50.1234567; longitude = -16.5; accuracy = 8f }))
+        val f = File(app.cacheDir, "gpx").apply { mkdirs() }.resolve("t.gpx").apply { writeText("x") }; assertEquals(android.content.Intent.ACTION_CHOOSER, PlikTrasy.okno(app, f, true).action); assertNotNull(vm) }
+    @Test fun wycieczki_starszy_program() { r.setContent { Motyw { BladStrony(WYCIECZKI, 404, "Nie ma", {}, {}) } }; r.onNodeWithText("Potrzebny nowszy Katalogator").assertExists() }
     @Test fun starszy_program() { r.setContent { Motyw { BladStrony(PODROZE, 403, "Podróże są dostępne tylko na komputerze.", {}, {}) } }; r.onNodeWithText("Potrzebny nowszy Katalogator").assertExists() }
     @Test @Config(sdk = [34], qualifiers = "w900dp-h700dp-land-xhdpi") fun tablet() { start(s = Stan(polaczony = true, komputer = gotowy)).let { vm -> r.onAllNodesWithText("Dograj").onLast().performClick(); vm.pokaz(Stan(polaczony = true, komputer = gotowy)) }; zrzut("9-tablet") }
 }

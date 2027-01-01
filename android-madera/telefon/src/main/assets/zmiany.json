@@ -1,4 +1,10 @@
 [
+  {"wersja": "1.3.0", "data": "2027-01-01", "zmiany": [
+    "Nowa zakładka Wycieczki: wybierz spacer, bieg albo rower i długość, a dostaniesz trasy w okolicy, z mapą, profilem i nawierzchnią (z Katalogatorem 1.79.0 na komputerze)",
+    "Trasę narysujesz też palcem na mapie, punkt po punkcie",
+    "Start z GPS telefonu",
+    "Gotową trasę wyślesz na zegarek Garmin przez Garmin Connect"
+  ]},
   {"wersja": "1.2.0", "data": "2026-12-31", "zmiany": [
     "Podróże bez internetu: „Zapisz w telefonie” przy wyprawie, a mapy i zdjęcia obejrzysz z ekranu Start także przy wyłączonym komputerze",
     "Najlepsze zdjęcia z wyprawy wybrane automatycznie i gotowe do wysłania",

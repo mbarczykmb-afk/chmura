@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
@@ -51,7 +52,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-enum class Zakladka(val nazwa: String, val ikona: ImageVector) { START("Start", Icons.Default.Home), PRZEGLADARKA("Przeglądarka", Icons.Default.PhotoLibrary), PODROZE("Podróże", Icons.Default.TravelExplore), DOGRAJ("Dograj", Icons.Default.Bolt) }
+enum class Zakladka(val nazwa: String, val ikona: ImageVector) { START("Start", Icons.Default.Home), PRZEGLADARKA("Przeglądarka", Icons.Default.PhotoLibrary), PODROZE("Podróże", Icons.Default.TravelExplore), WYCIECZKI("Wycieczki", Icons.Default.Route), DOGRAJ("Dograj", Icons.Default.Bolt) }
 private enum class Nad { NIC, USTAWIENIA, WYBOR }
 
 /** [strona] podmieniają testy (WebView nie rysuje się w Robolectric). */
@@ -77,12 +78,12 @@ fun Glowny(vm: AppVM, prosbaUstawien: Int = 0, strona: (@Composable (AdresStrony
             if (szeroko && pasek) WideNavigationRail(Modifier.fillMaxHeight(), colors = WideNavigationRailDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) { Zakladka.entries.forEach { z -> WideNavigationRailItem(railExpanded = false, selected = z == zak, onClick = { przejdz(z) }, icon = { Icon(z.ikona, null) }, label = { Text(z.nazwa) }) } }
             Scaffold(Modifier.weight(1f), snackbarHost = { SnackbarHost(dymek, if (pasek) Modifier else Modifier.navigationBarsPadding()) }, contentWindowInsets = WindowInsets(0),
                 topBar = { if (zak == Zakladka.DOGRAJ) TopAppBar({ Text("Dograj", Modifier.semantics { heading() }) }, actions = { IconButton(ustawienia) { Icon(Icons.Default.Settings, "Połączenie i ustawienia") } }) },
-                bottomBar = { if (!szeroko && pasek) ShortNavigationBar { Zakladka.entries.forEach { z -> ShortNavigationBarItem(selected = z == zak, onClick = { przejdz(z) }, icon = { Icon(z.ikona, null) }, label = { Text(z.nazwa, maxLines = 1, softWrap = false) }) } } }) { m ->
+                bottomBar = { if (!szeroko && pasek) ShortNavigationBar { Zakladka.entries.forEach { z -> ShortNavigationBarItem(selected = z == zak, onClick = { przejdz(z) }, icon = { Icon(z.ikona, null) }, label = { Text(z.nazwa, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Visible, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, letterSpacing = 0.sp)) }) } } }) { m ->
                 Column(Modifier.padding(m).fillMaxSize()) {
                     if (zak == Zakladka.PRZEGLADARKA && st.staryKomputer) Text("Na komputerze działa Katalogator ${st.wersjaKomputera}. Zaktualizuj go do $POTRZEBNA lub nowszego, żeby mieć wszystkie funkcje.",
                         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.tertiaryContainer).statusBarsPadding().padding(16.dp, 10.dp), color = MaterialTheme.colorScheme.onTertiaryContainer, style = MaterialTheme.typography.bodyMedium)
                     Box(Modifier.fillMaxSize()) {
-                        for ((z, a) in listOf(Zakladka.PRZEGLADARKA to PRZEGLADARKA, Zakladka.PODROZE to PODROZE)) if (z in otwarte && st.polaczony) key(z) {
+                        for ((z, a) in listOf(Zakladka.PRZEGLADARKA to PRZEGLADARKA, Zakladka.PODROZE to PODROZE, Zakladka.WYCIECZKI to pl.katalogator.telefon.WYCIECZKI)) if (z in otwarte && st.polaczony) key(z) {
                             Box(Modifier.zIndex(if (z == zak) 1f else 0f).fillMaxSize().then(if (z != zak) Modifier else if (z == Zakladka.PRZEGLADARKA && st.staryKomputer) Modifier.imePadding() else Modifier.background(MaterialTheme.colorScheme.surfaceContainer).statusBarsPadding().imePadding())) {
                                 if (strona != null) { if (z == zak) strona(a) }
                                 else EkranStrony(vm, a, z == zak && nad == Nad.NIC, if (a == PRZEGLADARKA) odswiezPrz else 0, { v, koniec -> film = if (v != null && koniec != null) v to koniec else null }, doStartu, ustawienia)

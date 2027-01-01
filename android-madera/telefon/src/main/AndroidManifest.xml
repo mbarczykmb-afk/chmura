@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Wycieczki: czy jest Garmin Connect, któremu można oddać trasę -->
+    <queries><package android:name="com.garmin.android.apps.connectmobile" /></queries>
     <!-- usesCleartextTraffic: Katalogator w domu i przez Tailscale (szyfrowany tunel) odpowiada po http -->
     <application
         android:name=".Aplikacja"

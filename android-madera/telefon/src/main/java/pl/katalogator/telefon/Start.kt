@@ -64,15 +64,16 @@ fun EkranStartowy(st: Stan, przejdz: (Zakladka) -> Unit, wyspa: (Wyspa) -> Unit,
                 Row(Modifier.padding(18.dp, 14.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Computer, null); Text("Połącz z komputerem, żeby zobaczyć zdjęcia i podróże", Modifier.weight(1f).padding(horizontal = 14.dp), style = MaterialTheme.typography.titleSmall); Icon(Icons.Default.ChevronRight, null) } }
             val przegladarka = @Composable { m: Modifier -> Kafel("Przeglądarka", "Wszystkie zdjęcia z komputera", 0, m, { przejdz(Zakladka.PRZEGLADARKA) }, true, ikona = Icons.Default.PhotoLibrary) { Box(Modifier.matchParentSize().background(Brush.linearGradient(Marka))) } }
             val podroze = @Composable { m: Modifier -> Kafel("Podróże", "Wyprawy na mapie", 1, m, { przejdz(Zakladka.PODROZE) }, tresc = b.onPrimaryContainer, ikona = Icons.Default.TravelExplore) { Box(Modifier.matchParentSize().background(b.primaryContainer)) } }
+            val wycieczki = @Composable { m: Modifier -> Kafel("Wycieczki", "Trasa na spacer, bieg i rower", 3, m, { przejdz(Zakladka.WYCIECZKI) }, tresc = b.onSecondaryContainer, ikona = Icons.Default.Route) { Box(Modifier.matchParentSize().background(b.secondaryContainer)) } }
             val dograj = @Composable { m: Modifier -> Kafel("Dograj", "Nowe zdjęcia", 2, m, { przejdz(Zakladka.DOGRAJ) }, tresc = b.onTertiaryContainer, ikona = Icons.Default.Bolt) { Box(Modifier.matchParentSize().background(b.tertiaryContainer)) } }
             val kafelWyspy = @Composable { w: Wyspa, nr: Int, m: Modifier -> Kafel(w.aplikacja, "Trasy, miejsca i plan dnia", nr, m, { wyspa(w) }) { Panorama({ 0f }, Modifier.matchParentSize(), w, zywa = false) } }
             if (szeroko) {
                 Row(horizontalArrangement = odstep) { przegladarka(Modifier.weight(2f).height(210.dp)); podroze(Modifier.weight(1f).height(210.dp)); dograj(Modifier.weight(1f).height(210.dp)) }
-                Row(horizontalArrangement = odstep) { kafelWyspy(MADERA, 3, Modifier.weight(1f).height(190.dp)); kafelWyspy(MAJORKA, 4, Modifier.weight(1f).height(190.dp)) }
+                Row(horizontalArrangement = odstep) { wycieczki(Modifier.weight(1f).height(190.dp)); kafelWyspy(MADERA, 3, Modifier.weight(1f).height(190.dp)); kafelWyspy(MAJORKA, 4, Modifier.weight(1f).height(190.dp)) }
             } else {
                 przegladarka(Modifier.fillMaxWidth().heightIn(min = 176.dp))
                 Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = odstep) { podroze(Modifier.weight(1f).heightIn(min = 148.dp).fillMaxHeight()); dograj(Modifier.weight(1f).heightIn(min = 148.dp).fillMaxHeight()) }
-                kafelWyspy(MADERA, 3, Modifier.fillMaxWidth().height(148.dp)); kafelWyspy(MAJORKA, 4, Modifier.fillMaxWidth().height(148.dp))
+                wycieczki(Modifier.fillMaxWidth().heightIn(min = 132.dp)); kafelWyspy(MADERA, 3, Modifier.fillMaxWidth().height(148.dp)); kafelWyspy(MAJORKA, 4, Modifier.fillMaxWidth().height(148.dp))
             }
             if (st.wyprawy.isNotEmpty()) PasekZdjec("Podróże w telefonie", st.wyprawy.map { val o = vm?.okladkaWyprawy(it); DoObejrzenia(o, o, "${it.tytul}\n${it.kiedy}") }) { otworzWyprawe(st.wyprawy[it]) }
             if (st.wspomnienia.isNotEmpty()) { val l = st.wspomnienia.map { DoObejrzenia(vm?.male(it), vm?.duze(it), latTemu(it.rok)) }; PasekZdjec("Tego dnia", l) { ogladaj(l, it) } }

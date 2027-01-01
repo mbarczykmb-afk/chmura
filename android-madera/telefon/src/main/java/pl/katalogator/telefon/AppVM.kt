@@ -214,6 +214,12 @@ class AppVM(app: Application) : AndroidViewModel(app) {
                 .onFailure { e -> if (e !is CancellationException) powiedz("Nie udało się przygotować zdjęć: ${opisBledu(e)}") }
         }
     }
+    fun udostepnijTrase(id: String, f: String, nazwa: String, doGarmina: Boolean, otworz: (Intent) -> Unit) { if (!Regex("[0-9a-z]{6,20}").matches(id)) return
+        viewModelScope.launch {
+            val w = runCatching { withContext(Dispatchers.IO) { val c = getApplication<Application>(); val k = java.io.File(c.cacheDir, "gpx").apply { deleteRecursively(); mkdirs() }; val p = java.io.File(k, PlikTrasy.nazwa(nazwa, f))
+                klient.http.newCall(okhttp3.Request.Builder().url(klient.url("api/trasy/plik", "id" to id, "f" to f) ?: throw java.io.IOException("Nieprawidłowy adres Katalogatora.")).build()).execute().use { r -> if (!r.isSuccessful) throw BladKatalogatora(r.code, "Katalogator odpowiedział błędem ${r.code}."); p.outputStream().use { s -> r.body!!.byteStream().copyTo(s) } }
+                PlikTrasy.okno(c, p, doGarmina) } }
+            w.onSuccess { i -> runCatching { otworz(i) }.onFailure { powiedz("Nie ma aplikacji, która przyjmie trasę.") } }.onFailure { e -> if (e !is CancellationException) powiedz("Nie udało się przygotować trasy: ${opisBledu(e)}") } } }
     fun przerwijUdostepnianie() { wysylanieDoLudzi?.cancel(); _stan.update { it.copy(przygotowanie = null) } }
 
     // --- wersje ---

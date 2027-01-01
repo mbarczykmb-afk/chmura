@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 
 /** Strona Katalogatora w zakładce: [sprawdz] to lekkie zapytanie, które loguje, wybiera adres i mówi, czy jest zgoda. */
@@ -54,6 +55,8 @@ fun EkranStrony(vm: AppVM, adres: AdresStrony, widoczna: Boolean, odswiez: Int, 
     val css = remember { ctx.assets.open("apka.css").bufferedReader().readText().replace("\n", " ") }; val wstecz = remember { ctx.assets.open("wstecz.js").bufferedReader().readText() }
     val tlo = MaterialTheme.colorScheme.surface.toArgb()
     val web = remember(nowa) { utworz(ctx) }
+    val zakres = rememberCoroutineScope(); val szukajGps = { zakres.launch { web.evaluateJavascript(Polozenie.doStrony(Polozenie.ustal(ctx)), null) } }
+    val zgodaGps = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { if (Polozenie.zgoda(ctx)) szukajGps() else web.evaluateJavascript(Polozenie.blad("Aplikacja nie ma zgody na lokalizację. Włączysz ją w ustawieniach telefonu albo wskaż start na mapie."), null) }
     DisposableEffect(web) { onDispose { (web.parent as? ViewGroup)?.removeView(web); web.destroy() } }
 
     LaunchedEffect(web) {
@@ -66,6 +69,10 @@ fun EkranStrony(vm: AppVM, adres: AdresStrony, widoczna: Boolean, odswiez: Int, 
                         vm.udostepnij(u.getQueryParameter("ids").orEmpty().split(',').mapNotNull { it.toLongOrNull() }, u.getQueryParameter("z").orEmpty(), u.getQueryParameter("oryg") == "1") { ctx.startActivity(it) }
                     if (u.host == "zapisz-wyprawe" && z.isForMainFrame && v.url?.let { nasz(Uri.parse(it)) } == true) { fun q(n: String) = u.getQueryParameter(n).orEmpty()
                         vm.zapiszWyprawe(Wyprawa(q("id"), q("tytul").ifEmpty { "Wyprawa" }, q("kiedy"), q("od"), q("plik"))) }
+                    if (z.isForMainFrame && v.url?.let { nasz(Uri.parse(it)) } == true) when (u.host) {      // Wycieczki: GPS telefonu i trasa dla Garmin Connect
+                        "gps" -> if (Polozenie.zgoda(ctx)) szukajGps() else zgodaGps.launch(Polozenie.zgody)
+                        "trasa" -> vm.udostepnijTrase(u.getQueryParameter("id").orEmpty(), if (u.getQueryParameter("f") == "fit") "fit" else "gpx", u.getQueryParameter("nazwa").orEmpty(), u.getQueryParameter("cel") == "garmin") { ctx.startActivity(it) }
+                    }
                     return true
                 }
                 if (nasz(u)) return u.path.isNullOrEmpty() || u.path == "/"       // „/” to pilot — w aplikacji zastępują go zakładki
@@ -123,6 +130,7 @@ fun WarstwaStrony(widoczna: Boolean, tresc: @Composable BoxScope.() -> Unit) =
 @Composable
 fun BladStrony(adres: AdresStrony, kod: Int, tekst: String, ponow: () -> Unit, ustawienia: () -> Unit) {
     // starsza wersja programu nie ma tej zgody i odpowiada, że Podróże są tylko na komputerze
+    if (adres == WYCIECZKI && (kod == 404 || kod == 403)) return Pusto(Icons.Default.SystemUpdate, "Potrzebny nowszy Katalogator", "Wycieczki działają od wersji 1.79. Zaktualizuj program na komputerze, a pojawią się tutaj same.", "Sprawdź ponownie", ponow)
     val stary = adres == PODROZE && (kod == 404 || "tylko na komputerze" in tekst)
     when {
         stary -> Pusto(Icons.Default.SystemUpdate, "Potrzebny nowszy Katalogator", "Podróże na telefonie działają od wersji 1.66. Zaktualizuj program na komputerze, a potem włącz zgodę: Podróże → Dane i zdjęcia → Podróże na telefonie.", "Sprawdź ponownie", ponow)

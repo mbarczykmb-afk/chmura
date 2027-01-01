@@ -4,6 +4,8 @@
   const widac = i => { const x = e(i); return !!x && !x.hidden && x.getClientRects().length > 0; };
   const esc = () => document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
   if (document.querySelector(".dlg-pyt")) { esc(); return 1; }
+  if (document.querySelector("dialog[open]")) { document.querySelector("dialog[open]").close(); return 1; }
+  if (typeof wsteczTrasy === "function" && wsteczTrasy()) return 1;      // Wycieczki: z propozycji do ustawień
   for (const [okno, przycisk] of [["eks", "eks-anuluj"], ["nzw", "nzw-anuluj"], ["udo", "udo-zamknij"], ["wybierz", "wyb-anuluj"], ["por", "por-zamknij"], ["ed", "ed-anuluj"],
     ["photo-lightbox-modal", "btn-close-lightbox"], ["photo-upload-modal", "btn-close-photo-modal"], ["booking-modal", "btn-close-booking-modal"],
     ["encrypted-timeline-modal", "btn-close-encrypted-modal"], ["help-modal", "btn-close-help"]])
