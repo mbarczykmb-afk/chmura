@@ -69,3 +69,15 @@ def test_ten_sam_port(tmp_path):
     b, _, _ = aplikacja.uruchom_serwer(tmp_path / "b", port)
     assert b.server_address[1] == port
     b.server_close()
+
+
+def test_pasek_nowej_wersji_jest_nad_kazda_nakladka():
+    """Wszystko, co zakrywa całe okno (z-index 1500), musi wypychać pasek aktualizacji na wierzch."""
+    import re
+    from pathlib import Path
+    ui = Path(aplikacja.__file__).parent / "ui"
+    css = (ui / "index.html").read_text(encoding="utf-8") + (ui / "uklad.css").read_text(encoding="utf-8")
+    nakladki = set(re.findall(r"(#[a-z-]+)\{position:fixed;inset:0;top:var\(--nag,0px\);z-index:1500", css)) - {"#galeria-nakladka"}
+    reguly = re.findall(r"body:is\(\.galeria-otwarta,:has\((.*?)\)\) \.baner", css)
+    assert len(nakladki) >= 4 and len(reguly) == 2
+    assert all(f"{n}:not([hidden])" in r for n in nakladki for r in reguly)

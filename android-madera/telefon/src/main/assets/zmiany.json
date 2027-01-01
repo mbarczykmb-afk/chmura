@@ -1,4 +1,7 @@
 [
+  {"wersja": "1.3.1", "data": "2027-01-01", "zmiany": [
+    "„Sprawdź aktualizacje” pokazuje odpowiedź: wcześniej chowała się pod ekranem ustawień"
+  ]},
   {"wersja": "1.3.0", "data": "2027-01-01", "zmiany": [
     "Nowa zakładka Wycieczki: wybierz spacer, bieg albo rower i długość, a dostaniesz trasy w okolicy, z mapą, profilem i nawierzchnią (z Katalogatorem 1.79.0 na komputerze)",
     "Trasę narysujesz też palcem na mapie, punkt po punkcie",

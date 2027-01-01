@@ -52,7 +52,7 @@
   .nagl-schowany #bok #nagl-schowaj .ikl,.nagl-schowany #bok #zamknij .ikl,.nagl-schowany #bok #motyw-btn svg{width:17px;height:17px}
   /* to, co otwiera się na całe okno, zaczyna się obok menu */
   #strona-ust,#podroze-nakladka,#wyspa-nakladka,#galeria-nakladka{left:var(--bok,216px)!important}
-  body.galeria-otwarta .baner:not([hidden]){left:calc(50% + var(--bok,216px) / 2);width:min(920px,calc(100vw - var(--bok,216px) - 24px))}
+  body:is(.galeria-otwarta,:has(#strona-dzis:not([hidden]),#strona-ust:not([hidden]),#podroze-nakladka:not([hidden]),#wyspa-nakladka:not([hidden]))) .baner:not([hidden]){left:calc(50% + var(--bok,216px) / 2);width:min(920px,calc(100vw - var(--bok,216px) - 24px))}
   #aktywnosc{left:calc(var(--bok,0px) + 14px)}
   #podroze-pasek b{display:none}
 }

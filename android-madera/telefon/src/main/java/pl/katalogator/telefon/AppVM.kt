@@ -55,7 +55,7 @@ data class Stan(
     val pliki: List<Plik>? = null, val zgoda: Boolean = false, val czesciowo: Boolean = false, val dni: Int = 7, val filmy: Boolean = false, val tylkoAparat: Boolean = true, val odznaczone: Set<String> = emptySet(),
     val wysylka: Postep = Postep(), val przygotowanie: Pair<Int, Int>? = null, val nowaWersja: NowaWersja? = null, val coNowego: List<Zmiany> = emptyList(), val teraz: Long = System.currentTimeMillis(),
     val wspomnienia: List<Foto> = emptyList(), val ulubione: List<Foto> = emptyList(), val wyprawy: List<Wyprawa> = emptyList(), val zUdostepnienia: List<Plik> = emptyList(), val albumy: List<Album> = emptyList(), val album: Album? = null,
-    val auto: Boolean = false, val autoFilmy: Boolean = false, val pilnuje: Boolean = false, val zwalnianie: Zwalnianie? = null,
+    val auto: Boolean = false, val autoFilmy: Boolean = false, val pilnuje: Boolean = false, val zwalnianie: Zwalnianie? = null, val sprawdza: Boolean = false,
 ) {
     val staryKomputer get() = wersjaKomputera.isNotEmpty() && Aktualizacje.porownaj(wersjaKomputera, POTRZEBNA) < 0
     /** Kandydaci do wysłania według filtrów (już wysłanych tu nie ma). */
@@ -230,8 +230,9 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     }
     fun zamknijCoNowego() = _stan.update { it.copy(coNowego = emptyList()) }
     fun sprawdzWersje(cicho: Boolean = false) = viewModelScope.launch(Dispatchers.IO) {
+        if (!cicho) _stan.update { it.copy(sprawdza = true, komunikat = null) }
         val w = runCatching { Aktualizacje.sprawdz(klient.http, BuildConfig.VERSION_NAME) }
-        _stan.update { s -> when {
+        _stan.update { o -> val s = if (cicho) o else o.copy(sprawdza = false); when {
             w.isFailure -> if (cicho) s else s.copy(komunikat = "Nie udało się sprawdzić wersji: ${opisBledu(w.exceptionOrNull()!!)}")
             w.getOrNull() == null -> if (cicho) s else s.copy(komunikat = "Masz najnowszą wersję (${BuildConfig.VERSION_NAME}).")
             cicho && ust.getString("pominieta", "") == w.getOrNull()!!.wersja -> s

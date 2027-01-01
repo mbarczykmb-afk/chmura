@@ -41,6 +41,7 @@ $("raport-github").onclick = async () => {
 
 // ---------- aktualizacje ----------
 async function sprawdzAktualizacje(wymus) {
+  if (wymus) toast("Sprawdzam, czy jest nowa wersja…");
   try {
     const w = await api("/api/aktualizacja" + (wymus ? "?wymus=1" : ""));
     akt.info = w;
@@ -49,6 +50,7 @@ async function sprawdzAktualizacje(wymus) {
     const pokaz = w.nowa && (wymus || pominieta !== w.najnowsza);
     $("baner-akt").hidden = !pokaz;
     if (pokaz) {
+      if (wymus) document.querySelectorAll(".toast").forEach(t => t.remove());
       $("baner-tekst").textContent = `Dostępna jest nowa wersja Katalogatora: ${w.najnowsza} (masz ${w.biezaca}).`;
       $("baner-instaluj").hidden = !(w.url_instalatora && stan.windows);
     }

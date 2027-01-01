@@ -76,7 +76,7 @@ fun Glowny(vm: AppVM, prosbaUstawien: Int = 0, strona: (@Composable (AdresStrony
         val szeroko = maxWidth >= 600.dp; val pasek = zak != Zakladka.START
         Row(Modifier.fillMaxSize()) {
             if (szeroko && pasek) WideNavigationRail(Modifier.fillMaxHeight(), colors = WideNavigationRailDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) { Zakladka.entries.forEach { z -> WideNavigationRailItem(railExpanded = false, selected = z == zak, onClick = { przejdz(z) }, icon = { Icon(z.ikona, null) }, label = { Text(z.nazwa) }) } }
-            Scaffold(Modifier.weight(1f), snackbarHost = { SnackbarHost(dymek, if (pasek) Modifier else Modifier.navigationBarsPadding()) }, contentWindowInsets = WindowInsets(0),
+            Scaffold(Modifier.weight(1f), snackbarHost = { if (nad == Nad.NIC) SnackbarHost(dymek, if (pasek) Modifier else Modifier.navigationBarsPadding()) }, contentWindowInsets = WindowInsets(0),
                 topBar = { if (zak == Zakladka.DOGRAJ) TopAppBar({ Text("Dograj", Modifier.semantics { heading() }) }, actions = { IconButton(ustawienia) { Icon(Icons.Default.Settings, "Połączenie i ustawienia") } }) },
                 bottomBar = { if (!szeroko && pasek) ShortNavigationBar { Zakladka.entries.forEach { z -> ShortNavigationBarItem(selected = z == zak, onClick = { przejdz(z) }, icon = { Icon(z.ikona, null) }, label = { Text(z.nazwa, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Visible, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, letterSpacing = 0.sp)) }) } } }) { m ->
                 Column(Modifier.padding(m).fillMaxSize()) {
@@ -97,7 +97,8 @@ fun Glowny(vm: AppVM, prosbaUstawien: Int = 0, strona: (@Composable (AdresStrony
             }
         }
         if (nad != Nad.NIC) { val zamknij = { nad = Nad.NIC; cel = null }; BackHandler(onBack = zamknij)
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { if (nad == Nad.WYBOR) EkranWyboru(st, vm, zamknij) else EkranPolaczenia(st, vm, zamknij) } }
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { if (nad == Nad.WYBOR) EkranWyboru(st, vm, zamknij) else EkranPolaczenia(st, vm, zamknij) }
+            SnackbarHost(dymek, Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding().imePadding()) }      // komunikat nad ustawieniami, a nie pod nimi
         OknoWersji(st, vm)
         if (st.zUdostepnienia.isNotEmpty()) OknoUdostepnionych(st, vm, { przejdz(Zakladka.DOGRAJ) }, ustawienia)
         wyprawa?.let { w -> vm.plikWyprawy(w)?.let { EkranWyprawy(w, it, { wyprawa = null }) { wyprawa = null; vm.usunWyprawe(w) } } }
@@ -124,7 +125,7 @@ fun EkranPolaczenia(st: Stan, vm: AppVM, wroc: () -> Unit) {
             if (st.polaczony) Text("Połączono" + st.droga?.let { ": $it" }.orEmpty() + (if (st.wersjaKomputera.isNotEmpty()) "\nKatalogator na komputerze: ${st.wersjaKomputera}" + (if (st.staryKomputer) " (za stary, potrzebny $POTRZEBNA)" else "") else ""), color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (st.polaczony) SamoWDomu(st, vm)
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text("Wersja ${BuildConfig.VERSION_NAME}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant); TextButton({ vm.sprawdzWersje() }) { Text("Sprawdź aktualizacje") } }
+                Text("Wersja ${BuildConfig.VERSION_NAME}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant); TextButton({ vm.sprawdzWersje() }, enabled = !st.sprawdza) { Text(if (st.sprawdza) "Sprawdzam…" else "Sprawdź aktualizacje") } }
             Spacer(Modifier.navigationBarsPadding())
         }
     }
