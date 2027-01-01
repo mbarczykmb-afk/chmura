@@ -56,7 +56,7 @@ async function rysujSprawy() {
 
 // ---------- licznik użycia i chowanie zakładek ----------
 const uz = {czeka: {}, ukryte: [], licz: {}, od: null};
-const DO_SCHOWANIA = [["tab:podroze", "Podróże"], ["tab:madera", "Moja Madera"], ["tab:majorka", "Moja Majorka"], ["tab:porzadkowanie", "Porządkowanie"], ["tab:sprzatanie", "Sprzątanie"],
+const DO_SCHOWANIA = [["tab:podroze", "Podróże"], ["tab:trasy", "Wycieczki"], ["tab:madera", "Moja Madera"], ["tab:majorka", "Moja Majorka"], ["tab:porzadkowanie", "Porządkowanie"], ["tab:sprzatanie", "Sprzątanie"],
   ["w-mapa", "Przeglądarka: Mapa"], ["w-kolekcje", "Przeglądarka: Kolekcje"], ["w-foldery", "Przeglądarka: Foldery"], ["w-osoby", "Przeglądarka: Osoby"], ["w-dzien", "Przeglądarka: Tego dnia"]];
 function licz(k) { uz.czeka[k] = (uz.czeka[k] || 0) + 1; uz.licz[k] = {n: ((uz.licz[k] || {}).n || 0) + 1}; }
 async function zapiszUzycie(dod = {}) {

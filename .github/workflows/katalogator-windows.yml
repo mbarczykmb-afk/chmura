@@ -35,6 +35,14 @@ jobs:
       - name: Testy (na Windows)
         run: python -m pytest -q tests
 
+      - name: Próba z prawdziwymi serwerami map (nie blokuje wydania)
+        continue-on-error: true
+        timeout-minutes: 6
+        env:
+          KAT_SIEC: "1"
+          PYTHONIOENCODING: utf-8
+        run: python -m pytest -q -s tests/test_trasy.py -k prawdziwe
+
       - name: Wersja
         id: wersja
         shell: pwsh

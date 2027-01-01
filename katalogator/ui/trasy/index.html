@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pl" data-podroze>
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Wycieczki</title>
+<link rel="icon" href="/ui/ikona-mala.png">
+<link rel="stylesheet" href="/ui/podroze/motyw.css"><link rel="stylesheet" href="/ui/mapa/leaflet.css"><link rel="stylesheet" href="/ui/trasy/trasy.css">
+</head>
+<body>
+<main>
+  <section id="panel" aria-label="Wycieczka">
+    <nav id="karty" role="tablist" aria-label="Sposób">
+      <button role="tab" data-k="szukaj">Zaproponuj</button><button role="tab" data-k="rysuj">Narysuj</button><button role="tab" data-k="moje">Moje trasy<span id="ile"></span></button>
+    </nav>
+    <div id="tresc"></div>
+  </section>
+  <section id="okolica">
+    <div id="mapa" aria-label="Mapa"></div>
+    <div id="narzedzia" role="toolbar" aria-label="Zmiana trasy" hidden></div>
+    <div id="rada" role="status" hidden></div>
+  </section>
+</main>
+<dialog id="okno"></dialog>
+<div id="dymek" role="status" hidden></div>
+<script src="/ui/podroze/katalogator-motyw.js"></script><script src="/ui/ikony.js"></script>
+<script src="/ui/mapa/leaflet.js"></script><script src="/ui/mapa/satelita.js"></script>
+<script src="/ui/trasy/trasy.js"></script>
+</body>
+</html>

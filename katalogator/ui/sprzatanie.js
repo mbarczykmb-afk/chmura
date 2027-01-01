@@ -41,7 +41,7 @@ function oznaczTryby() {
 document.querySelectorAll(".tryby button").forEach(b => {
   b.onclick = async () => {
     const t = b.dataset.tryb;
-    if (t === "madera" || t === "majorka") { otworzWyspe(t); return; }
+    if (t === "trasy" || t === "madera" || t === "majorka") { otworzWyspe(t); return; }
     zamknijWyspe();
     if (t === "dzis") { otworzDzis(); return; }
     if (t === "ustawienia") { otworzUstawienia(); return; }

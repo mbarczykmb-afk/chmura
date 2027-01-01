@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 
 from . import (__version__, aktualizacje, analiza, autorzy, bez_czekania, dodatki, duplikaty, dyski, dzis,
                filmy, galeria, kategorie, kontrola, logi, madera, naprawa, odzyskiwanie, planista, podroze, projekty,
-               przychodzace, reguly, serwis, slady, sprzatanie, usuwanie, wykonawca, wyprawy, wyspa, wysylanie, znikniete)
+               przychodzace, reguly, serwis, slady, sprzatanie, trasy, usuwanie, wykonawca, wyprawy, wyspa, wysylanie, znikniete)
 from .logi import LOG
 from .pomocnicze import UI, W_TOKU, _int, _podobne_hurtem, autostart, autostart_mozliwy, ustaw_autostart
 
@@ -52,6 +52,17 @@ def _handler(stan: Stan, token: str, zamknij):
                 self.send_header(n, v)
             self.end_headers()
             self.wfile.write(dane)
+
+        def _trasy(self, u, q, dane=None):
+            """🥾 Wycieczki: propozycje tras, rysowanie i wysyłka na zegarek — to samo na komputerze i telefonie."""
+            telefon = bool(self.headers.get("X-Z-Telefonu"))
+            try:   # położenie domu to część historii lokalizacji: na telefonie tylko za zgodą na Podróże
+                w = trasy.odpowiedz(stan.katalog, u.path, q, dane, telefon, not telefon or bool(stan.podroze_ust().get("podroze_telefon")))
+            except trasy.BladTrasy as e:
+                return self._wyslij({"blad": str(e)}, kod=HTTPStatus.BAD_REQUEST)
+            if isinstance(w, tuple):
+                return self._wyslij(w[0], w[1], dodatkowe={"Content-Disposition": f'attachment; filename="{w[2]}"'})
+            return self._wyslij(w if w is not None else {"blad": "Nie ma takiej strony."}, kod=HTTPStatus.OK if w is not None else HTTPStatus.NOT_FOUND)
 
         def _podroze_dostep(self, q) -> bool:
             """Token w adresie / nagłówku albo ciasteczko ustawione przy otwarciu strony Podróży (obrazy i skrypty
@@ -403,6 +414,8 @@ def _handler(stan: Stan, token: str, zamknij):
             if u.path == "/api/podroze":
                 stan.podroze_samo()
                 return self._wyslij(stan.podroze_info())
+            if u.path == "/api/trasy" or u.path.startswith("/api/trasy/"):
+                return self._trasy(u, q)
             if u.path.startswith("/api/wyspa"):   # 🌴 zakładki Moja Madera / Moja Majorka
                 w = q.get("w", ["madera"])[0]
                 if w not in madera.OBSZARY:
@@ -741,6 +754,8 @@ def _handler(stan: Stan, token: str, zamknij):
                 if adres.startswith("https://github.com/"):
                     webbrowser.open(adres)
                 return self._wyslij({"ok": True})
+            if u.path.startswith("/api/trasy/"):
+                return self._trasy(u, {}, dane)
             if u.path == "/api/wyspa":
                 w = str(dane.get("wyspa") or "")
                 if w not in madera.OBSZARY:

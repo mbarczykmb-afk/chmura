@@ -677,6 +677,7 @@ body.zdalnie #zamknij,body.zdalnie #telefon-btn{display:none}
     <button role="tab" data-tryb="dzis" title="Dziś: wspomnienia z tego dnia i sprawy, które czekają"><i class="ikl" data-ik="dzis"></i><span class="t"> Dziś</span></button>
     <button role="tab" data-tryb="przegladarka" id="przegladarka-btn" title="Przeglądarka: zdjęcia z dowolnych dysków na osi czasu i mapie — oglądanie (i 🗑 usuwanie, gdy chcesz)"><i class="ikl" data-ik="przegladarka"></i><span class="t"> Przeglądarka</span></button>
     <button role="tab" data-tryb="podroze" title="Podróże: Twoje wyprawy na mapie — trasy GPS, szczyty, rezerwacje, zdjęcia z biblioteki"><i class="ikl" data-ik="podroze"></i><span class="t"> Podróże</span></button>
+    <button role="tab" data-tryb="trasy" title="Wycieczki: trasa w okolicy na spacer, bieg albo rower, rysowanie własnej i wysyłka na zegarek Garmin"><i class="ikl" data-ik="trasa"></i><span class="t"> Wycieczki</span></button>
     <button role="tab" data-tryb="madera" title="Moja Madera: szlaki PR ze statusem, przebyte trasy, ciekawe miejsca i przewodnik — to samo co w aplikacji na telefonie"><i class="ikl" data-ik="madera"></i><span class="t"> Moja Madera</span></button>
     <button role="tab" data-tryb="majorka" title="Moja Majorka: trasy piesze i trailowe, ciekawe miejsca — to samo co w aplikacji na telefonie"><i class="ikl" data-ik="majorka"></i><span class="t"> Moja Majorka</span></button>
     <span class="tr-kreska" role="presentation"></span>
@@ -749,7 +750,7 @@ body.zdalnie #zamknij,body.zdalnie #telefon-btn{display:none}
     <section class="ust-grupa" id="ust-g-podroze"><h2>Podróże</h2><div class="ust" id="ust-podroze"></div></section>
   </div>
 </div>
-<div id="wyspa-nakladka" hidden><iframe data-w="madera" aria-label="Moja Madera" allow="fullscreen" hidden></iframe><iframe data-w="majorka" aria-label="Moja Majorka" allow="fullscreen" hidden></iframe></div>
+<div id="wyspa-nakladka" hidden><iframe data-w="trasy" aria-label="Wycieczki" allow="fullscreen; geolocation" hidden></iframe><iframe data-w="madera" aria-label="Moja Madera" allow="fullscreen" hidden></iframe><iframe data-w="majorka" aria-label="Moja Majorka" allow="fullscreen" hidden></iframe></div>
 <div id="podroze-nakladka" hidden>
   <div id="podroze-pasek" hidden><span class="info" id="podroze-opis"></span>
     <button id="podroze-problem" hidden>Połącz ponownie ze Stravą</button>

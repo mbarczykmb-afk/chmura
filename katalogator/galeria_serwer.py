@@ -215,6 +215,15 @@ class SerwerGalerii:
                 glowny = getattr(stan, "glowny", None)
                 return self._przekaz(cel=glowny) if glowny else self._wyslij(None)
 
+            def _trasy(self, q) -> None:
+                """🥾 Wycieczki na telefonie i iPadzie: po PIN-ie, bez osobnej zgody (to nowe trasy, nie historia lokalizacji), nigdy przez most."""
+                if self._z_mostu():
+                    return self._wyslij({"blad": "Te dane nie są dostępne przez most — połącz się przez dom albo Tailscale."}, kod=HTTPStatus.FORBIDDEN)
+                if not self._ok(q):
+                    return self._wyslij({"blad": "Podaj PIN"}, kod=HTTPStatus.UNAUTHORIZED)
+                glowny = getattr(getattr(s.pilot, "stan", None), "glowny", None)
+                return self._przekaz(cel=glowny) if glowny else self._wyslij(None)
+
             def _ipad(self) -> dict:
                 """Co pokazać na ekranie iPada (/ipad): które zakładki są włączone na komputerze."""
                 stan = None if self._z_mostu() else getattr(s.pilot, "stan", None)
@@ -225,7 +234,7 @@ class SerwerGalerii:
             def _przekaz(self, sciezka_glowna: str | None = None, cel=None) -> None:
                 import http.client
                 from urllib.parse import urlencode
-                wyspa_ok = cel is not None   # zgoda sprawdzona w _wyspa_ipad
+                wyspa_ok = cel is not None   # zgoda sprawdzona w _wyspa_ipad i _trasy
                 cel = cel or self._pelny()
                 if not cel:
                     return self._wyslij({"blad": "Pełny program z telefonu jest wyłączony — na komputerze: 📱 → "
@@ -410,6 +419,8 @@ class SerwerGalerii:
                     return self._wyslij((UI / "ipad" / "index.html").read_bytes(), "text/html; charset=utf-8")
                 if u.path == "/api/ipad":
                     return self._wyslij(self._ipad()) if self._ok(q) else self._wyslij({"blad": "Podaj PIN"}, kod=HTTPStatus.UNAUTHORIZED)
+                if u.path == "/api/trasy" or u.path.startswith("/api/trasy/"):
+                    return self._trasy(q)
                 if u.path == "/api/wyspa" or u.path.startswith("/api/wyspa/"):
                     return self._wyspa_ipad(q)
                 if u.path == "/program":  # 🖥 pełny program (duplikaty, dokumenty, drzewo…) — po PIN-ie
@@ -464,6 +475,8 @@ class SerwerGalerii:
                 if u.path.startswith("/podroze/"):
                     self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 10000))
                     return self._podroze(u, parse_qs(u.query))
+                if u.path.startswith("/api/trasy/"):
+                    return self._trasy(parse_qs(u.query))
                 if u.path == "/api/wyspa":
                     return self._wyspa_ipad(parse_qs(u.query))
                 if u.path.startswith("/api/pilot/") and s.pilot is not None:

@@ -10,6 +10,7 @@ const pamiec = {
 const EKRANY = [
   {id: "przegladarka", nazwa: "Zdjęcia", ikona: "zdjecie", adres: () => "/galeria?z=przegladarka&pilot=1&ipad=1", jest: () => true},
   {id: "podroze", nazwa: "Podróże", ikona: "podroze", adres: () => "/podroze/?ipad=1", jest: s => s.podroze},
+  {id: "trasy", nazwa: "Wycieczki", ikona: "trasa", adres: () => "/ui/trasy/index.html?ipad=1&t=" + encodeURIComponent(pamiec.daj(KLUCZ)), jest: s => s.program},
   {id: "madera", nazwa: "Madera", ikona: "madera", adres: () => "/ui/wyspa/index.html?w=madera&ipad=1", jest: s => s.wyspy},
   {id: "majorka", nazwa: "Majorka", ikona: "majorka", adres: () => "/ui/wyspa/index.html?w=majorka&ipad=1", jest: s => s.wyspy},
   {id: "komputer", nazwa: "Komputer", ikona: "ekran", adres: () => "/?ipad=1", jest: s => s.program, dol: true},

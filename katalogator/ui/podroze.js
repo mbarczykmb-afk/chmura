@@ -24,7 +24,7 @@ function otworzWyspe(w) {
   if (!$("galeria-nakladka").hidden) { zamknijGalerie(); trybGalerii = false; }
   for (const r of ramkiWysp()) {
     r.hidden = r.dataset.w !== w; if (r.hidden) continue;
-    if (!r.src) r.src = `/ui/wyspa/index.html?w=${w}&t=${encodeURIComponent(TOKEN)}`; else r.contentWindow.postMessage("wyspa-pokazana", location.origin);
+    if (!r.src) r.src = `/ui/${w === "trasy" ? "trasy/index.html?" : `wyspa/index.html?w=${w}&`}t=${encodeURIComponent(TOKEN)}`; else r.contentWindow.postMessage("wyspa-pokazana", location.origin);
   }
   window.scrollTo(0, 0); wysokoscNaglowka();
   $("wyspa-nakladka").hidden = false; trybWyspa = w; oznaczTryby();
