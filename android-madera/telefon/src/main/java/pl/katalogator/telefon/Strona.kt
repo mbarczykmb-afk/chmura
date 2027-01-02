@@ -48,7 +48,7 @@ private fun utworz(ctx: Context) = WebView(ctx).apply {
 
 /** [widoczna] = false: strona zostaje w pamięci (miejsce na osi czasu, otwarta wyprawa), tylko jej nie widać. */
 @Composable
-fun EkranStrony(vm: AppVM, adres: AdresStrony, widoczna: Boolean, odswiez: Int, pelnyEkran: (View?, (() -> Unit)?) -> Unit, doStartu: () -> Unit, ustawienia: () -> Unit) {
+fun EkranStrony(vm: AppVM, adres: AdresStrony, widoczna: Boolean, naMape: Long?, poMapie: () -> Unit, odswiez: Int, pelnyEkran: (View?, (() -> Unit)?) -> Unit, doStartu: () -> Unit, ustawienia: () -> Unit) {
     val ctx = LocalContext.current; var etap by remember { mutableStateOf<Etap>(Etap.Laduje) }; var proba by remember { mutableIntStateOf(0) }; var nowa by remember { mutableIntStateOf(0) }
     val baza = remember { mutableStateOf<HttpUrl?>(null) }; var wybor by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
     val pliki = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { l -> wybor?.onReceiveValue(l.toTypedArray()); wybor = null }
@@ -108,6 +108,9 @@ fun EkranStrony(vm: AppVM, adres: AdresStrony, widoczna: Boolean, odswiez: Int, 
             web.loadUrl("$b${adres.strona}")
         }.onFailure { etap = Etap.Blad((it as? BladKatalogatora)?.kod ?: 0, opisBledu(it)) }
     }
+    LaunchedEffect(web, naMape, etap) { val id = naMape ?: return@LaunchedEffect; if (etap is Etap.Blad) return@LaunchedEffect poMapie(); if (etap != Etap.Gotowa) return@LaunchedEffect
+        for (i in 0 until 40) { val w = kotlinx.coroutines.CompletableDeferred<String?>(); web.evaluateJavascript("typeof zlokalizuj==='function'&&typeof g!=='undefined'&&g.start?(zlokalizuj($id),1):0") { w.complete(it) }; if (w.await() == "1") return@LaunchedEffect poMapie(); kotlinx.coroutines.delay(250) }      // skrypty strony jeszcze się wczytują
+        vm.powiedz("Mapa pojedynczego zdjęcia działa z Katalogatorem 1.80 albo nowszym na komputerze."); poMapie() }
     LaunchedEffect(web, tlo) { web.setBackgroundColor(tlo) }
     LaunchedEffect(web, widoczna) { if (widoczna) web.onResume() else web.onPause() }
     BackHandler(widoczna) { if (etap == Etap.Gotowa) web.evaluateJavascript(wstecz) { if (it != "1") doStartu() } else doStartu() }

@@ -1,4 +1,7 @@
 [
+  {"wersja": "1.3.2", "data": "2027-01-02", "zmiany": [
+    "Zdjęcia „Tego dnia” i ulubione na ekranie Start mają po powiększeniu przycisk „Zlokalizuj na mapie” i nazwę miejsca (z Katalogatorem 1.80.0 na komputerze)"
+  ]},
   {"wersja": "1.3.1", "data": "2027-01-01", "zmiany": [
     "„Sprawdź aktualizacje” pokazuje odpowiedź: wcześniej chowała się pod ekranem ustawień"
   ]},

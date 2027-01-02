@@ -529,15 +529,40 @@ function miniMapa(p) {
     g.miniZnacznik = L.marker([p.lat, p.lon]).addTo(g.miniMapa);
     el.onclick = e => {
       e.stopPropagation();
-      const q = g.lista[g.poz]; if (!q || q.lat == null) return;
-      zamknijPelny(); widok("mapa");
-      setTimeout(() => { if (g.mapa) g.mapa.setView([q.lat, q.lon], 16); }, 400);
+      naMape(g.lista[g.poz]);
     };
   }
   g.miniZnacznik.setLatLng([p.lat, p.lon]);
   setTimeout(() => { g.miniMapa.invalidateSize(); g.miniMapa.setView([p.lat, p.lon], 13); }, 30);
-  $("mini-mapa-t").textContent = p.miejsce ? "📍 " + p.miejsce : "📍 miejsce zdjęcia";
+  $("mini-mapa-t").textContent = p.miejsce ? "📍 " + p.miejsce : "📍 pokaż na dużej mapie";
 }
+// 🗺 „Zlokalizuj na mapie”: duża mapa z wyróżnionym miejscem zdjęcia i powrotem do tego samego zdjęcia
+async function naMape(p, powrot = true) {
+  if (!p) return;
+  if (p.lat === undefined || p.lat === null) try { const d = await api("/api/g/plik", {id: p.id}); p.lat = d.lat; p.lon = d.lon; if (p.miejsce == null) p.miejsce = d.miejsce; } catch (e) { toastG(e.message); return; }
+  if (p.lat == null) { toastG("To zdjęcie nie ma zapisanego miejsca." + (MOZE_USUWAC ? " Wskażesz je przyciskiem „Dodaj miejsce”." : "")); return; }
+  const skad = powrot ? {lista: g.lista, poz: g.poz, widok: g.widok, y: scrollY} : null;
+  if (!$("pelny").hidden) zamknijPelny();
+  widok("mapa"); window.katZeStartu = powrot ? 0 : 1;
+  try { await pokazMape(); } catch (e) { info(e.message); }
+  if (g.widok !== "mapa") return;
+  if (g.cel) g.cel.remove();
+  g.skad = skad; info(""); g.mapa.invalidateSize({animate: false}); g.mapa.setView([p.lat, p.lon], 16, {animate: false});
+  const div = document.createElement("div"); div.className = "popup"; const im = new Image(); im.src = miniatura(p.id); im.alt = ""; im.title = "Kliknij, aby zobaczyć całe";
+  const wroc = () => { if (!wrocZMapy()) pokazPelny([p], 0); }; im.onclick = wroc;
+  const n = document.createElement("div"); n.className = "n"; n.textContent = p.miejsce || "Miejsce zdjęcia";
+  const d = document.createElement("div"); d.className = "m"; d.textContent = dataTxt(p.data);
+  const b = document.createElement("button"); b.className = "wroc-zdj"; b.textContent = skad ? "← Wróć do zdjęcia" : "🔍 Całe zdjęcie"; b.onclick = wroc; div.append(im, n, d, b);
+  g.cel = L.circleMarker([p.lat, p.lon], {radius: 13, color: "#fff", weight: 4, fillColor: "#7c3aed", fillOpacity: 1}).addTo(g.mapa).bindPopup(div, {maxWidth: 260, autoPanPadding: [20, 60]}).openPopup();
+}
+function wrocZMapy() {
+  const s = g.skad; if (!s || g.widok !== "mapa") return false;
+  g.skad = null; g.widok = s.widok; uklad(); scrollTo(0, s.y); pokazPelny(s.lista, s.poz); return true;
+}
+// aplikacja na telefonie, ekran Start: od razu mapa z tym zdjęciem
+async function zlokalizuj(id) { await g.start; let p; try { p = await api("/api/g/plik", {id}); } catch (e) { toastG(e.message); return; } naMape(p, false); }
+$("p-namape").onclick = e => { e.stopPropagation(); naMape(biezacy()); };
+document.addEventListener("keydown", e => { if (e.key === "Escape" && $("pelny").hidden && $("lok").hidden && !e.defaultPrevented && wrocZMapy()) { e.preventDefault(); e.stopImmediatePropagation(); } });   // inaczej ten sam Esc zamknąłby zdjęcie
 function zamknijPelny() { stopPokaz(); $("pelny").hidden = true; $("pelny-tresc").replaceChildren(); zoomReset(); zamknijMenuAlb(); }
 
 // ---------- powiększanie: kółko myszy (do kursora), dwuklik, szczypanie na telefonie, przeciąganie ----------
@@ -615,6 +640,7 @@ document.addEventListener("keydown", e => {
   if (e.key === "Delete" && MOZE_USUWAC) $("p-usun").click();
   if ((e.key === "l" || e.key === "L") && MOZE_USUWAC) $("p-miejsce").click();
   if (e.key === "i" || e.key === "I") $("p-info").click();
+  if (e.key === "m" || e.key === "M") $("p-namape").click();
   if ((e.key === "d" || e.key === "D") && W_PROGRAMIE && !$("p-dok").hidden) $("p-dok").click();
   if (e.key === "+" || e.key === "=") zoomUstaw(zoom.s * 1.4);
   if (e.key === "-") zoomUstaw(zoom.s / 1.4);
@@ -643,7 +669,9 @@ function warstwyMapy(mapa, blad) {
   L.control.layers(w, null, {position: "topright"}).addTo(mapa);
   mapa.on("baselayerchange", e => { try { localStorage.setItem("rodzaj-mapy", e.name); } catch (x) { /* bez pamięci */ } });
 }
-async function pokazMape() {
+let mapaWczytuje = null;   // dwa wywołania naraz nie mogą dodać pinezek podwójnie
+function pokazMape() { return mapaWczytuje ||= wczytajMape().finally(() => { mapaWczytuje = null; }); }
+async function wczytajMape() {
   if (!g.mapa) {
     g.mapa = L.map("mapa", {doubleClickZoom: false, worldCopyJump: true}).setView([52, 19], 6);
     let bledy = 0;
@@ -670,7 +698,7 @@ async function pokazMape() {
   });
   g.klaster.addLayers(markery);
   g.mapa.addLayer(g.klaster);
-  if (markery.length) g.mapa.fitBounds(g.klaster.getBounds(), {padding: [30, 30], maxZoom: 14});
+  if (markery.length) g.mapa.fitBounds(g.klaster.getBounds(), {padding: [30, 30], maxZoom: 14, animate: false});   // animacja nadpisałaby „Zlokalizuj na mapie”
   info(markery.length
     ? `${markery.length.toLocaleString("pl-PL")} zdjęć i filmów na mapie · kliknij pinezkę = miniatura, dwa razy = całe zdjęcie` +
       (MOZE_USUWAC ? " · przeciągnij pinezkę = zmień miejsce" : "")
@@ -888,7 +916,7 @@ function uklad() {  // co widać: oś czasu (wykres, miesiące), wyniki/kolekcja
   rysujFiltr();
 }
 function widok(w) {
-  g.widok = w;
+  g.widok = w; g.skad = null; window.katZeStartu = 0;
   if (w === "os" && g.przeladuj) { g.przeladuj = false; g.zrodlo = {typ: "os"}; $("szukaj").value = ""; g.rok = null; start(); }
   else if (w === "os" && g.zrodlo.typ !== "os") { g.zrodlo = {typ: "os"}; $("szukaj").value = ""; wczytajPliki(); }
   uklad();
@@ -2543,5 +2571,5 @@ if (/\.ts\.net$/i.test(location.hostname)) {
       if (r.ok && j.t) { TOKEN = j.t; try { localStorage.setItem(KLUCZ, TOKEN); } catch (e) { /* prywatne okno */ } }
     } catch (e) { /* nie ma połączenia — pokaże się logowanie */ }
   }
-  start();
+  g.start = start();
 })();

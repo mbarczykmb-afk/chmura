@@ -76,8 +76,8 @@ fun EkranStartowy(st: Stan, przejdz: (Zakladka) -> Unit, wyspa: (Wyspa) -> Unit,
                 wycieczki(Modifier.fillMaxWidth().heightIn(min = 132.dp)); kafelWyspy(MADERA, 3, Modifier.fillMaxWidth().height(148.dp)); kafelWyspy(MAJORKA, 4, Modifier.fillMaxWidth().height(148.dp))
             }
             if (st.wyprawy.isNotEmpty()) PasekZdjec("Podróże w telefonie", st.wyprawy.map { val o = vm?.okladkaWyprawy(it); DoObejrzenia(o, o, "${it.tytul}\n${it.kiedy}") }) { otworzWyprawe(st.wyprawy[it]) }
-            if (st.wspomnienia.isNotEmpty()) { val l = st.wspomnienia.map { DoObejrzenia(vm?.male(it), vm?.duze(it), latTemu(it.rok)) }; PasekZdjec("Tego dnia", l) { ogladaj(l, it) } }
-            if (st.ulubione.isNotEmpty()) { val l = st.ulubione.map { val f = vm?.zTelefonu(it); DoObejrzenia(f, f, it.data?.let { d -> pl.katalogator.madera.ui.data(d) } ?: it.nazwa) }; PasekZdjec("Ulubione w telefonie", l, if (st.polaczony) "Odśwież" else null, { vm?.zapiszUlubione() }) { ogladaj(l, it) } }
+            if (st.wspomnienia.isNotEmpty()) { val l = st.wspomnienia.map { DoObejrzenia(vm?.male(it), vm?.duze(it), latTemu(it.rok), it.id) }; PasekZdjec("Tego dnia", l) { ogladaj(l, it) } }
+            if (st.ulubione.isNotEmpty()) { val l = st.ulubione.map { val f = vm?.zTelefonu(it); DoObejrzenia(f, f, it.data?.let { d -> pl.katalogator.madera.ui.data(d) } ?: it.nazwa, it.id.takeIf { st.polaczony }) }; PasekZdjec("Ulubione w telefonie", l, if (st.polaczony) "Odśwież" else null, { vm?.zapiszUlubione() }) { ogladaj(l, it) } }
             else if (st.polaczony) TextButton({ vm?.zapiszUlubione() }) { Icon(Icons.Default.DownloadForOffline, null); Spacer(Modifier.width(8.dp)); Text("Zapisz ulubione zdjęcia w telefonie, bez internetu") }
         }
     }

@@ -6,6 +6,8 @@
   if (document.querySelector(".dlg-pyt")) { esc(); return 1; }
   if (document.querySelector("dialog[open]")) { document.querySelector("dialog[open]").close(); return 1; }
   if (typeof wsteczTrasy === "function" && wsteczTrasy()) return 1;      // Wycieczki: z propozycji do ustawień
+  if (typeof wrocZMapy === "function" && !widac("pelny") && wrocZMapy()) return 1;      // z mapy do zdjęcia, z którego się przyszło
+  if (window.katZeStartu && typeof g !== "undefined" && g.widok === "mapa" && !widac("pelny")) { widok("os"); return 0; }      // mapa otwarta z ekranu Start: wstecz = Start
   for (const [okno, przycisk] of [["eks", "eks-anuluj"], ["nzw", "nzw-anuluj"], ["udo", "udo-zamknij"], ["wybierz", "wyb-anuluj"], ["por", "por-zamknij"], ["ed", "ed-anuluj"],
     ["photo-lightbox-modal", "btn-close-lightbox"], ["photo-upload-modal", "btn-close-photo-modal"], ["booking-modal", "btn-close-booking-modal"],
     ["encrypted-timeline-modal", "btn-close-encrypted-modal"], ["help-modal", "btn-close-help"]])

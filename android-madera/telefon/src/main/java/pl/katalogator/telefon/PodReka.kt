@@ -31,7 +31,9 @@ import java.time.LocalDate
 
 @Serializable data class Foto(val id: Long, val nazwa: String = "", val rodzaj: String = "zdjecie", val data: String? = null) { val rok get() = data?.take(4).orEmpty() }
 @Serializable private data class ListaFot(val pliki: List<Foto> = emptyList(), val razem: Int = 0)
-data class DoObejrzenia(val male: Any?, val duze: Any?, val opis: String)
+/** [id]: numer zdjęcia na komputerze, gdy da się je odszukać na mapie. */
+data class DoObejrzenia(val male: Any?, val duze: Any?, val opis: String, val id: Long? = null)
+@Serializable data class MiejsceZdjecia(val lat: Double? = null, val lon: Double? = null, val miejsce: String? = null)
 
 /** Najwyżej dwa zdjęcia z każdego roku, żeby jeden wyjazd nie zajął całego paska. */
 fun wspomnienia(json: String): List<Foto> = JSON.decodeFromString<ListaFot>(json).pliki.filter { it.rodzaj == "zdjecie" && it.data != null }.groupBy { it.rok }.toSortedMap(reverseOrder()).values.flatMap { l -> if (l.size <= 2) l else listOf(l[l.size / 3], l[l.size * 2 / 3]) }.take(14)
@@ -69,13 +71,17 @@ fun PasekZdjec(tytul: String, l: List<DoObejrzenia>, przycisk: String? = null, a
 }
 
 @Composable
-fun Ogladanie(l: List<DoObejrzenia>, od: Int, zamknij: () -> Unit) { BackHandler(onBack = zamknij); val p = rememberPagerState(od.coerceIn(0, l.lastIndex)) { l.size }
+fun Ogladanie(l: List<DoObejrzenia>, od: Int, gdzie: suspend (Long) -> MiejsceZdjecia? = { null }, naMape: (Int, Long) -> Unit = { _, _ -> }, zamknij: () -> Unit) { BackHandler(onBack = zamknij); val p = rememberPagerState(od.coerceIn(0, l.lastIndex)) { l.size }
+    val x = l[p.currentPage]; val m by produceState<MiejsceZdjecia?>(null, x) { value = null; value = x.id?.let { gdzie(it) } }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         HorizontalPager(p, Modifier.fillMaxSize()) { i -> var sk by remember { mutableFloatStateOf(1f) }; var dx by remember { mutableFloatStateOf(0f) }; var dy by remember { mutableFloatStateOf(0f) }
             val t = rememberTransformableState { z, prz, _ -> sk = (sk * z).coerceIn(1f, 6f); if (sk > 1f) { dx += prz.x; dy += prz.y } else { dx = 0f; dy = 0f } }
             Box(Modifier.fillMaxSize().transformable(t, canPan = { sk > 1f }), Alignment.Center) { AsyncImage(l[i].male, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit); AsyncImage(l[i].duze, l[i].opis, Modifier.fillMaxSize().graphicsLayer(sk, sk, translationX = dx, translationY = dy), contentScale = ContentScale.Fit) } }
         IconButton(zamknij, Modifier.statusBarsPadding().padding(8.dp)) { Icon(Icons.Default.Close, "Zamknij", tint = Color.White) }
-        Text("${l[p.currentPage].opis}   ·   ${p.currentPage + 1} z ${l.size}", Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x99000000)).navigationBarsPadding().padding(16.dp), Color.White) }
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x99000000)).navigationBarsPadding().padding(16.dp), Arrangement.spacedBy(10.dp)) {
+            Text(listOfNotNull(x.opis, m?.miejsce?.takeIf { it.isNotBlank() }, "${p.currentPage + 1} z ${l.size}").joinToString("   ·   "), color = Color.White)
+            if (m != null) { val jest = m?.lat != null; FilledTonalButton({ x.id?.let { naMape(p.currentPage, it) } }, enabled = jest, colors = ButtonDefaults.filledTonalButtonColors(disabledContainerColor = Color(0x33FFFFFF), disabledContentColor = Color(0xCCFFFFFF))) {
+                Icon(if (jest) Icons.Default.Map else Icons.Default.LocationOff, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(if (jest) "Zlokalizuj na mapie" else "Bez zapisanego miejsca") } } } }
 }
 
 /** Zdjęcia i filmy udostępnione z innej aplikacji („Udostępnij” → Katalogator). */

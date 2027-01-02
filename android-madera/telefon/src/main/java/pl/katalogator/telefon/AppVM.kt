@@ -173,6 +173,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
             _stan.update { it.copy(przygotowanie = null, ulubione = u.lista(), komunikat = w.fold({ n -> if (n == 0) "Nie masz jeszcze ulubionych. Oznacz zdjęcia gwiazdką w Przeglądarce." else "W telefonie: ${liczba(n, "ulubione zdjęcie", "ulubione zdjęcia", "ulubionych zdjęć")}. Obejrzysz je bez internetu." }, { e -> if (e is CancellationException) null else opisBledu(e) })) } } }
     fun male(x: Foto) = klient.url("api/g/miniatura", "id" to "${x.id}", "z" to "przegladarka", "srednia" to "1")
     fun duze(x: Foto) = klient.url("api/g/podglad", "id" to "${x.id}", "z" to "przegladarka")
+    suspend fun gdzie(id: Long): MiejsceZdjecia? = withContext(Dispatchers.IO) { runCatching { JSON.decodeFromString<MiejsceZdjecia>(klient.pobierz("api/g/plik", "id" to "$id", "z" to "przegladarka")) }.getOrNull() }
     fun zTelefonu(x: Foto) = a?.ulubione?.plik(x)
 
     // --- wyprawy bez internetu ---

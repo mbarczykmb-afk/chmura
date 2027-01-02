@@ -62,7 +62,7 @@ fun Glowny(vm: AppVM, prosbaUstawien: Int = 0, strona: (@Composable (AdresStrony
     var wybrana by rememberSaveable { mutableStateOf(Zakladka.START) }; var nad by rememberSaveable { mutableStateOf(Nad.NIC) }; var odswiezPrz by rememberSaveable { mutableIntStateOf(0) }
     var cel by rememberSaveable { mutableStateOf<Zakladka?>(null) }      // dokąd przejść po połączeniu z komputerem
     val zak = if (st.polaczony) wybrana else Zakladka.START
-    var otwarte by remember { mutableStateOf(setOf(wybrana)) }; var ogladane by remember { mutableStateOf<Pair<List<DoObejrzenia>, Int>?>(null) }; var film by remember { mutableStateOf<Pair<View, () -> Unit>?>(null) }
+    var otwarte by remember { mutableStateOf(setOf(wybrana)) }; var ogladane by remember { mutableStateOf<Pair<List<DoObejrzenia>, Int>?>(null) }; var naMape by remember { mutableStateOf<Long?>(null) }; var film by remember { mutableStateOf<Pair<View, () -> Unit>?>(null) }
     var wyprawa by remember { mutableStateOf<Wyprawa?>(null) }
     val dymek = remember { SnackbarHostState() }
     LaunchedEffect(st.komunikat) { st.komunikat?.let { dymek.showSnackbar(it, duration = SnackbarDuration.Long); vm.przeczytano() } }
@@ -75,10 +75,10 @@ fun Glowny(vm: AppVM, prosbaUstawien: Int = 0, strona: (@Composable (AdresStrony
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         val szeroko = maxWidth >= 600.dp; val pasek = zak != Zakladka.START
         Row(Modifier.fillMaxSize()) {
-            if (szeroko && pasek) WideNavigationRail(Modifier.fillMaxHeight(), colors = WideNavigationRailDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) { Zakladka.entries.forEach { z -> WideNavigationRailItem(railExpanded = false, selected = z == zak, onClick = { przejdz(z) }, icon = { Icon(z.ikona, null) }, label = { Text(z.nazwa) }) } }
+            if (szeroko && pasek) WideNavigationRail(Modifier.fillMaxHeight(), colors = WideNavigationRailDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) { Zakladka.entries.forEach { z -> WideNavigationRailItem(railExpanded = false, selected = z == zak, onClick = { ogladane = null; przejdz(z) }, icon = { Icon(z.ikona, null) }, label = { Text(z.nazwa) }) } }
             Scaffold(Modifier.weight(1f), snackbarHost = { if (nad == Nad.NIC) SnackbarHost(dymek, if (pasek) Modifier else Modifier.navigationBarsPadding()) }, contentWindowInsets = WindowInsets(0),
                 topBar = { if (zak == Zakladka.DOGRAJ) TopAppBar({ Text("Dograj", Modifier.semantics { heading() }) }, actions = { IconButton(ustawienia) { Icon(Icons.Default.Settings, "Połączenie i ustawienia") } }) },
-                bottomBar = { if (!szeroko && pasek) ShortNavigationBar { Zakladka.entries.forEach { z -> ShortNavigationBarItem(selected = z == zak, onClick = { przejdz(z) }, icon = { Icon(z.ikona, null) }, label = { Text(z.nazwa, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Visible, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, letterSpacing = 0.sp)) }) } } }) { m ->
+                bottomBar = { if (!szeroko && pasek) ShortNavigationBar { Zakladka.entries.forEach { z -> ShortNavigationBarItem(selected = z == zak, onClick = { ogladane = null; przejdz(z) }, icon = { Icon(z.ikona, null) }, label = { Text(z.nazwa, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Visible, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, letterSpacing = 0.sp)) }) } } }) { m ->
                 Column(Modifier.padding(m).fillMaxSize()) {
                     if (zak == Zakladka.PRZEGLADARKA && st.staryKomputer) Text("Na komputerze działa Katalogator ${st.wersjaKomputera}. Zaktualizuj go do $POTRZEBNA lub nowszego, żeby mieć wszystkie funkcje.",
                         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.tertiaryContainer).statusBarsPadding().padding(16.dp, 10.dp), color = MaterialTheme.colorScheme.onTertiaryContainer, style = MaterialTheme.typography.bodyMedium)
@@ -86,7 +86,7 @@ fun Glowny(vm: AppVM, prosbaUstawien: Int = 0, strona: (@Composable (AdresStrony
                         for ((z, a) in listOf(Zakladka.PRZEGLADARKA to PRZEGLADARKA, Zakladka.PODROZE to PODROZE, Zakladka.WYCIECZKI to pl.katalogator.telefon.WYCIECZKI)) if (z in otwarte && st.polaczony) key(z) {
                             Box(Modifier.zIndex(if (z == zak) 1f else 0f).fillMaxSize().then(if (z != zak) Modifier else if (z == Zakladka.PRZEGLADARKA && st.staryKomputer) Modifier.imePadding() else Modifier.background(MaterialTheme.colorScheme.surfaceContainer).statusBarsPadding().imePadding())) {
                                 if (strona != null) { if (z == zak) strona(a) }
-                                else EkranStrony(vm, a, z == zak && nad == Nad.NIC, if (a == PRZEGLADARKA) odswiezPrz else 0, { v, koniec -> film = if (v != null && koniec != null) v to koniec else null }, doStartu, ustawienia)
+                                else EkranStrony(vm, a, z == zak && nad == Nad.NIC, if (a == PRZEGLADARKA) naMape else null, { naMape = null }, if (a == PRZEGLADARKA) odswiezPrz else 0, { v, koniec -> film = if (v != null && koniec != null) v to koniec else null }, doStartu, ustawienia)
                             }
                         }
                         if (zak == Zakladka.START) EkranStartowy(st, przejdz, { WyspaActivity.otworz(ctx, it) }, ustawienia, vm, { l, i -> ogladane = l to i }) { wyprawa = it }
@@ -102,7 +102,7 @@ fun Glowny(vm: AppVM, prosbaUstawien: Int = 0, strona: (@Composable (AdresStrony
         OknoWersji(st, vm)
         if (st.zUdostepnienia.isNotEmpty()) OknoUdostepnionych(st, vm, { przejdz(Zakladka.DOGRAJ) }, ustawienia)
         wyprawa?.let { w -> vm.plikWyprawy(w)?.let { EkranWyprawy(w, it, { wyprawa = null }) { wyprawa = null; vm.usunWyprawe(w) } } }
-        ogladane?.let { (l, i) -> Ogladanie(l, i) { ogladane = null } }
+        if (zak == Zakladka.START) ogladane?.let { (l, i) -> Ogladanie(l, i, vm::gdzie, { nr, id -> ogladane = l to nr; naMape = id; przejdz(Zakladka.PRZEGLADARKA) }) { ogladane = null } }      // po „wstecz” z mapy zdjęcie nadal jest otwarte
         st.przygotowanie?.let { (i, n) -> AlertDialog({}, { TextButton(vm::przerwijUdostepnianie) { Text("Anuluj") } }, title = { Text("Przygotowuję do wysłania") },
             text = { Column { LinearWavyProgressIndicator({ i / n.toFloat() }, Modifier.fillMaxWidth()); Text("$i z $n", Modifier.padding(top = 8.dp)) } }) }
         film?.let { (v, koniec) -> BackHandler { koniec(); film = null }; AndroidView({ v.apply { (parent as? android.view.ViewGroup)?.removeView(this) } }, Modifier.fillMaxSize().background(Color.Black)) }
