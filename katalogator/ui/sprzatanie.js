@@ -277,7 +277,7 @@ naStan.push(() => {  // po zakończeniu usuwania na stałe — odśwież licznik
   if (bylaPracaKosza && !z.trwa) odswiezKosz();
   bylaPracaKosza = !!z.trwa;
 });
-setTimeout(odswiezKosz, 1500);
+setTimeout(odswiezKosz, 10000);   // sam licznik przy koszu: najpierw ekran startowy
 
 // odkładanie w Duplikatach/Podobnych też zmienia Odłożone
 {

@@ -932,6 +932,7 @@ body.zdalnie #zamknij,body.zdalnie #telefon-btn{display:none}
         <div><strong>Tu pojawi się raport ze skanu</strong>
         Ile masz zdjęć i filmów, ile ma lokalizację GPS, z jakich lat, co zajmuje miejsce i ile jest możliwych duplikatów.</div>
       </div>
+      <div class="pusto" id="raport-czeka" role="status" hidden>Liczę podsumowanie skanu. Przy dużej bibliotece trwa to kilkanaście sekund…</div>
       <iframe id="ramka" aria-label="Raport" hidden></iframe>
     </div>
     <div id="widok-drzewo" class="widok" hidden>
@@ -1263,14 +1264,18 @@ function rysuj() {
   rysujDup();
   rysujPasekZadania();
   for (const f of naStan) { try { f(); } catch (e) { console.error(e); } }
+  pokazRaport.start = document.readyState === "complete";   // ekran startowy już wybrany (naStan powyżej)
+  pokazRaport(true);   // zaległy raport: dopiero gdy odsłonisz Porządkowanie
 }
 
 let raportStary = false;
+const ZASLANIA = "body.galeria-otwarta,#strona-dzis:not([hidden]),#strona-ust:not([hidden]),#podroze-nakladka:not([hidden]),#wyspa-nakladka:not([hidden]),#wybor-trybu";
+$("ramka").addEventListener("load", () => { if ($("ramka").getAttribute("src")) { pokazRaport.byl = true; $("raport-czeka").hidden = true; } });
 function pokazRaport(teraz) {   // liczenie raportu dużej biblioteki trwa kilkanaście sekund: tylko gdy go widać
   if (!teraz) raportStary = true;
-  if (!raportStary || zakladka !== "raport" || document.body.classList.contains("galeria-otwarta")) return;
-  raportStary = !stan.ma_wyniki;
-  if (stan.ma_wyniki) $("ramka").src = "/raport?t=" + encodeURIComponent(TOKEN) + "&_=" + Date.now();
+  if (!raportStary || !stan.ma_wyniki || zakladka !== "raport" || !pokazRaport.start || document.querySelector(ZASLANIA)) return;
+  raportStary = false; if (!pokazRaport.byl) $("raport-czeka").hidden = false;
+  $("ramka").src = "/raport?t=" + encodeURIComponent(TOKEN) + "&_=" + Date.now();
 }
 
 function czasTxt(s) {

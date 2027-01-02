@@ -10,7 +10,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import galeria, kontrola, plik_json, podroze, znikniete
+from . import galeria, kontrola, plik_json, podroze, twarze, znikniete
 from .logi import LOG
 
 ILE_WSPOMNIEN = 14
@@ -43,41 +43,83 @@ def wspomnienia(stan, okno: bool = True) -> dict:
             "pliki": [{k: p.get(k) for k in ("id", "data", "rodzaj", "nazwa")} for p in pliki]}
 
 
+class _Czesc:
+    """Jedna sprawa liczona we własnym wątku: dysk, który śpi albo nie odpowiada, nie zatrzymuje pozostałych."""
+
+    def __init__(self, f, po=()):
+        self.gotowe, self.w = threading.Event(), []
+
+        def praca():
+            for p in po:                 # najcięższa na końcu: niech nie zabiera dysku szybkim
+                p.gotowe.wait(5)
+            t0 = time.monotonic()
+            try:
+                f(self.w)
+            except Exception:  # noqa: BLE001 — jedna sprawa nie zabiera całego ekranu
+                LOG.exception("Dziś: %s", f.__name__)
+            self.gotowe.set()
+            if (s := time.monotonic() - t0) > 2:
+                LOG.info("Dziś: %s %.1f s", f.__name__.strip("_"), s)      # widać w raporcie, co spowalnia ekran startowy
+        threading.Thread(target=praca, daemon=True, name="dzis-" + f.__name__).start()
+
+
+_SPRAWY: dict[tuple, dict[str, _Czesc]] = {}      # (projekt, baza, okno) -> ostatnie sprawdzanie
+_SPRAWY_BLOK = threading.Lock()
+
+
+def sprawy_na_raty(stan, okno: bool = True, dalej: bool = False, czekaj: float = 1.0) -> dict:
+    """{sprawy, licze}: to, co gotowe po chwili. `dalej`: dopytanie o resztę tego samego sprawdzania."""
+    klucz = (stan.pid, str(stan.przegladarka.baza), okno)
+    with _SPRAWY_BLOK:
+        b = _SPRAWY.get(klucz)
+        if b is None or not dalej:
+            # część, która jeszcze się liczy, dokończy się raz; drugie równoległe liczenie tylko by ją spowolniło
+            trwa, b = {k: c for k, c in (b or {}).items() if not c.gotowe.is_set()}, {}
+            for f in _czesci(stan, okno):
+                n = f.__name__
+                b[n] = trwa.get(n) or _Czesc(f, list(b.values()) if n == "osoby" else ())
+            _SPRAWY[klucz] = b
+    koniec = time.monotonic() + czekaj
+    for c in b.values():
+        c.gotowe.wait(max(0.0, koniec - time.monotonic()))
+    gotowe = [c for c in b.values() if c.gotowe.is_set()]
+    kolej = {"blad": 0, "uwaga": 1, "info": 2}
+    return {"sprawy": sorted((x for c in gotowe for x in c.w), key=lambda x: kolej[x["stan"]]), "licze": len(gotowe) < len(b)}
+
+
 def sprawy(stan, okno: bool = True) -> list[dict]:
-    """[{id, stan: blad|uwaga|info, tytul, opis, przycisk, akcja}] od najważniejszej. `okno`: program na komputerze."""
-    w: list[dict] = []
+    """Wszystkie sprawy naraz (czeka do końca)."""
+    w = sprawy_na_raty(stan, okno, czekaj=600)
+    return w["sprawy"]
 
-    def d(id_, st, tytul, opis, przycisk, akcja):
+
+def _czesci(stan, okno: bool) -> list:
+    """Funkcje dopisujące do listy sprawy {id, stan: blad|uwaga|info, tytul, opis, przycisk, akcja}. `okno`: program na komputerze."""
+    def d(w, id_, st, tytul, opis, przycisk, akcja):
         w.append({"id": id_, "stan": st, "tytul": tytul, "opis": opis, "przycisk": przycisk, "akcja": akcja})
-
-    def bezpiecznie(f):
-        try:
-            f()
-        except Exception:  # noqa: BLE001 — jedna sprawa nie zabiera całego ekranu
-            LOG.exception("Dziś: %s", f.__name__)
     g = stan.przegladarka.galeria
     foldery = stan.przegladarka.foldery()
 
-    def po_aktualizacji():
+    def po_aktualizacji(w):
         k = kontrola.ostatnia(stan.katalog)
         zle = [x for x in k.get("punkty") or [] if x["stan"] == "blad"]
         if zle and k.get("po_aktualizacji"):
-            d("kontrola", "blad", f"Po aktualizacji do {k['wersja']} coś nie działa", " ".join(f"{x['nazwa']}: {x['opis']}" for x in zle), "Zobacz", "kontrola")
+            d(w, "kontrola", "blad", f"Po aktualizacji do {k['wersja']} coś nie działa", " ".join(f"{x['nazwa']}: {x['opis']}" for x in zle), "Zobacz", "kontrola")
 
-    def odlaczone():
+    def odlaczone(w):
         brak = [f for f in foldery if not os.path.isdir(f)]
         if brak:
-            d("dyski", "uwaga", "Odłączony dysk ze zdjęciami", ", ".join(brak[:3]) + ". Zdjęcia nie zginęły, program ich teraz nie widzi.", "Sprawdź ponownie", "odswiez")
+            d(w, "dyski", "uwaga", "Odłączony dysk ze zdjęciami", ", ".join(brak[:3]) + ". Zdjęcia nie zginęły, program ich teraz nie widzi.", "Sprawdź ponownie", "odswiez")
 
-    def zniknelo():
+    def zniknelo(w):
         w_ = znikniete.wynik(stan)
         n = znikniete.nieprzejrzane(w_)
         if n:
             bez = sum(1 for x in w_["pliki"] if x["stan"] == znikniete.BEZ and not x["widziane"])
-            d("znikniete", "uwaga", _forma(n, "plik zniknął", "pliki zniknęły", "plików zniknęło") + " z dysku", (_forma(bez, "pliku", "plików", "plików") + " nie widać nigdzie indziej." if bez
+            d(w, "znikniete", "uwaga", _forma(n, "plik zniknął", "pliki zniknęły", "plików zniknęło") + " z dysku", (_forma(bez, "pliku", "plików", "plików") + " nie widać nigdzie indziej." if bez
               else "Wszystkie są w kopii zapasowej.") , "Zobacz listę", "znikniete")
 
-    def kopie():
+    def kopie(w):
         k = stan.kopia_stan()
         zly = [p["tekst"] for p in k["punkty"] if p["stan"] == k["poziom"]]
         if k["poziom"] == "ok" or k["tytul"] == "Nie wybrano biblioteki" and not stan.ustawienia.get("zrodla"):
@@ -93,39 +135,38 @@ def sprawy(stan, okno: bool = True) -> list[dict]:
             p, a = "Wypróbuj kopię", "proba"
         else:
             p, a = "Sprawdź pliki", "sprawdz"
-        d("kopia", k["poziom"], k["tytul"], zly[0] if zly else "", p, a)
+        d(w, "kopia", k["poziom"], k["tytul"], zly[0] if zly else "", p, a)
 
-    def nowe():
+    def nowe(w):
         po = stan.przegladarka.opis().get("po_skanie") or {}
         n = int(po.get("nowe") or 0)
         poza = stan.nowe_poza_biblioteka() or 0
         if n:
-            d("nowe", "info", "Dograno " + _forma(n, "nowe zdjęcie", "nowe zdjęcia", "nowych zdjęć"), "Obejrzyj je, zanim zginą wśród starszych.", "Obejrzyj", "nowe")
+            d(w, "nowe", "info", "Dograno " + _forma(n, "nowe zdjęcie", "nowe zdjęcia", "nowych zdjęć"), "Obejrzyj je, zanim zginą wśród starszych.", "Obejrzyj", "nowe")
         if poza:
-            d("porzadek", "info", _forma(poza, "zdjęcie czeka", "zdjęcia czekają", "zdjęć czeka") + " na uporządkowanie", "Leżą poza biblioteką, więc nie obejmuje ich kopia.", "Uporządkuj", "porzadkowanie")
+            d(w, "porzadek", "info", _forma(poza, "zdjęcie czeka", "zdjęcia czekają", "zdjęć czeka") + " na uporządkowanie", "Leżą poza biblioteką, więc nie obejmuje ich kopia.", "Uporządkuj", "porzadkowanie")
         if not foldery:
-            d("start", "uwaga", "Program nie wie jeszcze, gdzie są zdjęcia", "Wskaż folder albo dysk. Niczego nie przeniesiemy.", "Wskaż folder", "przegladarka")
+            d(w, "start", "uwaga", "Program nie wie jeszcze, gdzie są zdjęcia", "Wskaż folder albo dysk. Niczego nie przeniesiemy.", "Wskaż folder", "przegladarka")
 
-    def osoby():
-        w_, _ = galeria.obsluz_api(g, "/api/g/osoby", {}, okno)
-        pary = len(w_.get("pary") or [])
-        bez = [o for o in w_.get("osoby") or [] if not o["nazwa"] and not o["ukryta"] and o["n"] >= 15]
+    def osoby(w):
+        # pytania o pary są gotowe w bazie; przejście wszystkich twarzy (na dużym zbiorze kilkanaście sekund) tylko wtedy, gdy ich nie ma
+        pary = len(twarze.propozycje(g))
+        bez = [] if pary else [o for o in galeria.obsluz_api(g, "/api/g/osoby", {"bez_par": ["1"]}, okno)[0].get("osoby") or []
+                               if not o["nazwa"] and not o["ukryta"] and o["n"] >= 15]
         if pary:
-            d("pary", "info", "Czy to ta sama osoba?", ("Co najmniej " if pary >= 12 else "") + _forma(pary, "pytanie", "pytania", "pytań") + ", odpowiadasz jednym kliknięciem.", "Odpowiedz", "osoby")
+            d(w, "pary", "info", "Czy to ta sama osoba?", ("Co najmniej " if pary >= 12 else "") + _forma(pary, "pytanie", "pytania", "pytań") + ", odpowiadasz jednym kliknięciem.", "Odpowiedz", "osoby")
         elif bez:
-            d("osoby", "info", "Kto to jest?", _forma(len(bez), "osoba", "osoby", "osób") + " bez imienia na co najmniej 15 zdjęciach.", "Podpisz", "osoby")
+            d(w, "osoby", "info", "Kto to jest?", _forma(len(bez), "osoba", "osoby", "osób") + " bez imienia na co najmniej 15 zdjęciach.", "Podpisz", "osoby")
 
-    def wyprawy_():
+    def wyprawy_(w):
         i = stan.podroze_info()
         if ((i.get("slady") or {}).get("pobieranie") or {}).get("problem") == "strava" and okno:
-            d("strava", "uwaga", "Strava odrzuciła połączenie", "Bez niego nowe trasy GPS nie trafią do wypraw.", "Połącz ponownie", "strava")
+            d(w, "strava", "uwaga", "Strava odrzuciła połączenie", "Bez niego nowe trasy GPS nie trafią do wypraw.", "Połącz ponownie", "strava")
         s = i.get("samo") or {}
         if s.get("dopisano") and time.time() - (s.get("czas") or 0) < 7 * 86400:
-            d("wyprawy", "info", "Dopisano " + _forma(int(s["dopisano"]), "nową wyprawę", "nowe wyprawy", "nowych wypraw"), "Znalazłem ją w zdjęciach i śladach GPS." if s["dopisano"] == 1 else "Znalazłem je w zdjęciach i śladach GPS.", "Otwórz Podróże", "podroze")
-    for f in ([po_aktualizacji, odlaczone, zniknelo, kopie] if okno else [odlaczone, zniknelo]) + [nowe, osoby] + ([wyprawy_] if okno or stan.podroze_ust().get("podroze_telefon") else []):
-        bezpiecznie(f)
-    kolej = {"blad": 0, "uwaga": 1, "info": 2}
-    return sorted(w, key=lambda x: kolej[x["stan"]])
+            d(w, "wyprawy", "info", "Dopisano " + _forma(int(s["dopisano"]), "nową wyprawę", "nowe wyprawy", "nowych wypraw"), "Znalazłem ją w zdjęciach i śladach GPS." if s["dopisano"] == 1 else "Znalazłem je w zdjęciach i śladach GPS.", "Otwórz Podróże", "podroze")
+    return ([po_aktualizacji, odlaczone, zniknelo, kopie] if okno else [odlaczone, zniknelo]) + [nowe] \
+        + ([wyprawy_] if okno or stan.podroze_ust().get("podroze_telefon") else []) + [osoby]
 
 
 def slownik(stan, okno: bool = True) -> dict:
@@ -139,7 +180,7 @@ def slownik(stan, okno: bool = True) -> dict:
         except (OSError, ValueError, KeyError, AttributeError):
             pass
     try:
-        o = galeria.obsluz_api(stan.przegladarka.galeria, "/api/g/osoby", {}, okno)[0]
+        o = galeria.obsluz_api(stan.przegladarka.galeria, "/api/g/osoby", {"bez_par": ["1"]}, okno)[0]
         osoby = [{"id": x["id"], "nazwa": x["nazwa"], "twarz": x["twarz"]} for x in o.get("osoby") or [] if x["nazwa"] and not x["ukryta"]]
     except Exception:  # noqa: BLE001
         LOG.exception("Pole poleceń: osoby")

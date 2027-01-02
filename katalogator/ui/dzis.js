@@ -43,15 +43,27 @@ async function rysujWspomnienia() {
   if (w.razem > w.pliki.length) m.append(el("button", {className: "dz-link", textContent: `Wszystkie z tego dnia: ${w.razem.toLocaleString("pl-PL")}`, on: {click: wPrzegladarce("&dzien=1")}}));
 }
 async function rysujSprawy() {
-  const m = $("dz-sprawy"); if (!m.firstChild) m.append(el("p", {className: "dz-pusto", textContent: "Sprawdzam, co czeka…"}));
-  let s, kopia; try { ({sprawy: s, kopia} = await api("/api/dzis")); } catch (e) { m.replaceChildren(el("p", {className: "dz-pusto", textContent: e.message})); return; }
-  dz.sprawy = s;
+  const m = $("dz-sprawy"), nr = dz.nr = (dz.nr || 0) + 1, kolej = []; if (!m.firstChild) m.append(el("p", {className: "dz-pusto", textContent: "Sprawdzam, co czeka…"}));
+  // gotowe sprawy od razu, reszta dochodzi pod spodem; przy odświeżaniu stara lista zostaje do końca sprawdzania
+  for (let dalej = ""; ; dalej = "?dalej=1") {
+    let w; try { w = await api("/api/dzis" + dalej); } catch (e) { if (nr === dz.nr && !kolej.length) m.replaceChildren(el("p", {className: "dz-pusto", textContent: e.message})); return; }
+    if (nr !== dz.nr) return;
+    const nowe = w.sprawy.filter(x => !kolej.includes(x.id)).map(x => x.id);
+    if (!w.licze || !dz.sprawy && nowe.length) {
+      if (!dz.sprawy) { kolej.push(...nowe); w.sprawy.sort((a, b) => kolej.indexOf(a.id) - kolej.indexOf(b.id)); }   // bez przesuwania tego, w co ktoś właśnie klika
+      pokazSprawy(m, w);
+    }
+    if (!w.licze) { dz.sprawy = w.sprawy; return; }
+    await new Promise(r => setTimeout(r, 700));
+  }
+}
+function pokazSprawy(m, {sprawy: s, kopia, licze}) {
   if (!s.length) { m.replaceChildren(el("p", {className: "dz-ok"}, el("b", {textContent: "Wszystko załatwione."}), kopia ? " Zdjęcia mają kopię i nic na Ciebie nie czeka." : " Nic na Ciebie nie czeka.")); return; }
   m.replaceChildren(el("h3", {textContent: "Do zrobienia"}), el("ul", {}, ...s.map((x, nr) => el("li", {className: "s-" + x.stan},
     el("i", {className: "kopia-znak " + x.stan}), el("div", {}, el("b", {textContent: x.tytul}), el("span", {textContent: x.opis})),
     el("button", {className: nr ? "" : "dz-glowny", textContent: x.przycisk, on: {click: async e => {
       if (zostajeNaDzis.has(x.akcja)) { e.target.disabled = true; setTimeout(rysujSprawy, 2500); }
-      try { await (AKCJE_DZIS[x.akcja] || (() => {}))(); } catch (b) { toast(b.message); } }}})))));
+      try { await (AKCJE_DZIS[x.akcja] || (() => {}))(); } catch (b) { toast(b.message); } }}})))), ...(licze ? [el("p", {className: "dz-pusto dz-licze", textContent: "Sprawdzam resztę…"})] : []));
 }
 
 // ---------- licznik użycia i chowanie zakładek ----------

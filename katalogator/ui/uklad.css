@@ -176,7 +176,7 @@ body.w-programie #pasek>#zamknij{display:none}          /* wychodzi się menu z 
 .dz-tasma figcaption b{color:var(--fg);font-size:21px;font-stretch:84%;font-weight:650;margin-right:4px}
 .dz-link{border:0;background:none;padding:4px 0;color:var(--akc);font-weight:600;font-size:14.5px;cursor:pointer}
 .dz-link:hover{text-decoration:underline}:root[data-theme=dark] .dz-link{color:#c9bdff}
-.dz-pusto,.dz-ok{margin:0;color:var(--mut);font-size:15px}.dz-ok b{color:var(--fg)}
+.dz-licze{margin-top:12px!important}.dz-pusto,.dz-ok{margin:0;color:var(--mut);font-size:15px}.dz-ok b{color:var(--fg)}
 #dz-sprawy ul{list-style:none;margin:0;padding:0}
 #dz-sprawy li{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:16px;align-items:center;padding:15px 2px;border-top:1px solid var(--lin)}
 #dz-sprawy li:first-child{border-top:0}

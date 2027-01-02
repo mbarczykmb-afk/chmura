@@ -81,3 +81,31 @@ def test_pasek_nowej_wersji_jest_nad_kazda_nakladka():
     reguly = re.findall(r"body:is\(\.galeria-otwarta,:has\((.*?)\)\) \.baner", css)
     assert len(nakladki) >= 4 and len(reguly) == 2
     assert all(f"{n}:not([hidden])" in r for n in nakladki for r in reguly)
+
+
+def test_wolna_sprawa_nie_zatrzymuje_reszty(stan, monkeypatch):
+    """Gotowe sprawy od razu, wolna dochodzi przy dopytaniu i liczy się tylko raz."""
+    import threading
+    import time
+    puszczaj, ile = threading.Event(), []
+
+    def wolne(g):
+        ile.append(1); puszczaj.wait(20)
+        return [{}, {}]
+    monkeypatch.setattr(dzis.twarze, "propozycje", wolne)
+    __import__("shutil").rmtree(stan.przegladarka.foldery()[0])
+    t0 = time.monotonic()
+    w = dzis.sprawy_na_raty(stan)
+    assert time.monotonic() - t0 < 5 and w["licze"]
+    assert "dyski" in {x["id"] for x in w["sprawy"]} and "pary" not in {x["id"] for x in w["sprawy"]}
+    assert dzis.sprawy_na_raty(stan, czekaj=.1)["licze"]      # ponowne otwarcie ekranu nie zaczyna ciężkiej części drugi raz
+    puszczaj.set()
+    w = dzis.sprawy_na_raty(stan, dalej=True, czekaj=10)
+    assert not w["licze"] and "pary" in {x["id"] for x in w["sprawy"]} and len(ile) == 1
+
+
+def test_osoby_bez_par(stan):
+    from katalogator import galeria
+    g = stan.przegladarka.galeria
+    assert "pary" in galeria.obsluz_api(g, "/api/g/osoby", {}, True)[0]
+    assert "pary" not in galeria.obsluz_api(g, "/api/g/osoby", {"bez_par": ["1"]}, True)[0]

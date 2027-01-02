@@ -95,7 +95,7 @@ def odlozone_z_bazy(db: sqlite3.Connection) -> dict:
     Pełne liczenie z dysku (odlozone) — dopiero po otwarciu okna kosza."""
     duplikaty.przygotuj(db)
     kat: dict[str, dict] = {}
-    for do_, rozmiar in db.execute("SELECT do_, json_extract(wiersz, '$.rozmiar') FROM operacje WHERE cofnieta = 0"):
+    for do_, rozmiar in db.execute("SELECT do_, json_extract(wiersz, '$.rozmiar') FROM operacje WHERE cofnieta = 0 AND instr(do_, ?)", (duplikaty.FOLDER_ODLOZONE,)):
         cz = do_.replace("\\", "/").split("/")
         if duplikaty.FOLDER_ODLOZONE not in cz:
             continue

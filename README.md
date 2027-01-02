@@ -174,6 +174,8 @@ W podglądzie zdjęcia w Bibliotece i Przeglądarce — **mała mapa** z miejsce
 
 **🖥 Pełny program z telefonu** (gdy Katalogator działa na komputerze): 📱 → kod QR + PIN → na pilocie *🖥 Pełny
 program* — wszystkie zakładki (Duplikaty, Dokumenty, Podobne, Drzewo, kosz…) w układzie na telefon. Serwer telefonu
+**1.80.1:** ⚡ **Ekran „Dziś” nie czeka na najwolniejszą sprawę.** Każda sprawa jest sprawdzana osobno: gotowe pokazują się od razu, a reszta dochodzi pod spodem. Dysk, który się budzi, nie zatrzymuje już całej listy. Podsumowanie skanu z Porządkowania (kilkanaście sekund liczenia) wczytuje się dopiero po otwarciu tej zakładki, a licznik kosza chwilę po starcie.
+
 **1.80.0:** 🗺 **„Zlokalizuj na mapie” przy powiększonym zdjęciu.** Zdjęcie z ekranu „Dziś” (i każde inne otwarte w Przeglądarce) ma na pasku przycisk, który pokazuje dużą mapę z wyróżnionym miejscem zrobienia zdjęcia; skrót: M. „Wróć do zdjęcia” albo Esc wraca dokładnie tam, skąd się przyszło. Gdy zdjęcie nie ma zapisanego miejsca, program to mówi i podpowiada, jak je dodać. To samo jest w aplikacji na Androida 1.3.2 przy zdjęciach „Tego dnia” i ulubionych na ekranie Start, razem z nazwą miejsca.
 
 **1.79.1:** 🔧 **„Sprawdź aktualizacje” znowu odpowiada.** Gdy była nowa wersja, pasek „Pobierz i zainstaluj” chował się pod ekranem „Dziś”, Ustawieniami, Podróżami i Wycieczkami, więc przycisk wyglądał na martwy. Teraz pasek jest zawsze na wierzchu, a po kliknięciu od razu widać, że program sprawdza. W aplikacji na Androida 1.3.1 odpowiedź nie chowa się już pod ekranem ustawień. W Wycieczkach okno „Wyślij trasę” podpowiada krótsze drogi bez kabla: przez aplikację na telefonie i przez Stravę.

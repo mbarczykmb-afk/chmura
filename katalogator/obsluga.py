@@ -274,7 +274,12 @@ def _handler(stan: Stan, token: str, zamknij):
                     return self._wyslij(b"", "image/jpeg", HTTPStatus.NOT_FOUND)
             if u.path == "/api/dzis":   # ☀ ekran „Dziś”; telefon dostaje go bez spraw, których stamtąd nie załatwi
                 okno = not self.headers.get("X-Z-Telefonu")
-                return self._wyslij(dzis.wspomnienia(stan, okno) if q.get("co", [""])[0] == "wspomnienia" else {"sprawy": dzis.sprawy(stan, okno), "kopia": okno and stan.kopia_stan()["poziom"] == "ok"})
+                if q.get("co", [""])[0] == "wspomnienia":
+                    return self._wyslij(dzis.wspomnienia(stan, okno))
+                w = dzis.sprawy_na_raty(stan, okno, bool(q.get("dalej")))
+                if not w["licze"] and not w["sprawy"]:
+                    w["kopia"] = okno and stan.kopia_stan()["poziom"] == "ok"
+                return self._wyslij(w)
             if u.path == "/api/polecenia":
                 return self._wyslij(dzis.slownik(stan, not self.headers.get("X-Z-Telefonu")))
             if u.path == "/api/opisy":
